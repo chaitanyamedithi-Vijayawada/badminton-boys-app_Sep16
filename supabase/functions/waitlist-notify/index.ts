@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { refuseUnlessTrusted } from "../_shared/security.ts";
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -87,6 +88,9 @@ async function pushToPlayer(playerName: string, title: string, message: string) 
 }
 
 Deno.serve(async (req: Request) => {
+  // Only the scheduled job (cron secret), other functions and unlocked admins.
+  const refused = await refuseUnlessTrusted(req);
+  if (refused) return refused;
   let dryRun = false;
   try { dryRun = (await req.json())?.dryRun === true; } catch { /* cron: empty body */ }
 

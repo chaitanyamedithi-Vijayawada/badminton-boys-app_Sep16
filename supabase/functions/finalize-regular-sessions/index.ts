@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { refuseUnlessTrusted } from "../_shared/security.ts";
 
 // Server-side auto-finalizer for regular (Saturday / Wednesday) sessions.
 //
@@ -266,6 +267,9 @@ async function processDay(day: Day, settings: Record<string, string>, opts: { dr
 }
 
 Deno.serve(async (req: Request) => {
+  // Only the scheduled job (cron secret), other functions and unlocked admins.
+  const refused = await refuseUnlessTrusted(req);
+  if (refused) return refused;
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch { /* cron: empty body */ }
 

@@ -13,6 +13,7 @@ import {
   computeRemainingHours, courtAlertText, decideCourtAlert, planReminders, pushText,
   readCourtSettings, readSettings, type PlayerBalance,
 } from "./logic.ts";
+import { refuseUnlessTrusted } from "../_shared/security.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const supabase = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
@@ -52,6 +53,9 @@ async function callFunction(name: string, body: unknown): Promise<boolean> {
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
+  // Only the scheduled job (cron secret), other functions and unlocked admins.
+  const refused = await refuseUnlessTrusted(req, corsHeaders);
+  if (refused) return refused;
 
   let dryRun = false;
   try {

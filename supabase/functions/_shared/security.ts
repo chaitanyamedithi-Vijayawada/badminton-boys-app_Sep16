@@ -11,8 +11,9 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 export const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 export const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 export const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-// Optional shared secret that pg_cron jobs send as `x-cron-secret`.
-const CRON_SECRET = Deno.env.get("CRON_SECRET") ?? "";
+// pg_cron jobs send `x-cron-secret`, read from Supabase Vault (name
+// 'cron_secret'); the database function is_cron_secret() checks it, so the
+// value never has to be copied anywhere by hand.
 
 export const admin: SupabaseClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -190,15 +191,18 @@ function bearer(req: Request): string {
 }
 
 /** Another edge function (service role key) or a cron job (x-cron-secret). */
-export function isServiceCall(req: Request): boolean {
+export async function isServiceCall(req: Request): Promise<boolean> {
   const token = bearer(req);
   if (SERVICE_ROLE_KEY && token && token === SERVICE_ROLE_KEY) return true;
   const cron = req.headers.get("x-cron-secret") ?? "";
-  return !!CRON_SECRET && cron === CRON_SECRET;
+  if (!cron) return false;
+  const { data, error } = await admin.rpc("is_cron_secret", { s: cron });
+  if (error) console.error("is_cron_secret failed:", error.message);
+  return data === true;
 }
 
 export async function getCaller(req: Request): Promise<Caller> {
-  if (isServiceCall(req)) return { kind: "service" };
+  if (await isServiceCall(req)) return { kind: "service" };
   const token = bearer(req);
   if (!token || token === ANON_KEY) return { kind: "none" };
   const { data, error } = await admin.auth.getUser(token);
@@ -219,4 +223,18 @@ export async function getCaller(req: Request): Promise<Caller> {
 /** Server jobs, or an admin who has unlocked admin mode with the admin PIN. */
 export function isTrustedAdmin(c: Caller): boolean {
   return c.kind === "service" || (c.kind === "player" && c.isAdmin && c.adminUnlocked);
+}
+
+/**
+ * Gate for scheduled jobs: lets through cron (x-cron-secret), other functions
+ * (service role) and unlocked admins. Returns a 401/403 response otherwise.
+ */
+export async function refuseUnlessTrusted(req: Request, headers: Record<string, string> = {}): Promise<Response | null> {
+  const caller = await getCaller(req);
+  if (isTrustedAdmin(caller)) return null;
+  const none = caller.kind === "none";
+  return new Response(JSON.stringify({ ok: false, error: none ? "login_required" : "not_allowed" }), {
+    status: none ? 401 : 403,
+    headers: { ...headers, "Content-Type": "application/json" },
+  });
 }

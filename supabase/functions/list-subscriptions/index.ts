@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { refuseUnlessTrusted } from "../_shared/security.ts";
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -12,7 +13,10 @@ const OS_API_KEY = Deno.env.get('ONESIGNAL_REST_API_KEY') ?? '';
 // record for their player_name tag with invalid_identifier = false (a live push
 // token). 'hasAnyRecord' tracks players who have device records but all of them
 // are stale/invalid (they subscribed once, then cleared data or revoked perms).
-Deno.serve(async () => {
+Deno.serve(async (req: Request) => {
+  // Only the scheduled job (cron secret), other functions and unlocked admins.
+  const refused = await refuseUnlessTrusted(req);
+  if (refused) return refused;
   try {
     if (!OS_API_KEY) return new Response(JSON.stringify({ error: 'no key' }), { status: 500 });
 
