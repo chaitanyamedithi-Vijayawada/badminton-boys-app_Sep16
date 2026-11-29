@@ -7,6 +7,7 @@ import {
   startRegistration,
 } from '@simplewebauthn/browser';
 import { supabase } from './supabase';
+import { adoptSession, type IssuedSession } from './auth';
 
 // Remembers, per device, which player turned Face ID on here. Only a marker:
 // the real check is the signed passkey response verified on the server.
@@ -58,7 +59,7 @@ async function call(body: Record<string, unknown>) {
     } catch { /* ignore */ }
     return { ok: false, error: reason } as { ok: false; error: string };
   }
-  return data as { ok: boolean; error?: string; options?: unknown };
+  return data as { ok: boolean; error?: string; options?: unknown; session?: IssuedSession };
 }
 
 function cancelled(e: unknown): boolean {
@@ -121,6 +122,7 @@ export async function loginWithPasskey(prep: PreparedPasskey): Promise<PasskeyRe
   }
   const res = await call({ action: 'login-verify', name: prep.name, response });
   if (!res.ok) return { ok: false, reason: 'failed', detail: res.error };
+  if (!(await adoptSession(res.session))) return { ok: false, reason: 'failed', detail: 'no_session' };
   return { ok: true };
 }
 

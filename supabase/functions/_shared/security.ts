@@ -1,0 +1,222 @@
+// Shared security helpers for the edge functions:
+//   - PIN hashing (salted PBKDF2, with transparent upgrade from the old
+//     unsalted SHA-256 hashes)
+//   - per-name PIN attempt limiting
+//   - issuing a real Supabase Auth session for a player after they prove
+//     who they are (PIN or passkey)
+//   - working out who is calling a function (a player, an admin, or another
+//     server-side job)
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+
+export const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+export const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+export const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+// Optional shared secret that pg_cron jobs send as `x-cron-secret`.
+const CRON_SECRET = Deno.env.get("CRON_SECRET") ?? "";
+
+export const admin: SupabaseClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+// How long an admin stays unlocked after entering the admin PIN.
+export const ADMIN_UNLOCK_HOURS = 12;
+
+// ── PIN hashing ──────────────────────────────────────────────────────────────
+// New format: pbkdf2$<iterations>$<salt b64>$<hash b64>. Old rows hold a bare
+// 64-char SHA-256 hex digest; they still verify, and callers re-hash them in
+// the new format on the next successful login.
+const PBKDF2_ITERATIONS = 210_000;
+
+function b64(bytes: Uint8Array): string {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+function unb64(s: string): Uint8Array {
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+}
+
+async function pbkdf2(pin: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256);
+  return new Uint8Array(bits);
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+export async function hashPin(pin: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const hash = await pbkdf2(pin, salt, PBKDF2_ITERATIONS);
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${b64(salt)}$${b64(hash)}`;
+}
+
+/** Checks a PIN against a stored hash. `legacy` is true for old SHA-256 rows. */
+export async function checkPin(pin: string, stored: string | null | undefined): Promise<{ ok: boolean; legacy: boolean }> {
+  if (!pin || !stored) return { ok: false, legacy: false };
+  if (stored.startsWith("pbkdf2$")) {
+    const [, iter, salt, hash] = stored.split("$");
+    const got = await pbkdf2(pin, unb64(salt), Number(iter));
+    return { ok: timingSafeEqual(got, unb64(hash)), legacy: false };
+  }
+  const enc = new TextEncoder();
+  return { ok: timingSafeEqual(enc.encode(await sha256Hex(pin)), enc.encode(stored)), legacy: true };
+}
+
+// ── Attempt limiting (pin_login_attempts table, keyed by name/bucket) ────────
+export type Limit = { maxFails: number; lockMinutes: number; windowMinutes: number };
+export const PLAYER_LIMIT: Limit = { maxFails: 5, lockMinutes: 15, windowMinutes: 15 };
+
+export async function lockedFor(bucket: string): Promise<number> {
+  const { data } = await admin.from("pin_login_attempts")
+    .select("locked_until").eq("name", bucket).maybeSingle();
+  if (data?.locked_until && new Date(data.locked_until) > new Date()) {
+    return Math.ceil((new Date(data.locked_until).getTime() - Date.now()) / 1000);
+  }
+  return 0;
+}
+
+/** Records a failure; returns seconds locked (0 if not locked yet). */
+export async function recordFailure(bucket: string, limit: Limit): Promise<number> {
+  const { data: attempt } = await admin.from("pin_login_attempts")
+    .select("fail_count, window_start").eq("name", bucket).maybeSingle();
+  const nowMs = Date.now();
+  const withinWindow = !!attempt?.window_start &&
+    (nowMs - new Date(attempt.window_start).getTime()) < limit.windowMinutes * 60_000;
+  const fail_count = withinWindow ? ((attempt?.fail_count ?? 0) + 1) : 1;
+  const locked_until = fail_count >= limit.maxFails
+    ? new Date(nowMs + limit.lockMinutes * 60_000).toISOString()
+    : null;
+  await admin.from("pin_login_attempts").upsert({
+    name: bucket,
+    fail_count,
+    window_start: withinWindow ? attempt!.window_start : new Date(nowMs).toISOString(),
+    locked_until,
+    updated_at: new Date(nowMs).toISOString(),
+  }, { onConflict: "name" });
+  return locked_until ? limit.lockMinutes * 60 : 0;
+}
+
+export async function clearFailures(bucket: string) {
+  await admin.from("pin_login_attempts").delete().eq("name", bucket);
+}
+
+/**
+ * Rate-limited check of a player's PIN, upgrading an old hash on success.
+ * Shared by pin-auth and passkey-auth so neither can be used to guess PINs.
+ */
+export async function verifyPlayerPin(name: string, pin: string):
+  Promise<{ ok: true; playerId: string } | { ok: false; retryAfterSeconds?: number }> {
+  const locked = await lockedFor(name);
+  if (locked) return { ok: false, retryAfterSeconds: locked };
+
+  const { data: player } = await admin.from("players").select("id, pin").eq("name", name).maybeSingle();
+  const res = await checkPin(pin, player?.pin);
+  if (!player || !res.ok) {
+    const lock = await recordFailure(name, PLAYER_LIMIT);
+    return lock ? { ok: false, retryAfterSeconds: lock } : { ok: false };
+  }
+  await clearFailures(name);
+  if (res.legacy) {
+    await admin.from("players").update({ pin: await hashPin(pin) }).eq("id", player.id);
+  }
+  return { ok: true, playerId: player.id };
+}
+
+// ── Sessions ─────────────────────────────────────────────────────────────────
+export async function isAdminPlayer(playerId: string): Promise<boolean> {
+  const { data } = await admin.from("admin_players").select("player_id").eq("player_id", playerId).maybeSingle();
+  return !!data;
+}
+
+// Each player gets one Supabase Auth user, linked in player_auth. The email is
+// synthetic and never receives mail; players keep logging in by name + PIN.
+async function ensureAuthUser(playerId: string, playerName: string, isAdmin: boolean): Promise<{ id: string; email: string }> {
+  const email = `player-${playerId}@players.badmintonboys.net`;
+  const app_metadata = { player_id: playerId, player_name: playerName, is_admin: isAdmin };
+
+  const { data: link } = await admin.from("player_auth").select("user_id").eq("player_id", playerId).maybeSingle();
+  if (link?.user_id) {
+    await admin.auth.admin.updateUserById(link.user_id, { app_metadata });
+    return { id: link.user_id, email };
+  }
+  const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true, app_metadata });
+  if (error || !data.user) throw new Error(`create user failed: ${error?.message}`);
+  const { error: linkErr } = await admin.from("player_auth").insert({ player_id: playerId, user_id: data.user.id });
+  if (linkErr) throw new Error(`link user failed: ${linkErr.message}`);
+  return { id: data.user.id, email };
+}
+
+export type IssuedSession = { access_token: string; refresh_token: string; expires_at?: number };
+
+/** Mints a normal Supabase session for a player who has already proven who they are. */
+export async function issueSession(playerId: string): Promise<{ session: IssuedSession; isAdmin: boolean; playerName: string }> {
+  const { data: player } = await admin.from("players").select("id, name").eq("id", playerId).single();
+  const isAdmin = await isAdminPlayer(playerId);
+  const user = await ensureAuthUser(playerId, player!.name, isAdmin);
+
+  // generateLink does not send an email; it hands back a one-time token that
+  // we redeem straight away for a session.
+  const { data: link, error } = await admin.auth.admin.generateLink({ type: "magiclink", email: user.email });
+  if (error || !link?.properties?.hashed_token) throw new Error(`link failed: ${error?.message}`);
+  const anon = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: v, error: vErr } = await anon.auth.verifyOtp({ type: "magiclink", token_hash: link.properties.hashed_token });
+  if (vErr || !v.session) throw new Error(`session failed: ${vErr?.message}`);
+  return {
+    session: { access_token: v.session.access_token, refresh_token: v.session.refresh_token, expires_at: v.session.expires_at },
+    isAdmin,
+    playerName: player!.name,
+  };
+}
+
+// ── Who is calling? ──────────────────────────────────────────────────────────
+export type Caller =
+  | { kind: "service" }
+  | { kind: "player"; userId: string; playerId: string; playerName: string; isAdmin: boolean; adminUnlocked: boolean }
+  | { kind: "none" };
+
+function bearer(req: Request): string {
+  const h = req.headers.get("authorization") ?? "";
+  return h.toLowerCase().startsWith("bearer ") ? h.slice(7).trim() : "";
+}
+
+/** Another edge function (service role key) or a cron job (x-cron-secret). */
+export function isServiceCall(req: Request): boolean {
+  const token = bearer(req);
+  if (SERVICE_ROLE_KEY && token && token === SERVICE_ROLE_KEY) return true;
+  const cron = req.headers.get("x-cron-secret") ?? "";
+  return !!CRON_SECRET && cron === CRON_SECRET;
+}
+
+export async function getCaller(req: Request): Promise<Caller> {
+  if (isServiceCall(req)) return { kind: "service" };
+  const token = bearer(req);
+  if (!token || token === ANON_KEY) return { kind: "none" };
+  const { data, error } = await admin.auth.getUser(token);
+  if (error || !data.user) return { kind: "none" };
+  const { data: link } = await admin.from("player_auth").select("player_id").eq("user_id", data.user.id).maybeSingle();
+  if (!link) return { kind: "none" };
+  const { data: player } = await admin.from("players").select("name").eq("id", link.player_id).maybeSingle();
+  if (!player) return { kind: "none" };
+  const isAdmin = await isAdminPlayer(link.player_id);
+  let adminUnlocked = false;
+  if (isAdmin) {
+    const { data: unlock } = await admin.from("admin_unlocks").select("expires_at").eq("user_id", data.user.id).maybeSingle();
+    adminUnlocked = !!unlock && new Date(unlock.expires_at) > new Date();
+  }
+  return { kind: "player", userId: data.user.id, playerId: link.player_id, playerName: player.name, isAdmin, adminUnlocked };
+}
+
+/** Server jobs, or an admin who has unlocked admin mode with the admin PIN. */
+export function isTrustedAdmin(c: Caller): boolean {
+  return c.kind === "service" || (c.kind === "player" && c.isAdmin && c.adminUnlocked);
+}

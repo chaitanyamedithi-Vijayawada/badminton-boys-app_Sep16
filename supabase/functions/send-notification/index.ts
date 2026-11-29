@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { getCaller, isTrustedAdmin, type Caller } from "../_shared/security.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -28,6 +29,24 @@ function resolveUrl(raw: unknown): string {
   }
 }
 
+type Filter = { field?: string; key?: string; relation?: string; value?: unknown };
+
+// Who may send what:
+//  - server jobs and unlocked admins: anything (club-wide broadcasts etc.)
+//  - any logged-in player: a push to the admins (is_admin tag) or to ONE
+//    named player (waitlist moves). Never to the whole club.
+//  - anyone else: nothing.
+function allowed(caller: Caller, body: Record<string, unknown>): boolean {
+  if (isTrustedAdmin(caller)) return true;
+  if (caller.kind !== "player") return false;
+  const filters = body.filters as Filter[] | undefined;
+  if (!Array.isArray(filters) || filters.length !== 1) return false;
+  const f = filters[0];
+  if (f.field !== "tag" || f.relation !== "=") return false;
+  if (f.key === "is_admin" && f.value === "true") return true;
+  return f.key === "player_name" && typeof f.value === "string" && f.value.trim() !== "";
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
@@ -42,6 +61,14 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json();
+
+    const caller = await getCaller(req);
+    if (!allowed(caller, body)) {
+      return new Response(
+        JSON.stringify({ ok: false, error: caller.kind === "none" ? "login_required" : "not_allowed" }),
+        { status: caller.kind === "none" ? 401 : 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
 
     const payload: Record<string, unknown> = {
       app_id: OS_APP_ID,

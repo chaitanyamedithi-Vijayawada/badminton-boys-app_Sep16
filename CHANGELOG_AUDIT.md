@@ -62,7 +62,7 @@ hook deps blindly can alter render/effect behavior. Worth a careful manual pass.
   `Deno.env.get("ONESIGNAL_REST_API_KEY")` and returns a clear error if unset.
 - **You must set the secret or push notifications will stop:**
   ```
-  supabase secrets set ONESIGNAL_REST_API_KEY=kaisgflvdudseai4cagwmgomq
+  supabase secrets set ONESIGNAL_REST_API_KEY=<your OneSignal REST API key>
   ```
   Then redeploy: `supabase functions deploy send-notification`.
   **Also rotate this key in the OneSignal dashboard** — it was committed to source,
@@ -70,7 +70,8 @@ hook deps blindly can alter render/effect behavior. Worth a careful manual pass.
 
 ### Admin PIN was hardcoded in the client bundle
 - `src/lib/constants.ts` — now reads `import.meta.env.VITE_ADMIN_PIN`.
-- `.env` — added `VITE_ADMIN_PIN=1957`; `.env.example` documents all keys.
+- `.env` — added `VITE_ADMIN_PIN` (value removed from this file); `.env.example` documents all keys.
+  The admin PIN has since moved server-side (pin-auth); `VITE_ADMIN_PIN` is unused.
 - **Honest limitation:** Vite `VITE_*` vars are still bundled into the browser JS,
   so the PIN is out of source control but *not* truly secret. Real protection needs
   server-side auth (see below).
