@@ -1,16 +1,12 @@
+import { functionHeaders } from './auth';
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 const OS_APP_ID = 'd4b596d7-2437-46e4-b883-cf06b43bc590';
 
 async function postNotification(body: Record<string, unknown>) {
   try {
     await fetch(`${SUPABASE_URL}/functions/v1/send-notification`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-        'apikey': SUPABASE_ANON_KEY,
-      },
+      headers: await functionHeaders(),
       body: JSON.stringify(body),
     });
   } catch (e) {
@@ -108,17 +104,13 @@ export async function notifySessionComplete(params: {
   const totalCount = params.players.length;
   const fmt = (n: number) => (n < 0 ? `-$${Math.abs(n).toFixed(2)}` : `$${n.toFixed(2)}`);
 
-  const promises = params.players.map(p => {
+  const promises = params.players.map(async p => {
     const guestNote = p.guestCount ? ` +${p.guestCount} guest` : '';
     const deducted = p.oldBalance - p.newBalance;
     const body = `−$${deducted.toFixed(2)}${guestNote} | ${fmt(p.oldBalance)} → ${fmt(p.newBalance)} | ${totalCount} players, ${params.courtsCount} court${params.courtsCount !== 1 ? 's' : ''}`;
     return fetch(`${SUPABASE_URL}/functions/v1/send-notification`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-        'apikey': SUPABASE_ANON_KEY,
-      },
+      headers: await functionHeaders(),
       body: JSON.stringify({
         headings: { en: `🏸 ${dayLabel} session done!` },
         contents: { en: body },
@@ -164,11 +156,7 @@ export async function sendSessionEmail(params: {
     try {
       const res = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-          'apikey': SUPABASE_ANON_KEY,
-        },
+        headers: await functionHeaders(),
         body: JSON.stringify({
           type: 'session',
           to: p.email,
@@ -365,11 +353,7 @@ export async function notifyTopUpConfirmed(params: {
   try {
     const res = await fetch(`${SUPABASE_URL}/functions/v1/send-email`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-        'apikey': SUPABASE_ANON_KEY,
-      },
+      headers: await functionHeaders(),
       body: JSON.stringify({
         type: 'topup',
         to: params.to,

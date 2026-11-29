@@ -22,7 +22,9 @@ const supabase = createClient(
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
-const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
+// Calls to other functions use the service role key: send-notification and
+// send-email refuse the public anon key.
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const SEND_SESSION_EMAILS_URL = `${SUPABASE_URL}/functions/v1/send-session-emails`;
 
 const PACIFIC_TZ = 'America/Vancouver';
@@ -292,7 +294,7 @@ Deno.serve(async (req: Request) => {
     try {
       await fetch(SEND_SESSION_EMAILS_URL, {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${ANON_KEY}`, 'Content-Type': 'application/json' },
+        headers: { 'Authorization': `Bearer ${SERVICE_KEY}`, 'Content-Type': 'application/json' },
         body: '{}',
       });
     } catch (e) {

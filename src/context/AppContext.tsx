@@ -2,6 +2,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { loginWithPasskey, type PreparedPasskey } from '../lib/passkeys';
 import { supabase } from '../lib/supabase';
+import type { Session } from '@supabase/supabase-js';
+import { adoptSession, authClient, currentSession, hasStoredSession, invokeFunction, signOut } from '../lib/auth';
 import { COLORS, makeInitials, getWeekKey, getUpcomingSessionWeekKey, getCompletedWeekKey, parseCourtSplit } from '../lib/constants';
 import { getPacificNow, isExtraSessionEnded } from '../lib/cutoff';
 import { computeSessionCost, computePerPerson, computeFinalizeCharges, computeAdjustedCharges } from '../lib/sessionMath';
@@ -227,9 +229,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const adminPinRef = useRef('');
 
   // ── Player PIN login ──────────────────────────────────────────────────────────
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
-    return localStorage.getItem('lb_logged_in') === 'true';
-  });
+  // Logged in = holds a real session from pin-auth / passkey-auth. The old
+  // localStorage flag on its own no longer counts, so everyone signs in once
+  // after this update.
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => hasStoredSession());
+  // Admin status comes from the server (admin_players), carried in the session.
+  const [sessionAdminName, setSessionAdminName] = useState<string | null>(null);
+  useEffect(() => {
+    localStorage.removeItem('lb_logged_in');
+    const apply = (session: Session | null) => {
+      setIsLoggedIn(!!session);
+      const meta = session?.user?.app_metadata;
+      setSessionAdminName(meta?.is_admin === true ? String(meta.player_name ?? '') : null);
+    };
+    void currentSession().then(apply);
+    const { data } = authClient.auth.onAuthStateChange((_event, session) => apply(session));
+    return () => data.subscription.unsubscribe();
+  }, []);
 
   const loginWithPin = useCallback(async (name: string, pin: string): Promise<boolean> => {
     const { data, error } = await supabase.functions.invoke('pin-auth', {
@@ -241,9 +257,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast(`Too many attempts. Try again in ${mins} min.`);
       return false;
     }
-    if (data?.ok) {
+    if (data?.ok && await adoptSession(data.session)) {
       setIsLoggedIn(true);
-      localStorage.setItem('lb_logged_in', 'true');
       return true;
     }
     return false;
@@ -254,7 +269,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const res = await loginWithPasskey(prep);
     if (res.ok) {
       setIsLoggedIn(true);
-      localStorage.setItem('lb_logged_in', 'true');
       return 'ok' as const;
     }
     return res.reason;
@@ -267,15 +281,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (error || !data?.ok) {
       throw new Error(data?.error || 'setup_failed');
     }
+    if (!(await adoptSession(data.session))) throw new Error('setup_failed');
     setIsLoggedIn(true);
-    localStorage.setItem('lb_logged_in', 'true');
     await loadPlayers();
   }, []);
 
   const resetPlayerPin = useCallback(async (playerId: string): Promise<void> => {
     if (!adminPinRef.current) { showToast('Unlock admin mode first.'); return; }
-    const { data, error } = await supabase.functions.invoke('pin-auth', {
-      body: { action: 'reset', playerId, adminPin: adminPinRef.current },
+    const { data, error } = await invokeFunction<{ ok?: boolean }>('pin-auth', {
+      action: 'reset', playerId, adminPin: adminPinRef.current,
     });
     if (error || !data?.ok) {
       showToast('Could not reset PIN. Please try again.');
@@ -287,8 +301,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(() => {
     setMyName('');
     setIsLoggedIn(false);
+    setPinVerified(false);
+    adminPinRef.current = '';
     localStorage.removeItem('lb_name');
     localStorage.removeItem('lb_logged_in');
+    void signOut();
   }, [setMyName]);
 
   // ── Players & Ledger Realignment ──────────────────────────────────────────────
@@ -346,10 +363,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // storage) for this app session so admin-only server calls can send it.
   const submitPin = useCallback(async (pin: string): Promise<boolean> => {
     if (!pin) return false;
-    const { data, error } = await supabase.functions.invoke('pin-auth', {
-      body: { action: 'verify-admin', pin },
+    const { data, error } = await invokeFunction<{ ok?: boolean; locked?: boolean; retryAfterSeconds?: number }>('pin-auth', {
+      action: 'verify-admin', pin,
     });
-    if (error) { showToast('Could not check the PIN. Check your connection.'); return false; }
+    if (error) {
+      const status = (error as { context?: Response }).context?.status;
+      if (status === 401) showToast('Please log in again, then unlock admin mode.');
+      else if (status === 403) showToast('Only club admins can unlock admin mode.');
+      else showToast('Could not check the PIN. Check your connection.');
+      return false;
+    }
     if (data?.locked) {
       const mins = Math.max(1, Math.ceil((data.retryAfterSeconds ?? 600) / 60));
       showToast(`Too many wrong PINs. Try again in ${mins} min.`);
@@ -379,8 +402,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const changeAdminPin = useCallback(async (newPin: string): Promise<boolean> => {
     if (!adminPinRef.current) { showToast('Unlock admin mode first.'); return false; }
-    const { data, error } = await supabase.functions.invoke('pin-auth', {
-      body: { action: 'set-admin', currentPin: adminPinRef.current, newPin },
+    const { data, error } = await invokeFunction<{ ok?: boolean; locked?: boolean }>('pin-auth', {
+      action: 'set-admin', currentPin: adminPinRef.current, newPin,
     });
     if (error || !data?.ok) {
       showToast(data?.locked ? 'Too many wrong PINs. Try again later.' : 'Could not change the admin PIN.');
@@ -1426,13 +1449,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const admin2Name = (settings.admin2 || 'Arun').toUpperCase();
     const treasurerName = (settings.treasurer || 'Treasurer').toUpperCase();
     const normalizedName = myName.toUpperCase();
-    const isNamedAdmin = [admin1Name, admin2Name].includes(normalizedName);
+    // Named admins in settings keep their admin screens; a server-confirmed
+    // admin session (Chaitanya, Eswar, Arun) also counts. Every admin action is
+    // still checked on the server.
+    const isNamedAdmin = [admin1Name, admin2Name].includes(normalizedName)
+      || (!!sessionAdminName && sessionAdminName.toUpperCase() === normalizedName);
     return {
       name: myName,
       id: player?.id,
       role: isNamedAdmin ? 'admin' : normalizedName === treasurerName ? 'treasurer' : 'player',
     };
-  }, [myName, players, settings]);
+  }, [myName, players, settings, sessionAdminName]);
 
   const value: AppContextValue = {
     myName, setMyName, currentUser,

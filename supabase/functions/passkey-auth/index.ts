@@ -7,6 +7,7 @@ import {
   verifyRegistrationResponse,
 } from "npm:@simplewebauthn/server@14";
 import { isoBase64URL } from "npm:@simplewebauthn/server@14/helpers";
+import { issueSession, verifyPlayerPin } from "../_shared/security.ts";
 
 // Face ID / fingerprint login via passkeys (WebAuthn).
 //
@@ -14,7 +15,7 @@ import { isoBase64URL } from "npm:@simplewebauthn/server@14/helpers";
 //   register-options  (name + PIN)  -> challenge for a new passkey on this device
 //   register-verify   (name + resp) -> store the device's PUBLIC key
 //   login-options     (name)        -> challenge for that player's passkeys
-//   login-verify      (name + resp) -> verify signature with stored public key
+//   login-verify      (name + resp) -> verify signature, return a login session
 //   remove            (name + PIN)  -> delete all of that player's passkeys
 //
 // Registering requires the player's PIN, so nobody can attach their own Face ID
@@ -59,15 +60,11 @@ function rpFor(origin: string | null): { rpID: string; origin: string } | null {
   return null;
 }
 
-async function sha256Hex(input: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
+// Rate-limited and shared with pin-auth, so these PIN-gated actions can't be
+// used to guess a player's PIN.
 async function pinMatches(name: string, pin: string): Promise<boolean> {
   if (!pin || pin.length < 4) return false;
-  const { data } = await supabase.from("players").select("pin").eq("name", name).maybeSingle();
-  return !!data?.pin && (await sha256Hex(pin)) === data.pin;
+  return (await verifyPlayerPin(name, pin)).ok;
 }
 
 async function saveChallenge(name: string, kind: "register" | "login", challenge: string) {
@@ -204,7 +201,8 @@ Deno.serve(async (req: Request) => {
         counter: verification.authenticationInfo.newCounter,
         last_used_at: new Date().toISOString(),
       }).eq("id", cred.id);
-      return json({ ok: true });
+      const issued = await issueSession(player.id);
+      return json({ ok: true, ...issued });
     }
 
     // ── Turn Face ID off for this player (needs PIN) ───────────────────────

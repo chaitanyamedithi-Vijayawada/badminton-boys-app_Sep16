@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { getCaller, isTrustedAdmin } from "../_shared/security.ts";
 
 // Only club players can receive mail from this function, so it can't be used
 // to send email from our domain to arbitrary addresses.
@@ -527,6 +528,15 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
+    // Only server jobs and admins who unlocked admin mode may send club email.
+    const caller = await getCaller(req);
+    if (!isTrustedAdmin(caller)) {
+      return new Response(JSON.stringify({ error: caller.kind === "none" ? "login_required" : "not_allowed" }), {
+        status: caller.kind === "none" ? 401 : 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const payload: EmailPayload = await req.json();
 
     if (!payload?.to) {

@@ -73,9 +73,21 @@ npm test           # vitest, 38 tests, all must pass
 - **Face ID login = passkeys** (`passkey-auth` function, `player_passkeys`
   table, server-only). The relying party is `badmintonboys.net`; changing the
   domain would orphan everyone's passkeys.
-- **Security is weak today:** login only sets a flag in localStorage, and the
-  anon key can read/write most tables (including `transactions`). Don't make it
-  worse; a real fix (Supabase Auth + per-player RLS) is planned.
+- **Login sessions.** pin-auth / passkey-auth return a real Supabase Auth
+  session (one auth user per player, linked in `player_auth`). The app keeps it
+  in `authClient` (`src/lib/auth.ts`) and sends it to edge functions. Database
+  calls still use the anon client until per-player RLS lands, because today's
+  table policies are written `to anon`.
+- **Admins** are listed server-side in `admin_players` (Chaitanya, Eswar,
+  Arun). Admin mode needs an admin login AND the admin PIN; unlocking writes
+  `admin_unlocks` (12 h). `_shared/security.ts` has `getCaller` /
+  `isTrustedAdmin` for functions.
+- **PINs** are PBKDF2-hashed (`pbkdf2$...`); old SHA-256 hashes still verify
+  and are upgraded on the next login. PIN checks are rate-limited everywhere.
+- **Function-to-function calls** use the service role key; send-notification
+  and send-email refuse the anon key.
+- **Still open:** the anon key can read/write most tables (including
+  `transactions`) until per-player RLS lands. Don't make it worse.
 
 ## Open to-dos
 

@@ -6,7 +6,9 @@ const supabase = createClient(
 );
 
 const SEND_NOTIFICATION_URL = `${Deno.env.get('SUPABASE_URL')}/functions/v1/send-notification`;
-const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
+// Calls to other functions use the service role key: send-notification and
+// send-email refuse the public anon key.
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
 const PACIFIC_TZ = 'America/Vancouver';
 const REMINDER_LEAD_MS = 3 * 60 * 60 * 1000; // remind 3h before the voting cutoff
@@ -73,7 +75,7 @@ async function pushToPlayer(playerName: string, title: string, message: string) 
   try {
     await fetch(SEND_NOTIFICATION_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${ANON_KEY}`, 'apikey': ANON_KEY },
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}`, 'apikey': SERVICE_KEY },
       body: JSON.stringify({
         headings: { en: title },
         contents: { en: message },

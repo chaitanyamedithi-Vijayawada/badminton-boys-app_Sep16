@@ -16,7 +16,9 @@ import {
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const supabase = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
-const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+// Calls to other functions use the service role key: send-notification and
+// send-email refuse the public anon key.
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const FN = `${SUPABASE_URL}/functions/v1`;
 const COURT_LAST_KEY = "court_hours_alert_last";
 
@@ -37,7 +39,7 @@ async function callFunction(name: string, body: unknown): Promise<boolean> {
   try {
     const res = await fetch(`${FN}/${name}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${ANON_KEY}`, apikey: ANON_KEY },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY },
       body: JSON.stringify(body),
     });
     if (!res.ok) console.error(`daily checks: ${name} returned ${res.status}`);
