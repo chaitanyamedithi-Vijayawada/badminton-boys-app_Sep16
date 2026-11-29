@@ -1,0 +1,20 @@
+create table if not exists public._results (phase text, label text, who text, expect text, got text, pass boolean);
+create or replace procedure public._t(phase text, label text, who text, expect text, q text) language plpgsql as $$
+declare n bigint; outcome text; uid text;
+begin
+  uid := case who when 'alice' then '00000000-0000-0000-0000-0000000000a1' when 'chai' then '00000000-0000-0000-0000-0000000000c1'
+                  when 'eswar' then '00000000-0000-0000-0000-0000000000e1' else '' end;
+  begin
+    perform set_config('role', case when who = 'anon' then 'anon' else 'authenticated' end, true);
+    perform set_config('request.jwt.claim.sub', uid, true);
+    execute q; get diagnostics n = row_count;
+    raise exception 'ROLLBACK:%', n;
+  exception when others then
+    if sqlerrm like 'ROLLBACK:%' then
+      n := substr(sqlerrm, 10)::bigint;
+      outcome := case when n > 0 then 'ok' else 'blocked' end;
+    else outcome := 'blocked'; label := label || '  [' || left(sqlerrm, 70) || ']';
+    end if;
+  end;
+  insert into public._results values (phase, label, who, expect, outcome, outcome = expect);
+end $$;

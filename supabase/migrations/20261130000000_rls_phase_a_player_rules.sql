@@ -138,10 +138,16 @@ create policy "own profile update" on public.players for update to authenticated
   using (id = (select public.current_player_id()))
   with check (id = (select public.current_player_id()));
 
+-- Not security definer: current_user must be the caller's role.
 create or replace function public.players_limit_self_update() returns trigger
-language plpgsql security definer set search_path = '' as $$
+language plpgsql set search_path = '' as $$
 begin
-  if current_user = 'authenticated' and not public.is_unlocked_admin() then
+  -- Nested IFs: anon has no EXECUTE on is_unlocked_admin(), so only call it
+  -- for logged-in players.
+  if current_user = 'authenticated' then
+    if public.is_unlocked_admin() then
+      return new;
+    end if;
     if new.id is distinct from old.id
        or new.name is distinct from old.name
        or new.skill is distinct from old.skill
