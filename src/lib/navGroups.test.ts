@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NAV_GROUPS, groupOfTab, visibleGroups, tabForGroup } from './navGroups';
+import { NAV_GROUPS, groupOfTab, visibleGroups, tabForGroup, visibleTabsOf } from './navGroups';
 import type { TabId } from '../types';
 
 describe('navGroups', () => {
@@ -25,5 +25,13 @@ describe('navGroups', () => {
     expect(tabForGroup(play, [], 'tournament')).toBe('tournament');
     expect(tabForGroup(play, ['match'])).toBe('tournament');
     expect(tabForGroup(play, ['tournament'], 'tournament')).toBe('match');
+  });
+});
+
+describe('retired tabs', () => {
+  it('keeps Stretch out of the More group', () => {
+    const more = groupOfTab('admin');
+    expect(visibleTabsOf(more, [])).toEqual(['admin']);
+    expect(tabForGroup(more, [], 'exercises')).toBe('admin');
   });
 });

@@ -21,6 +21,7 @@ const MatchTab = lazy(() => import('./tabs/MatchTab'));
 const TournamentTab = lazy(() => import('./tabs/TournamentTab'));
 const ExercisesTab = lazy(() => import('./tabs/ExercisesTab'));
 import { getSavedTheme, applyTheme } from './lib/constants';
+import { isRetiredTab } from './lib/navGroups';
 
 function TabContent() {
   const { activeTab, dataReady } = useApp();
@@ -38,7 +39,7 @@ function TabContent() {
       {activeTab === 'admin' && <AdminTab />}
       {activeTab === 'match' && <MatchTab />}
       {activeTab === 'tournament' && <TournamentTab />}
-      {activeTab === 'exercises' && <ExercisesTab />}
+      {activeTab === 'exercises' && !isRetiredTab('exercises') && <ExercisesTab />}
       </div>
     </Suspense>
   );

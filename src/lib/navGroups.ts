@@ -10,6 +10,14 @@ export interface NavGroup {
   tabs: TabId[];
 }
 
+// Screens switched off for the whole club. Their code stays, so bringing one
+// back is a one-line change: remove it from this list.
+export const RETIRED_TABS: TabId[] = ['exercises'];
+
+export function isRetiredTab(tab: TabId): boolean {
+  return RETIRED_TABS.includes(tab);
+}
+
 export const NAV_GROUPS: NavGroup[] = [
   { id: 'home',   label: 'Home',   tabs: ['sessions'] },
   { id: 'play',   label: 'Play',   tabs: ['match', 'tournament'] },
@@ -35,7 +43,7 @@ export function groupOfTab(tab: TabId): NavGroup {
 }
 
 export function visibleTabsOf(group: NavGroup, hiddenTabs: TabId[]): TabId[] {
-  return group.tabs.filter(t => !hiddenTabs.includes(t));
+  return group.tabs.filter(t => !hiddenTabs.includes(t) && !isRetiredTab(t));
 }
 
 export function visibleGroups(hiddenTabs: TabId[]): NavGroup[] {
