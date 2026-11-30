@@ -34,7 +34,7 @@ revoke insert, update, delete on all tables in schema public from anon;
 revoke select on all tables in schema public from anon;
 
 -- 3. The login screen: names, emoji and photos only (no emails).
-grant select (id, name, emoji, avatar_url, archived, has_pin) on public.players to anon;
+grant select (id, name, emoji, avatar_url, archived, has_pin, pin_length) on public.players to anon;
 create policy "login screen names" on public.players for select to anon using (true);
 
 -- 4. Avatars: only logged-in players (own photo) or admins may upload/delete.

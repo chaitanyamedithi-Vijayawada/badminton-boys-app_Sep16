@@ -105,6 +105,12 @@ npm test           # vitest, 38 tests, all must pass
   `isTrustedAdmin` for functions.
 - **PINs** are PBKDF2-hashed (`pbkdf2$...`); old SHA-256 hashes still verify
   and are upgraded on the next login. PIN checks are rate-limited everywhere.
+- **Forgot PIN.** Players reset their own PIN with a 6-digit code emailed by
+  `pin-auth` (`reset-request` / `reset-confirm`; codes hashed in the
+  server-only `pin_reset_codes`, 15 min, 5 tries, 3 codes an hour). A player
+  with no PIN but an email on file must use a code for their first PIN too
+  (`setup-start`). PINs are 4 or 6 digits; `players.pin_length` tells the
+  keypad which (null = 4).
 - **Function-to-function calls** use the service role key; send-notification
   and send-email refuse the anon key.
 - **Still open until phase B runs:** the anon key can read/write most tables

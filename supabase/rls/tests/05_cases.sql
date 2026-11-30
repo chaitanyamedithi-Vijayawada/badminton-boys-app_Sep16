@@ -53,5 +53,9 @@ insert into public._cases values
  (52,'remove the last admin','casey',$$select public.set_player_admin('10000000-0000-0000-0000-0000000000e1',false), public.set_player_admin('10000000-0000-0000-0000-0000000000c1',false)$$,'blocked','blocked','blocked'),
  (53,'new admin shows as admin','casey',$$select 1 where public._admin_then_role('10000000-0000-0000-0000-0000000000a1',true)='admin'$$,'blocked','ok','ok'),
  (54,'removed admin shows as player','casey',$$select 1 where public._admin_then_role('10000000-0000-0000-0000-0000000000e1',false)='player'$$,'blocked','ok','ok'),
+ (55,'read PIN length (login screen)','anon','select pin_length from public.players','ok','ok','ok'),
+ (56,'read PIN reset codes','anon',$$select 1 where has_table_privilege('anon','public.pin_reset_codes','SELECT')$$,'blocked','blocked','blocked'),
+ (57,'read PIN reset codes','alice',$$select 1 where has_table_privilege('authenticated','public.pin_reset_codes','SELECT')$$,'blocked','blocked','blocked'),
+ (58,'change own PIN length','alice',$$update public.players set pin_length=6 where name='Alice'$$,'blocked','blocked','blocked'),
  (44,'check cron secret','anon',$$select public.is_cron_secret('x')$$,'blocked','blocked','blocked'),
  (45,'read settings','alice','select * from public.settings','ok','ok','ok');
