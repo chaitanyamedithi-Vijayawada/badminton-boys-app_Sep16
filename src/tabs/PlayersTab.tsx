@@ -497,30 +497,20 @@ export default function PlayersTab() {
                 </button>
               )}
 
-              {/* All-time attendance ring — bottom-right corner */}
+              {/* All-time attendance bar — bottom-right corner */}
               {attendancePct[p.name] !== undefined && (() => {
                 const pct = attendancePct[p.name];
-                const ringColor = pct >= 70 ? '#1D9E75' : pct >= 40 ? '#BA7517' : '#E24B4A';
-                const size = 44, sw = 4, r = (size - sw) / 2 - 1;
-                const circumference = 2 * Math.PI * r;
-                const dash = (pct / 100) * circumference;
+                const barColor = pct >= 70 ? '#1D9E75' : pct >= 40 ? '#BA7517' : '#E24B4A';
                 return (
                   <div
-                    className="absolute bottom-3 right-3 flex-shrink-0"
-                    style={{ width: size, height: size }}
+                    className="absolute bottom-3 right-3 flex-shrink-0 flex flex-col items-end gap-1"
+                    style={{ width: 56 }}
                     title={`All-time attendance: ${pct}%`}
                   >
-                    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-                      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#383838" strokeWidth={sw} />
-                      <circle
-                        cx={size / 2} cy={size / 2} r={r} fill="none"
-                        stroke={ringColor} strokeWidth={sw} strokeLinecap="round"
-                        strokeDasharray={`${dash} ${circumference}`}
-                      />
-                    </svg>
-                    <span className="absolute inset-0 flex items-center justify-center text-[11px] font-bold text-sky-400 tabular-nums">
-                      {pct}
-                    </span>
+                    <span className="text-[11px] font-bold text-sky-400 tabular-nums leading-none">{pct}%</span>
+                    <div className="w-full rounded-full overflow-hidden" style={{ height: 6, background: '#383838' }}>
+                      <div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: barColor }} />
+                    </div>
                   </div>
                 );
               })()}

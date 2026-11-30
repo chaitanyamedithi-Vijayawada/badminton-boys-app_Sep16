@@ -22,7 +22,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { id: 'home',   label: 'Home',   tabs: ['sessions'] },
   { id: 'play',   label: 'Play',   tabs: ['match', 'tournament'] },
   { id: 'wallet', label: 'Wallet', tabs: ['fees'] },
-  { id: 'club',    label: 'Club',    tabs: ['players'] },
+  { id: 'club',    label: 'Players', tabs: ['players'] },
   { id: 'history', label: 'History', tabs: ['history'] },
   { id: 'admin',   label: 'Admin',   tabs: ['exercises', 'admin'] },
 ];
