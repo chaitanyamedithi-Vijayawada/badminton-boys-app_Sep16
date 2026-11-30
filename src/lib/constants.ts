@@ -425,29 +425,29 @@ export const THEMES: ThemeConfig[] = [
     id: 'nightcourt',
     label: 'Nightcourt',
     emoji: '🏸',
-    // Stadium floodlights — graphite black court lit by volt green with hot
+    // Stadium floodlights — dark graphite court lit by volt green with hot
     // orange court-line accents. Athletic, high-contrast, zero pastel.
     bgGradient:
       'radial-gradient(900px 700px at 12% -5%, rgba(204,255,0,0.30) 0%, transparent 65%),' +
       'radial-gradient(700px 600px at 95% 12%, rgba(255,94,31,0.16) 0%, transparent 62%),' +
       'radial-gradient(700px 700px at 50% 108%, rgba(140,200,20,0.14) 0%, transparent 70%),' +
-      'linear-gradient(165deg, #12160a 0%, #0b0e07 45%, #060804 100%)',
+      'linear-gradient(165deg, #2c2f33 0%, #25272b 45%, #1e2023 100%)',
     cardBorder: 'rgba(204,255,0,0.22)',
     accent: '#ccff00',
     navBorder: 'rgba(204,255,0,0.15)',
-    navBg: 'rgba(10,13,6,0.93)',
-    swatchGradient: 'linear-gradient(135deg, #2c3a0a 0%, #060804 100%)',
-    topColor: '#060804',
+    navBg: 'rgba(30,32,35,0.94)',
+    swatchGradient: 'linear-gradient(135deg, #3a4a14 0%, #1e2023 100%)',
+    topColor: '#1e2023',
     textPrimary: '#f4ffe0',
-    cardBg: 'rgba(16,20,10,0.62)',
+    cardBg: 'rgba(48,51,56,0.62)',
     vars: {
       bgGradient:
         'radial-gradient(900px 700px at 12% -5%, rgba(204,255,0,0.30) 0%, transparent 65%),' +
         'radial-gradient(700px 600px at 95% 12%, rgba(255,94,31,0.16) 0%, transparent 62%),' +
         'radial-gradient(700px 700px at 50% 108%, rgba(140,200,20,0.14) 0%, transparent 70%),' +
-        'linear-gradient(165deg, #12160a 0%, #0b0e07 45%, #060804 100%)',
-      topColor: '#060804',
-      navBg: 'rgba(10,13,6,0.93)',
+        'linear-gradient(165deg, #2c2f33 0%, #25272b 45%, #1e2023 100%)',
+      topColor: '#1e2023',
+      navBg: 'rgba(30,32,35,0.94)',
       navBorder: 'rgba(204,255,0,0.15)',
       textPrimary: '#f4ffe0',
       accent: '#ccff00',
@@ -455,7 +455,7 @@ export const THEMES: ThemeConfig[] = [
       accentFrom: '#eaff4d',
       accentTo: '#8fd400',
       accentText: '#0b0e07',
-      cardBg: 'rgba(16,20,10,0.62)',
+      cardBg: 'rgba(48,51,56,0.62)',
       cardBorder: 'rgba(204,255,0,0.22)',
       cardTint1: 'rgba(204,255,0,0.10)',
       cardTint2: 'rgba(255,94,31,0.07)',
