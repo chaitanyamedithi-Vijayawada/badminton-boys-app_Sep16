@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AlertCircle, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 // FeesTab.tsx and HomeTab.tsx — change back to:
 import { useFunds } from '../hooks/useFunds';
@@ -174,7 +175,7 @@ function CourtHoursCard({ courtHours, threshold, showAlert }: CourtHoursCardProp
       {showAlert && isLow && (
         <div className="flex items-center gap-2 bg-orange-950 border border-orange-700
                         rounded-lg px-3 py-2 mb-3">
-          <span className="text-orange-400 text-sm">⚠</span>
+          <AlertCircle size={15} className="text-orange-400 flex-shrink-0" />
           <p className="text-orange-400 text-xs font-medium">
             Court hours low: {fmtHrs(remaining)} remaining (threshold: {threshold} hrs)
           </p>
@@ -385,7 +386,7 @@ function PendingSessionsSection({ pendingSessions, onApply }: PendingSessionsSec
 
   return (
     <Card className="border-orange-900">
-      <SectionTitle title="⚠ Pending Match Charges" />
+      <SectionTitle title="Pending match charges" />
       <p className="text-gray-400 text-xs mb-3">
         These sessions have not had match charges applied yet.
       </p>
@@ -924,7 +925,7 @@ function PlayerFundView({ myBalance, fundBalance, myTransactions }: PlayerFundVi
           </p>
           {myBalance < 0 && (
             <p className="text-red-400 text-xs mt-2">
-              ⚠ Negative balance — please top up with your admin
+              Negative balance — please top up with your admin
             </p>
           )}
         </div>
@@ -1170,7 +1171,7 @@ export default function FeesTab() {
   if (!canManageFunds && !isLoggedIn) {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-4 px-6">
-        <p className="text-4xl">🔒</p>
+        <Lock size={36} className="mx-auto text-slate-500" />
         <p className="text-slate-300 text-sm font-semibold text-center">Login to view your balance and transactions</p>
         <button
           onClick={() => setShowNamePicker(true)}

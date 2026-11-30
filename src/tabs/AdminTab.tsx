@@ -1,5 +1,5 @@
 import { useState, useEffect,useMemo} from 'react';
-import { DollarSign, ToggleLeft, ToggleRight, Send, AlertCircle, Lock, ShieldCheck, X, CheckCircle, Delete, Pencil, ChevronDown } from 'lucide-react';
+import { DollarSign, ToggleLeft, ToggleRight, Send, AlertCircle, Lock, Unlock, KeyRound, CalendarPlus, ShieldCheck, X, CheckCircle, Delete, Pencil, ChevronDown } from 'lucide-react';
 import { hiddenAdmins, HIDDEN_ADMINS_KEY } from '../lib/homeAdmins';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
@@ -29,9 +29,9 @@ const TRANSFER_ALERT_STYLES = `
   .transfer-alert-wrapper {
     padding: 2px;
     border-radius: 22px;
-    background: linear-gradient(270deg, #7c5cff, #a855f7, #ec4899, #a855f7, #7c5cff);
+    background: var(--accent);
     background-size: 300% 300%;
-    animation: borderRotate 2s ease infinite, heartbeat 1.6s ease-in-out infinite;
+    animation: none;
     transform-origin: center;
     margin-bottom: 1rem;
   }
@@ -41,7 +41,7 @@ const TRANSFER_ALERT_STYLES = `
   }
 `;
 
-const EMERALD_GLOW = { boxShadow: '0 8px 24px rgba(80,40,140,0.45), inset 0 1px 0 rgba(255,255,255,0.07)', background:'linear-gradient(155deg,rgba(124,92,255,0.10),rgba(255,255,255,0.03) 45%,rgba(196,77,219,0.06))' };
+const EMERALD_GLOW = { background: 'var(--card-bg)' };
 
 
 function SplitCourtConfig({ day }: { day: Day }) {
@@ -189,7 +189,7 @@ function VotingLockToggle({ day }: { day: Day }) {
       transition: 'all 0.3s',
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span style={{ fontSize: 20 }}>{isLocked ? '🔒' : '🔓'}</span>
+        {isLocked ? <Lock size={18} color="#fbbf24" /> : <Unlock size={18} color="#94a3b8" />}
         <div>
           <div style={{ fontSize: 13, fontWeight: 600, color: isLocked ? '#fbbf24' : '#94a3b8', textTransform: 'capitalize' }}>
             {day} voting
@@ -476,7 +476,7 @@ function PendingTransfers() {
   };
 
   const cardContent = (
-    <div className="neon-card" style={{ background:'linear-gradient(155deg,rgba(124,92,255,0.12),rgba(255,255,255,0.03) 45%,rgba(196,77,219,0.07))', border:'1px solid rgba(124,92,255,0.20)', borderRadius:'20px', boxShadow:'0 8px 24px rgba(80,40,140,0.4)', marginBottom: hasAlert ? 0 : '1rem' }}>
+    <div className="neon-card" style={{ background:'var(--card-bg)', border:'1px solid var(--card-border)', borderRadius:'20px', marginBottom: hasAlert ? 0 : '1rem' }}>
       <div style={{ padding: '14px 16px' }}>
         <div className="flex items-center gap-2 mb-2.5">
           <DollarSign size={13} className="text-violet-400" />
@@ -549,7 +549,7 @@ function AllBalances() {
                 className="text-xs text-slate-600 hover:text-red-400 transition-colors ml-1"
                 title={`Reset ${p.name}'s PIN`}
               >
-                🔑
+                <KeyRound size={14} />
               </button>
             </div>
           );
@@ -606,7 +606,7 @@ function CreateExtraSession() {
   return (
     <div className="neon-card card-amber mb-4">
       <div className="flex items-center gap-2 mb-3">
-        <span className="text-base">📅</span>
+        <CalendarPlus size={15} className="text-amber-400" />
         <span className="text-sm font-semibold text-slate-200">Extra Sessions</span>
         <span className="text-xs text-slate-500 ml-auto">{activeSessions.length} active</span>
       </div>
@@ -710,15 +710,15 @@ function PinLockScreen() {
   return (
     <div className="px-4 pt-10 pb-6 flex flex-col items-center justify-center min-h-[70vh]">
       <div className="flex justify-center mb-5">
-        <div className="w-16 h-16 rounded-2xl bg-rose-900/30 border border-rose-700/30 flex items-center justify-center shadow-[0_0_24px_rgba(244,63,94,0.15)]">
-          <Lock size={28} className="text-rose-400" />
+        <div className="w-16 h-16 rounded-2xl bg-white/[0.04] border border-slate-700/60 flex items-center justify-center">
+          <Lock size={28} className="text-violet-400" />
         </div>
       </div>
       <h2 className="text-lg font-bold text-slate-100 mb-1">Admin Access</h2>
       <p className="text-sm text-slate-500 mb-6">Enter your PIN</p>
       <div className={`flex gap-3 mb-8 transition-all duration-150 ${shake ? 'translate-x-2' : ''}`}>
         {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className={`w-4 h-4 rounded-full border-2 transition-all duration-150 ${i < pin.length ? 'bg-rose-400 border-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.5)]' : 'bg-transparent border-slate-600'}`} />
+          <div key={i} className={`w-4 h-4 rounded-full border-2 transition-all duration-150 ${i < pin.length ? 'bg-violet-400 border-violet-400' : 'bg-transparent border-slate-600'}`} />
         ))}
       </div>
       <div className="grid grid-cols-3 gap-3 w-full max-w-[260px]">
@@ -746,7 +746,7 @@ function PinLockScreen() {
           );
         })}
       </div>
-      <button onClick={handleSubmit} disabled={pin.length === 0 || checking} className="mt-6 w-full max-w-[260px] flex items-center justify-center gap-2 bg-rose-600 disabled:opacity-40 text-white font-semibold py-3 rounded-xl transition-colors shadow-[0_0_16px_rgba(244,63,94,0.2)]">
+      <button onClick={handleSubmit} disabled={pin.length === 0 || checking} className="mt-6 w-full max-w-[260px] flex items-center justify-center gap-2 btn-gradient disabled:opacity-40 text-white font-semibold py-3 rounded-xl transition-colors ">
         <ShieldCheck size={18} />{checking ? 'Checking…' : 'Unlock'}
       </button>
     </div>
@@ -976,7 +976,7 @@ export default function AdminTab() {
         });
         if (ready.length === 0) return null;
         return (
-          <div className="neon-card mb-4" style={{ borderColor: 'rgba(245, 158, 11, 0.4)', background: 'linear-gradient(135deg, rgba(245,158,11,0.10), rgba(245,158,11,0.03))' }}>
+          <div className="neon-card mb-4" style={{ borderColor: 'rgba(245, 158, 11, 0.4)', background: 'rgba(245,158,11,0.06)' }}>
             <div className="text-xs uppercase tracking-wide text-amber-400 font-semibold mb-2">
               Ready to finalize
             </div>
@@ -1059,7 +1059,7 @@ export default function AdminTab() {
                 onClick={() => runResend('saturday', () => handleSendSessionEmails('saturday'))}
                 className="w-full py-2.5 rounded-xl bg-slate-800/50 border border-slate-700/40 text-slate-200 text-sm font-medium hover:bg-slate-700/50 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
-                {emailingKey === 'saturday' ? 'Sending…' : `📧 Saturday session${latestSaturday.session_date ? ` · ${fmtSessionDate(latestSaturday.session_date)}` : ''}`}
+                {emailingKey === 'saturday' ? 'Sending…' : `Saturday session${latestSaturday.session_date ? ` · ${fmtSessionDate(latestSaturday.session_date)}` : ''}`}
               </button>
             )}
             {latestWednesday && (
@@ -1068,7 +1068,7 @@ export default function AdminTab() {
                 onClick={() => runResend('wednesday', () => handleSendSessionEmails('wednesday'))}
                 className="w-full py-2.5 rounded-xl bg-slate-800/50 border border-slate-700/40 text-slate-200 text-sm font-medium hover:bg-slate-700/50 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
-                {emailingKey === 'wednesday' ? 'Sending…' : `📧 Wednesday session${latestWednesday.session_date ? ` · ${fmtSessionDate(latestWednesday.session_date)}` : ''}`}
+                {emailingKey === 'wednesday' ? 'Sending…' : `Wednesday session${latestWednesday.session_date ? ` · ${fmtSessionDate(latestWednesday.session_date)}` : ''}`}
               </button>
             )}
             {finalizedExtraSessions.map(s => (
@@ -1080,7 +1080,7 @@ export default function AdminTab() {
               >
                 {emailingKey === `extra-${s.id}`
                   ? 'Sending…'
-                  : `📧 ${s.title || 'Extra session'}${s.session_date ? ` · ${fmtSessionDate(s.session_date)}` : ''}`}
+                  : `${s.title || 'Extra session'}${s.session_date ? ` · ${fmtSessionDate(s.session_date)}` : ''}`}
               </button>
             ))}
           </div>
@@ -1088,7 +1088,7 @@ export default function AdminTab() {
       )}
 
       <div className="neon-card card-amber mb-4">
-        <div className="text-sm font-semibold text-slate-200 mb-3 flex items-center gap-2"><span>🔒</span> Voting Control</div>
+        <div className="text-sm font-semibold text-slate-200 mb-3 flex items-center gap-2"><Lock size={14} /> Voting control</div>
         <VotingLockToggle day="saturday" />
         <VotingLockToggle day="wednesday" />
         <MinVoteBalanceConfig />
@@ -1218,7 +1218,7 @@ export default function AdminTab() {
       </div>
       <div className="neon-card card-cyan mb-4">
         <div className="flex items-center gap-2 mb-3">
-          <span className="text-sm font-semibold text-slate-200">💵 Payment Recipient</span>
+          <span className="text-sm font-semibold text-slate-200">Payment recipient</span>
         </div>
         <p className="text-[11px] text-slate-500 mb-3">Who players send Interac e-Transfers to. Shown on the Home tab top-up screen.</p>
         <label className="text-[11px] text-slate-400 block mb-1">Name</label>

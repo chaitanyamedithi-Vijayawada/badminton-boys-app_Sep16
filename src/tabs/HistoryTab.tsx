@@ -1104,7 +1104,7 @@ export default function HistoryTab() {
                 </span>
               ) : (
                 <span className="flex items-center gap-1 text-xs text-red-400 bg-red-900/30 border border-red-700/30 px-2 py-0.5 rounded-full">
-                  ❌ Cancelled
+                  Cancelled
                 </span>
               )}
             </div>
@@ -1610,7 +1610,7 @@ export default function HistoryTab() {
                 return (
                   <div key={i} className="flex-1 flex flex-col items-center gap-1 min-w-0">
                     <span className="text-[10px] text-slate-300 font-semibold">{s.totalPeople}</span>
-                    <div className="w-full rounded-t-md" style={{ height: h, background: 'linear-gradient(180deg, #ff6f91, var(--accent))' }} />
+                    <div className="w-full rounded-t-md" style={{ height: h, background: 'var(--accent)' }} />
                     <span className="text-[9px] text-slate-500 truncate w-full text-center">{label}</span>
                   </div>
                 );
