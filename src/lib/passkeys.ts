@@ -130,3 +130,77 @@ export async function loginWithPasskey(prep: PreparedPasskey): Promise<PasskeyRe
 export function disablePasskeyOnDevice(name: string) {
   setPasskeyFlag(name, false);
 }
+
+// ── Face ID admin unlock ─────────────────────────────────────────────────────
+// The server identifies the admin from their login session and checks they
+// are still an admin on every call. This flag only decides whether to show
+// the Face ID button on this device.
+const adminFlagKey = (name: string) => `lb_admin_passkey_${name}`;
+const adminOfferKey = (name: string) => `lb_admin_passkey_offer_dismissed_${name}`;
+
+export function hasAdminPasskeyOnDevice(name: string): boolean {
+  try { return !!name && localStorage.getItem(adminFlagKey(name)) === '1'; } catch { return false; }
+}
+function setAdminPasskeyFlag(name: string, on: boolean) {
+  try {
+    if (on) localStorage.setItem(adminFlagKey(name), '1');
+    else localStorage.removeItem(adminFlagKey(name));
+  } catch { /* storage unavailable */ }
+}
+export function adminPasskeyOfferDismissed(name: string): boolean {
+  try { return localStorage.getItem(adminOfferKey(name)) === '1'; } catch { return true; }
+}
+export function dismissAdminPasskeyOffer(name: string) {
+  try { localStorage.setItem(adminOfferKey(name), '1'); } catch { /* ignore */ }
+}
+
+/** Challenge to turn on Face ID admin unlock. Needs the admin PIN once. */
+export async function prepareEnableAdminPasskey(name: string, adminPin: string): Promise<PreparedPasskey | null> {
+  const opts = await call({ action: 'admin-enable-options', adminPin });
+  return opts.ok && opts.options ? { name, options: opts.options } : null;
+}
+
+/** Call from a tap, with the result of prepareEnableAdminPasskey. */
+export async function enableAdminPasskey(prep: PreparedPasskey): Promise<PasskeyResult> {
+  let response;
+  try {
+    response = await startAuthentication({ optionsJSON: prep.options });
+  } catch (e) {
+    return { ok: false, reason: cancelled(e) ? 'cancelled' : 'failed', detail: String(e) };
+  }
+  const res = await call({ action: 'admin-enable-verify', response });
+  if (!res.ok) return { ok: false, reason: 'failed', detail: res.error };
+  setAdminPasskeyFlag(prep.name, true);
+  return { ok: true };
+}
+
+/** Challenge to unlock admin mode with Face ID. Null when not set up. */
+export async function prepareAdminUnlock(name: string): Promise<PreparedPasskey | null> {
+  const opts = await call({ action: 'admin-unlock-options' });
+  if (!opts.ok || !opts.options) {
+    // Turned off on the server (admin PIN changed, or no longer an admin).
+    if (opts.error === 'no_passkeys' || opts.error === 'not_admin') setAdminPasskeyFlag(name, false);
+    return null;
+  }
+  return { name, options: opts.options };
+}
+
+/** Call from a tap, with the result of prepareAdminUnlock. */
+export async function unlockAdminWithPasskey(prep: PreparedPasskey): Promise<PasskeyResult> {
+  let response;
+  try {
+    response = await startAuthentication({ optionsJSON: prep.options });
+  } catch (e) {
+    return { ok: false, reason: cancelled(e) ? 'cancelled' : 'failed', detail: String(e) };
+  }
+  const res = await call({ action: 'admin-unlock-verify', response });
+  if (!res.ok) return { ok: false, reason: 'failed', detail: res.error };
+  return { ok: true };
+}
+
+/** Turn Face ID admin unlock off for this admin, on every device. */
+export async function disableAdminPasskey(name: string): Promise<boolean> {
+  const res = await call({ action: 'admin-disable' });
+  if (res.ok) setAdminPasskeyFlag(name, false);
+  return !!res.ok;
+}

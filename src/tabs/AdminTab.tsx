@@ -1,5 +1,5 @@
 import { useState, useEffect,useMemo} from 'react';
-import { DollarSign, ToggleLeft, ToggleRight, Send, AlertCircle, Lock, Unlock, KeyRound, CalendarPlus, ShieldCheck, X, CheckCircle, Delete, Pencil, ChevronDown } from 'lucide-react';
+import { DollarSign, ToggleLeft, ToggleRight, Send, AlertCircle, Lock, Unlock, KeyRound, CalendarPlus, ShieldCheck, X, CheckCircle, Delete, Pencil, ChevronDown, ScanFace } from 'lucide-react';
 import { hiddenAdmins, HIDDEN_ADMINS_KEY } from '../lib/homeAdmins';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
@@ -14,6 +14,11 @@ import LowBalanceReminders from '../components/admin/LowBalanceReminders';
 import CourtHoursAlert from '../components/admin/CourtHoursAlert';
 import { useAdminTopUps } from '../hooks/useAdminTopUps';
 
+import {
+  canUseBiometrics, biometricLabel, hasPasskeyOnDevice, hasAdminPasskeyOnDevice, prepareAdminUnlock,
+  enableAdminPasskey, disableAdminPasskey, adminPasskeyOfferDismissed, dismissAdminPasskeyOffer,
+  type PreparedPasskey,
+} from '../lib/passkeys';
 import { notifyBroadcast, notifyTopUpConfirmed } from '../lib/notifications';
 
 const TRANSFER_ALERT_STYLES = `
@@ -698,9 +703,31 @@ function CreateExtraSession() {
 }
 
 function PinLockScreen() {
-  const { submitPin } = useApp();
+  const { submitPin, myName, unlockAdminWithFaceId, showToast } = useApp();
   const [pin, setPin] = useState('');
   const [shake, setShake] = useState(false);
+
+  // Face ID unlock: fetch the challenge up front so the tap goes straight to
+  // the Face ID sheet (Safari needs that). The server does the real check.
+  const [faceIdPrep, setFaceIdPrep] = useState<PreparedPasskey | null>(null);
+  const [faceIdBusy, setFaceIdBusy] = useState(false);
+  const bioName = biometricLabel();
+  const loadFaceId = async () => {
+    if (!myName || !hasAdminPasskeyOnDevice(myName) || !(await canUseBiometrics())) { setFaceIdPrep(null); return; }
+    setFaceIdPrep(await prepareAdminUnlock(myName));
+  };
+  useEffect(() => { void loadFaceId(); }, [myName]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleFaceId = async () => {
+    if (!faceIdPrep || faceIdBusy) return;
+    setFaceIdBusy(true);
+    const res = await unlockAdminWithFaceId(faceIdPrep);
+    setFaceIdBusy(false);
+    if (res === 'ok') return;
+    if (res === 'failed') showToast(`${bioName} didn't work. Use the admin PIN.`);
+    // Challenges are single use: get a fresh one for the next try.
+    void loadFaceId();
+  };
 
   const handleDigit = (d: string) => {
     if (pin.length >= 6) return;
@@ -751,6 +778,20 @@ function PinLockScreen() {
         <h2 className="text-lg font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Admin access</h2>
         <p className="text-xs text-slate-500 mb-6 text-center">Enter the admin PIN to manage sessions, money and players.</p>
 
+        {faceIdPrep && (
+          <>
+            <button
+              onClick={handleFaceId}
+              disabled={faceIdBusy}
+              className="w-full flex items-center justify-center gap-2 font-semibold py-3 rounded-xl transition-opacity disabled:opacity-50 mb-3"
+              style={{ background: 'var(--accent)', color: 'var(--accent-text, #fff)' }}
+            >
+              <ScanFace size={18} />{faceIdBusy ? 'Checking…' : `Unlock with ${bioName}`}
+            </button>
+            <div className="text-[11px] text-slate-500 mb-5">or enter the admin PIN</div>
+          </>
+        )}
+
         <div className={`flex gap-3 mb-7 transition-transform duration-150 ${shake ? 'translate-x-2' : ''}`} aria-label={`${pin.length} digits entered`}>
           {Array.from({ length: dots }).map((_, i) => (
             <div
@@ -799,6 +840,97 @@ function PinLockScreen() {
           <Unlock size={17} />{checking ? 'Checking…' : 'Unlock'}
         </button>
       </div>
+    </div>
+  );
+}
+
+const FACEID_EVENT = 'cc-admin-faceid-changed';
+const announce = () => window.dispatchEvent(new Event(FACEID_EVENT));
+
+// Turn Face ID admin unlock on or off for this device. As an "offer" it shows
+// once, right after unlocking with the PIN, and only to admins who already
+// log in with Face ID here; as a "setting" it lives next to the Admin PIN.
+function AdminFaceIdCard({ variant }: { variant: 'offer' | 'setting' }) {
+  const { myName, showToast, adminPinKnown, prepareAdminFaceIdSetup } = useApp();
+  const bioName = biometricLabel();
+  const [available, setAvailable] = useState(false);
+  const [on, setOn] = useState(() => hasAdminPasskeyOnDevice(myName));
+  const [dismissed, setDismissed] = useState(() => adminPasskeyOfferDismissed(myName));
+  const [prep, setPrep] = useState<PreparedPasskey | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void canUseBiometrics().then(ok => { if (live) setAvailable(ok && hasPasskeyOnDevice(myName)); });
+    // Keep the offer and the setting in step when either one changes things.
+    const sync = () => { setOn(hasAdminPasskeyOnDevice(myName)); setDismissed(adminPasskeyOfferDismissed(myName)); };
+    window.addEventListener(FACEID_EVENT, sync);
+    return () => { live = false; window.removeEventListener(FACEID_EVENT, sync); };
+  }, [myName]);
+
+  // Fetch the challenge before the tap (Safari only opens Face ID on a tap).
+  // Only one card holds a challenge at a time: the offer while it shows,
+  // otherwise the setting.
+  useEffect(() => {
+    if (!available || on || !adminPinKnown()) { setPrep(null); return; }
+    if (variant === 'offer' ? dismissed : !dismissed) { setPrep(null); return; }
+    let live = true;
+    void prepareAdminFaceIdSetup().then(p => { if (live) setPrep(p); });
+    return () => { live = false; };
+  }, [available, on, dismissed, variant]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!available) return null;
+  if (variant === 'offer' && (on || dismissed || !prep)) return null;
+
+  const turnOn = async () => {
+    if (!prep || busy) return;
+    setBusy(true);
+    const res = await enableAdminPasskey(prep);
+    setBusy(false);
+    setPrep(null);
+    if (res.ok) { setOn(true); announce(); showToast(`${bioName} will unlock Admin on this device.`); return; }
+    if (res.reason === 'failed') showToast(`Could not turn on ${bioName}. Try again.`);
+    void prepareAdminFaceIdSetup().then(setPrep);
+  };
+  const turnOff = async () => {
+    if (busy) return;
+    setBusy(true);
+    const ok = await disableAdminPasskey(myName);
+    setBusy(false);
+    if (ok) { setOn(false); announce(); showToast(`${bioName} admin unlock turned off.`); }
+    else showToast('Could not turn it off. Check your connection.');
+  };
+  const notNow = () => { dismissAdminPasskeyOffer(myName); setDismissed(true); announce(); };
+
+  if (variant === 'offer') {
+    return (
+      <div className="neon-card card-cyan mb-4">
+        <div className="text-sm font-semibold text-slate-200 mb-1 flex items-center gap-2"><ScanFace size={15} className="text-cyan-400" /> Unlock Admin with {bioName}?</div>
+        <p className="text-[11px] text-slate-500 mb-3">Skip the admin PIN on this device. The PIN keeps working as a backup.</p>
+        <div className="flex gap-2">
+          <button onClick={turnOn} disabled={busy} className="flex-1 py-2 rounded-xl bg-cyan-700/60 hover:bg-cyan-600/70 disabled:opacity-50 text-cyan-50 text-sm font-semibold border border-cyan-600/40">{busy ? 'Checking…' : `Use ${bioName}`}</button>
+          <button onClick={notNow} className="px-4 py-2 rounded-xl bg-slate-800/60 text-slate-300 text-sm border border-slate-700/40">Not now</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-4 pt-3 border-t border-slate-700/40 flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <div className="text-sm text-slate-200 flex items-center gap-2"><ScanFace size={14} className="text-rose-400" /> {bioName} unlock</div>
+        <p className="text-[11px] text-slate-500">
+          {on ? 'On for this device.'
+            : prep ? 'Unlock Admin without typing the PIN.'
+            : !dismissed && adminPinKnown() ? 'Turn it on from the card at the top of Admin.'
+            : 'Unlock Admin with the PIN on this device to turn it on.'}
+        </p>
+      </div>
+      {on ? (
+        <button onClick={turnOff} disabled={busy} className="shrink-0 px-3 py-1.5 rounded-xl bg-slate-800/60 text-slate-200 text-xs font-semibold border border-slate-700/40 disabled:opacity-50">Turn off</button>
+      ) : prep ? (
+        <button onClick={turnOn} disabled={busy} className="shrink-0 px-3 py-1.5 rounded-xl bg-rose-700/60 text-rose-100 text-xs font-semibold border border-rose-600/40 disabled:opacity-50">{busy ? 'Checking…' : 'Turn on'}</button>
+      ) : null}
     </div>
   );
 }
@@ -963,11 +1095,12 @@ export default function AdminTab() {
     if (!window.confirm(`Change the admin PIN to ${pin}? You'll use this next time you unlock admin mode.`)) return;
     if (!(await changeAdminPin(pin))) return;
     setNewPin('');
-    showToast('Admin PIN updated');
+    showToast(`Admin PIN updated. ${biometricLabel()} unlock was turned off on every device.`);
   };
 
   return (
     <div className="px-4 pt-4 pb-6">
+      <AdminFaceIdCard variant="offer" />
       <PendingTransfers />
 
       {/* Finalize-ready reminder — shown when a regular Sat/Wed session ended
@@ -1217,6 +1350,7 @@ export default function AdminTab() {
           />
           <button onClick={handleChangePin} disabled={!newPin.trim()} className="px-4 rounded-xl bg-rose-700/60 hover:bg-rose-600/70 disabled:opacity-40 text-rose-100 text-sm font-semibold border border-rose-600/40 transition-colors">Update</button>
         </div>
+        <AdminFaceIdCard variant="setting" />
       </div>
       <div className="neon-card card-cyan mb-4">
         <div className="flex items-center gap-2 mb-3">

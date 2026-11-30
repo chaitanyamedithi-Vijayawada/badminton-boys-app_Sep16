@@ -229,6 +229,35 @@ export async function getCaller(req: Request): Promise<Caller> {
   return { kind: "player", userId: data.user.id, playerId: link.player_id, playerName: player.name, isAdmin, adminUnlocked };
 }
 
+// ── Admin PIN ────────────────────────────────────────────────────────────────
+// Stored hashed under settings.admin_pin_hash (not readable by the browser).
+// Attempts are rate-limited per admin, so one person can't lock the others out.
+export const ADMIN_HASH_KEY = "admin_pin_hash";
+const ADMIN_LIMIT: Limit = { maxFails: 10, lockMinutes: 10, windowMinutes: 15 };
+
+export type AdminCheck = { ok: boolean; locked?: boolean; retryAfterSeconds?: number; error?: string };
+
+export async function checkAdminPin(caller: Caller, pin: string): Promise<AdminCheck> {
+  if (caller.kind !== "player") return { ok: false, error: "login_required" };
+  if (!caller.isAdmin) return { ok: false, error: "not_admin" };
+  const bucket = `__admin__:${caller.playerId}`;
+  const locked = await lockedFor(bucket);
+  if (locked) return { ok: false, locked: true, retryAfterSeconds: locked };
+  if (!/^\d{4,8}$/.test(pin)) return { ok: false };
+
+  const { data: row } = await admin.from("settings").select("value").eq("key", ADMIN_HASH_KEY).maybeSingle();
+  const res = await checkPin(pin, row?.value);
+  if (res.ok) {
+    await clearFailures(bucket);
+    if (res.legacy) {
+      await admin.from("settings").update({ value: await hashPin(pin) }).eq("key", ADMIN_HASH_KEY);
+    }
+    return { ok: true };
+  }
+  const lock = await recordFailure(bucket, ADMIN_LIMIT);
+  return lock ? { ok: false, locked: true, retryAfterSeconds: lock } : { ok: false };
+}
+
 /** Server jobs, or an admin who has unlocked admin mode with the admin PIN. */
 export function isTrustedAdmin(c: Caller): boolean {
   return c.kind === "service" || (c.kind === "player" && c.isAdmin && c.adminUnlocked);
