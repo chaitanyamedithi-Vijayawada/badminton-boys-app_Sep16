@@ -33,7 +33,10 @@ async function pushState(name: string): Promise<'reachable' | 'expired' | 'none'
 }
 
 // Describes the configured key without revealing it, to debug a refused key.
-function keyInfo() {
+// sha256 matches the digest Supabase shows next to the secret in the dashboard.
+async function keyInfo() {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(RAW_KEY));
+  const sha256 = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
   const kind = OS_API_KEY.startsWith('os_v2_app_') ? 'app' : OS_API_KEY.startsWith('os_v2_org_') ? 'org'
     : OS_API_KEY.startsWith('os_v2_') ? 'v2-other' : 'legacy';
   let matchesApp: boolean | null = null;
@@ -47,7 +50,7 @@ function keyInfo() {
     for (let i = 0; i + 4 <= 128; i += 4) hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
     matchesApp = hex === OS_APP_ID.replace(/-/g, '');
   }
-  return { kind, length: OS_API_KEY.length, had_whitespace: RAW_KEY !== OS_API_KEY, matches_app: matchesApp };
+  return { kind, length: OS_API_KEY.length, had_whitespace: RAW_KEY !== OS_API_KEY, matches_app: matchesApp, sha256 };
 }
 
 Deno.serve(async (req: Request) => {
@@ -88,6 +91,6 @@ Deno.serve(async (req: Request) => {
       },
     }, null, 2), { status: 200, headers: { 'Content-Type': 'application/json' } });
   } catch (err) {
-    return new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err), key_info: keyInfo() }), { status: 502 });
+    return new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err), key_info: await keyInfo() }), { status: 502 });
   }
 });
