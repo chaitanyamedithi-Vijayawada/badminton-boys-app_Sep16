@@ -13,6 +13,7 @@ import BroadcastBanner from '../components/BroadcastBanner';
 import PlayerAvatar from '../components/PlayerAvatar';
 import { getUpcomingSessionDate, formatDate, getUpcomingSessionWeekKey, makeInitials, parseCourtSplit, courtSplitCourtHours } from '../lib/constants';
 import { useWaitlist } from '../hooks/useWaitlist';import { MAX_COURTS, capacityFor, courtsOpenFor } from '../lib/waitlist';
+import { playMascot, shouldRemindOnce } from '../lib/mascot';
 
 // LEVEL_LABELS is only used inside the guest modal — colocated with LEVEL_COLORS for clarity
 const LEVEL_LABELS: Record<GuestLevel, string> = { E: 'Experienced', I: 'Intermediate', B: 'Beginner' };
@@ -185,6 +186,17 @@ function SessionCard({ day }: { day: Day }) {
   // -------------------------------------------------------------------------
   const targetDayRsvps = rsvpData[day] ?? {};
 
+  // Mascot reminder: if you haven't voted for this session yet and voting is
+  // still open, the mascot points at the calendar once a day on this device.
+  useEffect(() => {
+    if (!isLoggedIn || !myName || myStatus || cutoffPassed) return;
+    const t = window.setTimeout(() => {
+      const today = new Date().toISOString().slice(0, 10);
+      if (shouldRemindOnce(`${getUpcomingSessionWeekKey(day)}_${day}`, today)) playMascot('reminder');
+    }, 900);
+    return () => window.clearTimeout(t);
+  }, [isLoggedIn, myName, myStatus, cutoffPassed, day]);
+
   // Accept/waitlist change notifications are sent SERVER-SIDE (the
   // `waitlist-notify` edge function + cron) so they fire reliably regardless of
   // who is online. The client intentionally no longer pushes them here — it
@@ -233,8 +245,10 @@ function SessionCard({ day }: { day: Day }) {
       } else {
         showToast("You're in!");
       }
+      playMascot('cheer');
     } else {
       showToast('Marked as not coming');
+      playMascot('sad');
     }
 
     const currentRsvps = targetDayRsvps ?? {};

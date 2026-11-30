@@ -1,0 +1,117 @@
+/* CourtCrew mascot rig. States are set with data-state on the <svg class="m">.
+   Source of truth for the art: /mnt/project-files/mascot (demo + Rive SVG). */
+/* ---------- mascot rig ---------- */
+.m *{transform-box:view-box}
+.m #rig{transform-origin:256px 484px}
+.m #feathers{transform-origin:256px 270px}
+.m [id^="feather-"]{transform-box:fill-box;transform-origin:50% 100%}
+.m #arm-left{transform-origin:156px 350px}
+.m #arm-right{transform-origin:356px 350px}
+.m #eye-left,.m #eye-right{transform-box:fill-box;transform-origin:50% 50%}
+.m #shadow{transform-origin:256px 488px}
+.m #leg-left,.m #leg-right{transform-box:fill-box;transform-origin:50% 0}
+.m #confetti rect{transform-box:fill-box;transform-origin:50% 50%}
+.m .alt,.m #confetti{opacity:0}
+.m #eyes-happy,.m #eyes-sleepy,.m #eyes-sad,.m #mouth-open,.m #mouth-sad,.m #mouth-yawn{opacity:0}
+
+/* idle: breathe, blink, gentle feather sway */
+.m[data-state="idle"] #rig{animation:breathe 2.4s ease-in-out infinite}
+.m[data-state="idle"] #feathers{animation:sway 3.2s ease-in-out infinite}
+.m[data-state="idle"] #eye-left,.m[data-state="idle"] #eye-right{animation:blink 4s infinite}
+@keyframes breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.015,.985)}}
+@keyframes sway{0%,100%{transform:rotate(-1.5deg)}50%{transform:rotate(1.5deg)}}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+
+/* cheer (RSVP confirmed): one happy hop, arms up */
+.m[data-state="cheer"] :is(#eye-left,#eye-right,#mouth-smile){opacity:0}
+.m[data-state="cheer"] :is(#eyes-happy,#mouth-open){opacity:1}
+.m[data-state="cheer"] #rig{animation:hop .7s cubic-bezier(.3,.7,.4,1) 1}
+.m[data-state="cheer"] #shadow{animation:shadow .7s cubic-bezier(.3,.7,.4,1) 1}
+.m[data-state="cheer"] #arm-left{transform:rotate(75deg)}
+.m[data-state="cheer"] #arm-right{transform:rotate(-75deg)}
+@keyframes hop{0%{transform:translateY(0) scale(1.06,.94)}35%{transform:translateY(-46px) scale(.96,1.05)}70%{transform:translateY(0) scale(1.05,.95)}100%{transform:translateY(0) scale(1)}}
+@keyframes shadow{35%{transform:scale(.7);opacity:.5}}
+
+/* win: victory dance - bounce, waving arms, feather wiggle, confetti */
+.m[data-state="win"] :is(#eye-left,#eye-right,#mouth-smile){opacity:0}
+.m[data-state="win"] :is(#eyes-happy,#mouth-open,#confetti){opacity:1}
+.m[data-state="win"] #rig{animation:dance .9s ease-in-out infinite}
+.m[data-state="win"] #shadow{animation:dshadow .45s ease-in-out infinite}
+.m[data-state="win"] #arm-left{animation:pump .45s ease-in-out infinite alternate}
+@keyframes pump{from{transform:rotate(66deg)}to{transform:rotate(76deg)}}
+.m[data-state="win"] #arm-right{animation:waveR .45s ease-in-out infinite alternate-reverse}
+.m[data-state="win"] [id^="feather-"]:not(#feather-stripe){animation:wiggle .3s ease-in-out infinite alternate}
+.m[data-state="win"] #feather-2,.m[data-state="win"] #feather-4,.m[data-state="win"] #feather-6{animation-direction:alternate-reverse}
+.m[data-state="win"] #leg-left{animation:stepL .45s ease-in-out infinite alternate}
+.m[data-state="win"] #leg-right{animation:stepL .45s ease-in-out infinite alternate-reverse}
+@keyframes stepL{from{transform:rotate(-14deg)}to{transform:rotate(14deg)}}
+.m[data-state="win"] #confetti rect{animation:fall 1.6s linear infinite}
+.m[data-state="win"] #confetti rect:nth-child(2n){animation-delay:-.5s}
+.m[data-state="win"] #confetti rect:nth-child(3n){animation-delay:-1.1s}
+@keyframes dance{0%{transform:translateY(0) rotate(-6deg) scale(1.04,.96)}25%{transform:translateY(-30px) rotate(0) scale(.97,1.03)}50%{transform:translateY(0) rotate(6deg) scale(1.04,.96)}75%{transform:translateY(-30px) rotate(0) scale(.97,1.03)}100%{transform:translateY(0) rotate(-6deg) scale(1.04,.96)}}
+@keyframes dshadow{50%{transform:scale(.75);opacity:.6}}
+@keyframes waveL{from{transform:rotate(20deg)}to{transform:rotate(75deg)}}
+@keyframes waveR{from{transform:rotate(-40deg)}to{transform:rotate(-105deg)}}
+@keyframes wiggle{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}}
+@keyframes fall{from{transform:translateY(-60px) rotate(0)}to{transform:translateY(160px) rotate(300deg);opacity:0}}
+
+/* sad (dropped out): slump, droopy feathers, falling tear */
+.m[data-state="sad"] :is(#eye-left,#eye-right,#mouth-smile){opacity:0}
+.m[data-state="sad"] :is(#eyes-sad,#mouth-sad){opacity:1}
+.m[data-state="sad"] #rig{animation:slump .8s ease-out forwards}
+.m[data-state="sad"] #feathers{animation:droop .9s ease-out forwards}
+.m[data-state="sad"] #arm-left{transform:rotate(-25deg)}
+.m[data-state="sad"] #arm-right{transform:rotate(25deg)}
+.m[data-state="sad"] #leg-left{transform:rotate(35deg)}
+.m[data-state="sad"] #leg-right{transform:rotate(-35deg)}
+.m[data-state="sad"] #tear{animation:tear 1.8s ease-in .6s infinite}
+@keyframes slump{to{transform:translateY(22px) rotate(-6deg) scale(1.05,.93)}}
+@keyframes droop{to{transform:translateY(12px) scale(1.04,.9) rotate(-3deg)}}
+@keyframes tear{0%{transform:translateY(0);opacity:1}80%{opacity:1}100%{transform:translateY(40px);opacity:0}}
+
+.m .prop{opacity:0;transition:opacity .2s}
+.m #trophy,.m #going,.m #canceled{transform-box:fill-box;transform-origin:50% 100%}
+.m #clock{transform-box:fill-box;transform-origin:50% 50%}
+.m #stars path{transform-box:fill-box;transform-origin:50% 50%}
+.m[data-state="idle"] #arm-right{animation:hello 1.6s ease-in-out infinite}
+@keyframes hello{0%,40%,100%{transform:rotate(0)}10%,30%{transform:rotate(-95deg)}20%{transform:rotate(-70deg)}}
+.m[data-state="cheer"] #racket{opacity:1}
+.m[data-state="cheer"] #arm-right{animation:swing .7s cubic-bezier(.3,1.4,.5,1) both}
+@keyframes swing{0%{transform:rotate(10deg)}60%{transform:rotate(-95deg)}100%{transform:rotate(-75deg)}}
+.m[data-state="cheer"] #going{opacity:1;animation:pop .45s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
+.m[data-state="win"] :is(#trophy,#stars){opacity:1}
+.m[data-state="win"] #trophy{animation:lift .45s ease-in-out infinite alternate}
+@keyframes lift{from{transform:translate(0,0) rotate(-6deg)}to{transform:translate(4px,-8px) rotate(6deg)}}
+.m[data-state="win"] #stars path{animation:twinkle .9s ease-in-out infinite alternate}
+.m[data-state="win"] #stars path:nth-child(2){animation-delay:-.4s}
+@keyframes twinkle{from{transform:scale(.6) rotate(0)}to{transform:scale(1.15) rotate(30deg)}}
+.m[data-state="sad"] #canceled{opacity:1;animation:pop .45s cubic-bezier(.3,1.6,.5,1) .3s both}
+.m[data-state="reminder"] :is(#calendar,#clock){opacity:1}
+.m[data-state="reminder"] #mouth-smile{opacity:0}
+.m[data-state="reminder"] #mouth-open{opacity:1}
+.m[data-state="reminder"] #face{transform:translate(18px,6px)}
+.m[data-state="reminder"] :is(#eye-left,#eye-right) circle{transform:translate(5px,5px)}
+.m[data-state="reminder"] :is(#eye-left,#eye-right) ellipse{transform:translate(3px,3px)}
+.m[data-state="reminder"] #finger{opacity:1}
+.m[data-state="reminder"] #calendar{transform:translateX(14px)}
+.m[data-state="reminder"] #arm-right{animation:poke 1s ease-in-out infinite}
+@keyframes poke{0%,100%{transform:translateX(12px) rotate(10deg)}50%{transform:translateX(22px) rotate(10deg)}}
+.m[data-state="reminder"] #clock{animation:ring .5s ease-in-out infinite}
+.m[data-state="reminder"] #rig{animation:lean 1.4s ease-in-out infinite}
+@keyframes ring{0%,100%{transform:rotate(0)}25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}
+@keyframes lean{0%,100%{transform:rotate(4deg)}50%{transform:rotate(7deg)}}
+
+@media (prefers-reduced-motion: reduce){.m *{animation:none!important}}
+
+/* Overlay placement: bottom-right, above the bottom nav and safe area. */
+.cc-mascot{
+  position:fixed;right:max(8px,env(safe-area-inset-right,0px));
+  bottom:calc(84px + env(safe-area-inset-bottom,0px));
+  width:132px;height:132px;z-index:60;pointer-events:none;
+  opacity:0;transform:translateY(16px) scale(.9);
+  transition:opacity .18s ease,transform .22s cubic-bezier(.3,1.4,.5,1);
+}
+.cc-mascot[data-visible="true"]{opacity:1;transform:none}
+.cc-mascot svg{width:100%;height:100%;overflow:visible}
+@media (prefers-reduced-motion: reduce){.cc-mascot{transition:opacity .18s ease;transform:none}}
