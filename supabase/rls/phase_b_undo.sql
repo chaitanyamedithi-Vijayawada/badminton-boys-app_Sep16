@@ -15,8 +15,8 @@ grant select, insert, update, delete on
   to anon;
 grant select (id, name, skill, email, role, created_at, emoji, archived, shirt_size, avatar_url, has_pin, pin_length),
   insert (id, name, skill, email, role, created_at, emoji, archived, shirt_size, avatar_url),
-  update (id, name, skill, email, role, created_at, emoji, archived, shirt_size, avatar_url)
-  on public.players to anon;
+  update (id, name, skill, role, created_at, emoji, archived, shirt_size, avatar_url)
+  on public.players to anon;  -- not email: it unlocks emailed PIN resets
 
 create policy "Anyone can read attendance" on public.attendance as PERMISSIVE for SELECT to anon, authenticated using (true);
 create policy "anon can delete attendance" on public.attendance as PERMISSIVE for DELETE to anon using ((player_name IS NOT NULL));

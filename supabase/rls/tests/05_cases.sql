@@ -57,5 +57,6 @@ insert into public._cases values
  (56,'read PIN reset codes','anon',$$select 1 where has_table_privilege('anon','public.pin_reset_codes','SELECT')$$,'blocked','blocked','blocked'),
  (57,'read PIN reset codes','alice',$$select 1 where has_table_privilege('authenticated','public.pin_reset_codes','SELECT')$$,'blocked','blocked','blocked'),
  (58,'change own PIN length','alice',$$update public.players set pin_length=6 where name='Alice'$$,'blocked','blocked','blocked'),
+ (59,'change a player''s email','anon',$$update public.players set email='x@evil.test' where name='Bob'$$,'ok','blocked','blocked'),
  (44,'check cron secret','anon',$$select public.is_cron_secret('x')$$,'blocked','blocked','blocked'),
  (45,'read settings','alice','select * from public.settings','ok','ok','ok');

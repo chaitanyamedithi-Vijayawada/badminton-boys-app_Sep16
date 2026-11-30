@@ -9,7 +9,7 @@ $P -f $T/00_platform.sql -f $T/01_schema.sql -f $T/02_prod_policies.sql -f $T/03
 run_phase() { $P -c "do \$\$ declare c record; begin for c in select * from public._cases order by n loop call public._t('$1', c.n||' '||c.label, c.who, c.$2, c.q); end loop; end \$\$;"; }
 # is_cron_secret doesn't exist before phase A: make case 44 meaningful anyway
 run_phase now e_now
-$P -f $R/migrations/20261130000000_rls_phase_a_player_rules.sql -f $R/migrations/20261130000100_cron_secret.sql -f $R/migrations/20261201000000_manage_admins.sql -f $R/migrations/20261205000000_pin_reset.sql
+$P -f $R/migrations/20261130000000_rls_phase_a_player_rules.sql -f $R/migrations/20261130000100_cron_secret.sql -f $R/migrations/20261201000000_manage_admins.sql -f $R/migrations/20261205000000_pin_reset.sql -f $R/migrations/20261205000100_lock_player_email.sql
 $P -f $R/migrations/20261130000000_rls_phase_a_player_rules.sql   # re-runnable
 run_phase A e_a
 $P -f $R/rls/phase_b_switch.sql
