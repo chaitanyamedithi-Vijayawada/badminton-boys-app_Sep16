@@ -8,7 +8,9 @@ const corsHeaders = {
 };
 
 const OS_APP_ID = "d4b596d7-2437-46e4-b883-cf06b43bc590";
-const OS_API_KEY = Deno.env.get("ONESIGNAL_REST_API_KEY") ?? "";
+const OS_API_KEY = (Deno.env.get("ONESIGNAL_REST_API_KEY") ?? "").trim();
+// New OneSignal keys (os_v2_...) use the "Key" scheme; legacy keys use "Basic".
+const OS_AUTH = `${OS_API_KEY.startsWith("os_v2_") ? "Key" : "Basic"} ${OS_API_KEY}`;
 
 // Where a tapped notification opens. The custom domain works regardless of
 // which host (Netlify/Vercel) serves the app.
@@ -83,11 +85,11 @@ Deno.serve(async (req: Request) => {
       payload.included_segments = body.included_segments || ["All"];
     }
 
-    const response = await fetch("https://onesignal.com/api/v1/notifications", {
+    const response = await fetch("https://api.onesignal.com/notifications", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Basic ${OS_API_KEY}`,
+        "Authorization": OS_AUTH,
       },
       body: JSON.stringify(payload),
     });
@@ -105,7 +107,10 @@ Deno.serve(async (req: Request) => {
       target: body.filters ?? body.included_segments ?? "All",
     }));
 
-    return new Response(JSON.stringify({ ok: true, result }), {
+    // Report OneSignal's refusal as a failure, so callers (e.g. low-balance
+    // reminders) don't record a push that never went out.
+    return new Response(JSON.stringify({ ok: response.ok, result }), {
+      status: response.ok ? 200 : 502,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {

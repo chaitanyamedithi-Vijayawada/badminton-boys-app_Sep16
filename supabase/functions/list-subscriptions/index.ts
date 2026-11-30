@@ -7,41 +7,55 @@ const supabase = createClient(
 );
 
 const OS_APP_ID = 'd4b596d7-2437-46e4-b883-cf06b43bc590';
-const OS_API_KEY = Deno.env.get('ONESIGNAL_REST_API_KEY') ?? '';
+const RAW_KEY = Deno.env.get('ONESIGNAL_REST_API_KEY') ?? '';
+const OS_API_KEY = RAW_KEY.trim();
+// New OneSignal keys (os_v2_...) use the "Key" scheme; legacy keys use "Basic".
+const OS_AUTH = `${OS_API_KEY.startsWith('os_v2_') ? 'Key' : 'Basic'} ${OS_API_KEY}`;
 
-// Read-only. A player is 'reachable' if OneSignal holds at least one device
-// record for their player_name tag with invalid_identifier = false (a live push
-// token). 'hasAnyRecord' tracks players who have device records but all of them
-// are stale/invalid (they subscribed once, then cleared data or revoked perms).
+// Read-only. A player is 'reachable' if their OneSignal user (external_id =
+// player name, set by OneSignal.login in the app) has at least one enabled push
+// subscription. 'expired_token_only' = they have push subscriptions but none
+// enabled (cleared data or revoked permission). Uses the v2 Users API, one call
+// per player: the old v1 "view devices" endpoint refuses the new os_v2 keys.
+type OsSub = { type?: string; enabled?: boolean };
+
+async function pushState(name: string): Promise<'reachable' | 'expired' | 'none'> {
+  const res = await fetch(
+    `https://api.onesignal.com/apps/${OS_APP_ID}/users/by/external_id/${encodeURIComponent(name)}`,
+    { headers: { 'Authorization': OS_AUTH } },
+  );
+  if (res.status === 404) return 'none';
+  if (!res.ok) throw new Error(`OneSignal ${res.status}: ${await res.text()}`);
+  const json = await res.json();
+  const subs: OsSub[] = (json.subscriptions ?? []).filter((s: OsSub) => (s.type ?? '').endsWith('Push'));
+  if (subs.length === 0) return 'none';
+  return subs.some(s => s.enabled === true) ? 'reachable' : 'expired';
+}
+
+// Describes the configured key without revealing it, to debug a refused key.
+function keyInfo() {
+  const kind = OS_API_KEY.startsWith('os_v2_app_') ? 'app' : OS_API_KEY.startsWith('os_v2_org_') ? 'org'
+    : OS_API_KEY.startsWith('os_v2_') ? 'v2-other' : 'legacy';
+  let matchesApp: boolean | null = null;
+  if (kind === 'app') {
+    // os_v2_app_<app id in base32, 26 chars><secret>
+    const b32 = OS_API_KEY.slice(10, 36).toUpperCase();
+    const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    let bits = '';
+    for (const c of b32) bits += alpha.indexOf(c).toString(2).padStart(5, '0');
+    let hex = '';
+    for (let i = 0; i + 4 <= 128; i += 4) hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
+    matchesApp = hex === OS_APP_ID.replace(/-/g, '');
+  }
+  return { kind, length: OS_API_KEY.length, had_whitespace: RAW_KEY !== OS_API_KEY, matches_app: matchesApp };
+}
+
 Deno.serve(async (req: Request) => {
   // Only the scheduled job (cron secret), other functions and unlocked admins.
   const refused = await refuseUnlessTrusted(req);
   if (refused) return refused;
   try {
     if (!OS_API_KEY) return new Response(JSON.stringify({ error: 'no key' }), { status: 500 });
-
-    const reachable = new Set<string>();   // lowercased name -> has a live token
-    const anyRecord = new Set<string>();    // lowercased name -> has at least one record
-    let offset = 0;
-    const limit = 300;
-    for (let i = 0; i < 20; i++) {
-      const res = await fetch(
-        `https://onesignal.com/api/v1/players?app_id=${OS_APP_ID}&limit=${limit}&offset=${offset}`,
-        { headers: { 'Authorization': `Basic ${OS_API_KEY}` } },
-      );
-      if (!res.ok) return new Response(JSON.stringify({ error: res.status, detail: await res.text() }), { status: 502 });
-      const json = await res.json();
-      const plist: { tags?: Record<string, string>; external_user_id?: string; invalid_identifier?: boolean }[] = json.players ?? [];
-      for (const p of plist) {
-        const raw = p.tags?.player_name ?? p.external_user_id ?? '';
-        if (!raw) continue;
-        const key = raw.toLowerCase();
-        anyRecord.add(key);
-        if (p.invalid_identifier === false) reachable.add(key);
-      }
-      if (plist.length < limit) break;
-      offset += limit;
-    }
 
     const { data: players } = await supabase
       .from('players')
@@ -52,11 +66,15 @@ Deno.serve(async (req: Request) => {
     const subscribed: string[] = [];
     const expiredOnly: string[] = [];
     const neverRegistered: string[] = [];
-    for (const name of all) {
-      const key = name.toLowerCase();
-      if (reachable.has(key)) subscribed.push(name);
-      else if (anyRecord.has(key)) expiredOnly.push(name);
-      else neverRegistered.push(name);
+    // A few at a time to stay well inside OneSignal's rate limits.
+    for (let i = 0; i < all.length; i += 5) {
+      const batch = all.slice(i, i + 5);
+      const states = await Promise.all(batch.map(pushState));
+      batch.forEach((name: string, j: number) => {
+        if (states[j] === 'reachable') subscribed.push(name);
+        else if (states[j] === 'expired') expiredOnly.push(name);
+        else neverRegistered.push(name);
+      });
     }
 
     return new Response(JSON.stringify({
@@ -70,6 +88,6 @@ Deno.serve(async (req: Request) => {
       },
     }, null, 2), { status: 200, headers: { 'Content-Type': 'application/json' } });
   } catch (err) {
-    return new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }), { status: 500 });
+    return new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err), key_info: keyInfo() }), { status: 502 });
   }
 });
