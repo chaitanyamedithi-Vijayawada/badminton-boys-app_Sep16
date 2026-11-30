@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   GROUP_SCHEDULE_2x6, groupScoreProblem, knockoutGameProblem, seriesResult, seriesProblem,
-  groupStandings, resolveBracket, podium, simulateTestScores, type GTeam, type GMatch, type Group, type GStanding,
+  groupStandings, resolveBracket, podium, simulateTestScores, gamesNeeded, koConfigOf, koPointsFor, type GTeam, type GMatch, type Group, type GStanding,
 } from '../groupsKnockout';
 
 describe('fixed 12-team schedule', () => {
@@ -194,5 +194,57 @@ describe('test fill (simulateTestScores)', () => {
     const fill = simulateTestScores(teams, partial, {}, { semi: 1, final: 3, third: 1 }, false, seeded(7));
     expect(fill.group).toHaveLength(29);
     expect(fill.group.find(g => g.id === 'm0')).toBeUndefined();
+  });
+});
+
+describe('knockout games to 15 and skipping unneeded games', () => {
+  it('checks games to 15: win by 2, capped at 21', () => {
+    expect(knockoutGameProblem(15, 13, 15)).toBeNull();
+    expect(knockoutGameProblem(15, 4, 15)).toBeNull();
+    expect(knockoutGameProblem(17, 15, 15)).toBeNull();
+    expect(knockoutGameProblem(21, 20, 15)).toBeNull();
+    expect(knockoutGameProblem(15, 14, 15)).not.toBeNull();
+    expect(knockoutGameProblem(21, 15, 15)).not.toBeNull();
+    expect(knockoutGameProblem(22, 20, 15)).not.toBeNull();
+    // Default stays 21
+    expect(knockoutGameProblem(15, 10)).not.toBeNull();
+    expect(seriesProblem([[15, 10], [15, 12]], 3, 15)).toBeNull();
+  });
+
+  it('hides game 3 once a best of 3 is decided', () => {
+    expect(gamesNeeded([[21, 10], [21, 12], null], 3)).toBe(2);
+    expect(gamesNeeded([[10, 21], [12, 21], [21, 5]], 3)).toBe(2);
+    expect(gamesNeeded([[21, 10], [12, 21], null], 3)).toBe(3);
+    expect(gamesNeeded([[21, 10], null, null], 3)).toBe(3);
+    expect(gamesNeeded([null, null, null], 3)).toBe(3);
+    expect(gamesNeeded([[21, 10]], 1)).toBe(1);
+    expect(gamesNeeded([[21, 1], [21, 1], [21, 1], null, null], 5)).toBe(3);
+  });
+
+  it('reads points per stage from the tournament (old rows = 21)', () => {
+    expect(koPointsFor('semifinal', koConfigOf({}))).toBe(21);
+    const cfg = koConfigOf({ semi_best_of: 3, knockout_points: { quarter: 15, semi: 15, final: 21, third: 15 } });
+    expect(koPointsFor('quarterfinal', cfg)).toBe(15);
+    expect(koPointsFor('semifinal', cfg)).toBe(15);
+    expect(koPointsFor('final', cfg)).toBe(21);
+    expect(koPointsFor('third_place', cfg)).toBe(15);
+  });
+
+  it('test fill uses each stage\'s points', () => {
+    const seeded = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+    const teams: GTeam[] = (['A', 'B'] as Group[]).flatMap(g =>
+      Array.from({ length: 6 }, (_, i) => ({ id: `${g}${i + 1}`, name: `${g}${i + 1}`, group: g, seed: i + 1 })));
+    const fixtures = GROUP_SCHEDULE_2x6.map((f, i) => ({
+      id: `m${i}`, group: f.group, teamA: `${f.group}${f.a}`, teamB: `${f.group}${f.b}`, scoreA: null, scoreB: null,
+    }));
+    const cfg = { semi: 3, final: 3, third: 1, points: { quarter: 21, semi: 15, final: 15, third: 21 } };
+    for (let seed = 1; seed <= 20; seed++) {
+      const fill = simulateTestScores(teams, fixtures, {}, cfg, true, seeded(seed));
+      for (const k of fill.knockout) {
+        const stage = k.label.startsWith('QF') ? 'quarterfinal' : k.label.startsWith('SF') ? 'semifinal' : k.label === 'FINAL' ? 'final' : 'third_place';
+        const bo = stage === 'quarterfinal' ? 1 : stage === 'semifinal' ? 3 : stage === 'final' ? 3 : 1;
+        expect(seriesProblem(k.games, bo, koPointsFor(stage, cfg))).toBeNull();
+      }
+    }
   });
 });

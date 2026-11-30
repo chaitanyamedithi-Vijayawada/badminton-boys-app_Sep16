@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import { Trophy, Plus, Check, X, Medal, Users } from 'lucide-react';
 import type { MatchRow, TeamRow, TournamentRow, useTournament } from '../../hooks/useTournament';
 import {
-  SAMPLE_TEAMS, TEAMS_PER_GROUP, QUALIFIERS_PER_GROUP, groupStandings, groupScoreProblem, seriesProblem,
-  resolveBracket, podium, koTitle, simulateTestScores, type TestFill, type Group, type GTeam, type GMatch, type KoLabel, type KoResult, type KoResolved, type Game,
+  SAMPLE_TEAMS, TEAMS_PER_GROUP, QUALIFIERS_PER_GROUP, groupStandings, groupScoreProblem, seriesProblem, gamesNeeded, koConfigOf,
+  resolveBracket, podium, koTitle, simulateTestScores, type TestFill, type Group, type GTeam, type GMatch, type KoLabel, type KoResult, type KoResolved, type KoPoints, type Game,
 } from '../../lib/groupsKnockout';
 
 const GROUP_COLOR: Record<Group, string> = { A: '#60a5fa', B: '#f472b6' };
@@ -21,6 +21,8 @@ export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTourn
   const [finalBestOf, setFinalBestOf] = useState(3);
   const [thirdPlace, setThirdPlace] = useState(false);
   const [thirdBestOf, setThirdBestOf] = useState(1);
+  const [points, setPoints] = useState<KoPoints>({ quarter: 21, semi: 21, final: 21, third: 21 });
+  const setPts = (k: keyof KoPoints) => (n: number) => setPoints(p => ({ ...p, [k]: n }));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -40,7 +42,7 @@ export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTourn
       await onCreate({
         name: name.trim() || 'Tournament',
         groups: { A: groups.A.map(t => t.trim()), B: groups.B.map(t => t.trim()) },
-        semiBestOf, finalBestOf, thirdPlace, thirdBestOf,
+        semiBestOf, finalBestOf, thirdPlace, thirdBestOf, points,
       });
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to create');
@@ -54,6 +56,13 @@ export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTourn
     </div>
   );
 
+  const Points = ({ value, set }: { value: number; set: (n: number) => void }) => (
+    <div className="flex gap-1.5">
+      <button onClick={() => set(21)} style={chip(value === 21)}>To 21</button>
+      <button onClick={() => set(15)} style={chip(value === 15)}>To 15</button>
+    </div>
+  );
+
   return (
     <div className="flex flex-col gap-4">
       <input value={name} onChange={e => setName(e.target.value)} placeholder="Tournament name"
@@ -62,7 +71,7 @@ export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTourn
       <div className="text-[11px] text-slate-400 bg-white/[0.03] border border-white/[0.06] rounded-lg p-2.5 leading-relaxed">
         12 teams in 2 groups of 6 · 6 rounds on 5 courts · group games to 21, no deuce ·
         top 4 of each group play cross-group quarterfinals (A1–B3, B1–A3, A2–B4, B2–A4), then semis and a final ·
-        knockout games 21 win by 2, cap 30.
+        knockout games to 21 (win by 2, cap 30) or to 15 (win by 2, cap 21), set per stage below.
       </div>
 
       <button onClick={() => setGroups({ A: [...SAMPLE_TEAMS.A], B: [...SAMPLE_TEAMS.B] })}
@@ -87,13 +96,21 @@ export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTourn
       ))}
 
       <div className="flex flex-col gap-2.5">
-        <div><p className="text-xs text-slate-400 mb-1.5">Semifinals</p><BestOf value={semiBestOf} set={setSemiBestOf} /></div>
-        <div><p className="text-xs text-slate-400 mb-1.5">Final</p><BestOf value={finalBestOf} set={setFinalBestOf} /></div>
+        <div><p className="text-xs text-slate-400 mb-1.5">Quarterfinals (1 game)</p><Points value={points.quarter} set={setPts('quarter')} /></div>
+        <div>
+          <p className="text-xs text-slate-400 mb-1.5">Semifinals</p>
+          <div className="flex gap-1.5 flex-wrap"><BestOf value={semiBestOf} set={setSemiBestOf} /><Points value={points.semi} set={setPts('semi')} /></div>
+        </div>
+        <div>
+          <p className="text-xs text-slate-400 mb-1.5">Final</p>
+          <div className="flex gap-1.5 flex-wrap"><BestOf value={finalBestOf} set={setFinalBestOf} /><Points value={points.final} set={setPts('final')} /></div>
+        </div>
         <div>
           <p className="text-xs text-slate-400 mb-1.5">3rd-place match</p>
           <div className="flex gap-1.5 flex-wrap">
             <button onClick={() => setThirdPlace(p => !p)} style={chip(thirdPlace)}>{thirdPlace ? '✓ Play it' : 'Skip it'}</button>
             {thirdPlace && <BestOf value={thirdBestOf} set={setThirdBestOf} />}
+            {thirdPlace && <Points value={points.third} set={setPts('third')} />}
           </div>
         </div>
       </div>
@@ -165,9 +182,7 @@ export function GroupsLive({
     koRows.forEach(m => {
       if (m.games?.length) results[m.label as KoLabel] = { games: m.games, teamA: m.team_a ?? null, teamB: m.team_b ?? null };
     });
-    return resolveBracket(standings, complete, results, {
-      semi: tournament.semi_best_of ?? 1, final: tournament.final_best_of ?? 3, third: tournament.third_best_of ?? 1,
-    }, tournament.third_place);
+    return resolveBracket(standings, complete, results, koConfigOf(tournament), tournament.third_place);
   }, [koRows, standings, complete, tournament]);
 
   const top = podium(bracket);
@@ -191,7 +206,7 @@ export function GroupsLive({
           gTeams,
           groupMatches.map(m => ({ id: m.id, group: m.group_name as Group, teamA: m.team_a, teamB: m.team_b, scoreA: m.score_a, scoreB: m.score_b })),
           existing,
-          { semi: tournament.semi_best_of ?? 1, final: tournament.final_best_of ?? 3, third: tournament.third_best_of ?? 1 },
+          koConfigOf(tournament),
           tournament.third_place,
         );
         await onFillTest(fill);
@@ -523,11 +538,20 @@ function KnockoutCard({ ko, rowId, isAdmin, nameOf, tagOf, onSave, onClear }: {
     setEditing(true);
   };
 
+  // Games entered so far (null = not filled in), and how many the match needs:
+  // once a team has won enough games (e.g. 2–0 in a best of 3) the rest are hidden.
+  const entered: (Game | null)[] = rows.map(([a, b]) => (a !== '' && b !== '' ? [Number(a), Number(b)] : null));
+  const needed = gamesNeeded(entered, ko.bestOf);
+  const decidedEarly = needed < ko.bestOf;
+  const earlyWins = entered.slice(0, needed).reduce<[number, number]>(
+    (w, g) => (g && g[0] > g[1] ? [w[0] + 1, w[1]] : [w[0], w[1] + 1]), [0, 0]);
+
   const save = async () => {
     if (!rowId || !ko.teamA || !ko.teamB) return;
-    const games: Game[] = rows.filter(([a, b]) => a !== '' && b !== '').map(([a, b]) => [Number(a), Number(b)]);
+    // Scores typed into games that weren't needed are ignored.
+    const games: Game[] = entered.slice(0, needed).filter((g): g is Game => !!g);
     if (!games.length) return;
-    const problem = seriesProblem(games, ko.bestOf);
+    const problem = seriesProblem(games, ko.bestOf, ko.points);
     const msg = problem ? `${problem}. Tap Save again to keep it.` : null;
     if (msg && warn !== msg) { setWarn(msg); return; }
     setSaving(true); setErr(null);
@@ -555,7 +579,7 @@ function KnockoutCard({ ko, rowId, isAdmin, nameOf, tagOf, onSave, onClear }: {
     <div className="rounded-xl px-3 py-2.5 bg-white/[0.04]" style={{ border: `1px solid ${color}44` }}>
       <div className="flex items-center justify-between mb-1.5">
         <span className="text-[11px] font-bold" style={{ color }}>{koTitle(ko.label)}</span>
-        <span className="text-[10px] text-slate-500">Court {ko.court} · {ko.bestOf === 1 ? '1 game' : `best of ${ko.bestOf}`}</span>
+        <span className="text-[10px] text-slate-500">Court {ko.court} · {ko.bestOf === 1 ? '1 game' : `best of ${ko.bestOf}`} · to {ko.points}</span>
       </div>
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
         {side(ko.teamA, ko.sourceA, !!ko.winner && ko.winner === ko.teamA)}
@@ -576,7 +600,7 @@ function KnockoutCard({ ko, rowId, isAdmin, nameOf, tagOf, onSave, onClear }: {
 
       {editing && (
         <div className="mt-2 flex flex-col gap-1.5">
-          {rows.map(([a, b], i) => (
+          {rows.slice(0, needed).map(([a, b], i) => (
             <div key={i} className="flex items-center justify-center gap-1.5">
               <span className="text-[10px] text-slate-500 w-12">Game {i + 1}</span>
               <ScoreInput value={a} onChange={v => { setWarn(null); setRows(r => r.map((x, j) => j === i ? [v, x[1]] : x)); }} label={`Game ${i + 1} ${nameOf(ko.teamA)}`} />
@@ -584,7 +608,9 @@ function KnockoutCard({ ko, rowId, isAdmin, nameOf, tagOf, onSave, onClear }: {
               <ScoreInput value={b} onChange={v => { setWarn(null); setRows(r => r.map((x, j) => j === i ? [x[0], v] : x)); }} label={`Game ${i + 1} ${nameOf(ko.teamB)}`} />
             </div>
           ))}
-          {ko.bestOf > 1 && <p className="text-[10px] text-slate-500 text-center">Leave game 3 empty if it wasn't needed.</p>}
+          {ko.bestOf > 1 && (decidedEarly
+            ? <p className="text-[10px] text-emerald-300 text-center">Decided {Math.max(...earlyWins)}–{Math.min(...earlyWins)}, no more games needed.</p>
+            : <p className="text-[10px] text-slate-500 text-center">Games to {ko.points}. Games that aren't needed disappear once a team has won.</p>)}
         </div>
       )}
 

@@ -1,8 +1,8 @@
 // Turn a Cup tournament's teams + matches into the Winners-board entry:
 // champions, runners-up and the final score. Pure logic, no Supabase.
 import {
-  groupStandings, resolveBracket, podium, simulateTestScores,
-  type Group, type GTeam, type GMatch, type GStanding, type KoLabel, type KoResult, type TestFill, type Rng,
+  groupStandings, resolveBracket, podium, simulateTestScores, koConfigOf,
+  type Group, type GTeam, type GMatch, type GStanding, type KoLabel, type KoResult, type KoPoints, type TestFill, type Rng,
 } from './groupsKnockout';
 import { computeStandings } from './tournament';
 
@@ -13,6 +13,7 @@ export interface CupTournament {
   semi_best_of?: number | null;
   final_best_of?: number | null;
   third_best_of?: number | null;
+  knockout_points?: Partial<KoPoints> | null;
 }
 export interface CupTeam { id: string; name: string; seed: number | null; group_name?: string | null }
 export interface CupMatch {
@@ -67,9 +68,7 @@ export function cupResult(t: CupTournament, teams: CupTeam[], matches: CupMatch[
     matches.forEach(m => {
       if (m.label && m.games?.length) results[m.label as KoLabel] = { games: m.games, teamA: m.team_a, teamB: m.team_b };
     });
-    const bracket = resolveBracket(standings, complete, results, {
-      semi: t.semi_best_of ?? 1, final: t.final_best_of ?? 3, third: t.third_best_of ?? 1,
-    }, t.third_place);
+    const bracket = resolveBracket(standings, complete, results, koConfigOf(t), t.third_place);
     const top = podium(bracket);
     if (!top.first) return null;
     const final = bracket.find(k => k.label === 'FINAL');
@@ -139,7 +138,7 @@ export function cupResultOrSimulated(
       id: m.id, group: m.group_name as Group, teamA: m.team_a ?? '', teamB: m.team_b ?? '', scoreA: m.score_a, scoreB: m.score_b,
     })),
     existing,
-    { semi: t.semi_best_of ?? 1, final: t.final_best_of ?? 3, third: t.third_best_of ?? 1 },
+    koConfigOf(t),
     t.third_place,
     rng,
   );

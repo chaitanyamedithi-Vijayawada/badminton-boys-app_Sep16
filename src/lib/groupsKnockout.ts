@@ -3,8 +3,9 @@
 // (12 teams, 5 courts). No React or Supabase, so it is unit-tested directly.
 //
 // Group stage: round robin inside each group, one game to 21, no deuce.
-// Knockout: BWF rally scoring (21, win by 2, cap 30). Quarterfinals are one
-// game; semifinals, final and 3rd place can each be one game or best of 3.
+// Knockout: rally scoring to 21 (win by 2, cap 30) or to 15 (win by 2, cap
+// 21), chosen per stage. Quarterfinals are one game; semifinals, final and
+// 3rd place can each be one game or best of 3.
 
 export type Group = 'A' | 'B';
 
@@ -107,13 +108,19 @@ export function groupScoreProblem(a: number, b: number): string | null {
 }
 
 /** Knockout game: BWF rally scoring — 21 win by 2, cap 30. */
-export function knockoutGameProblem(a: number, b: number): string | null {
+/** Highest score a knockout game can reach: 30 for games to 21, 21 for games to 15. */
+export function gameCap(points: number): number {
+  return Math.round(points * 10 / 7);
+}
+
+export function knockoutGameProblem(a: number, b: number, points = 21): string | null {
   if (![a, b].every(n => Number.isInteger(n) && n >= 0)) return 'Scores must be whole numbers';
+  const cap = gameCap(points);
   const hi = Math.max(a, b), lo = Math.min(a, b);
-  if (hi === 21 && lo <= 19) return null;
-  if (hi >= 22 && hi <= 29 && lo === hi - 2) return null;
-  if (hi === 30 && (lo === 28 || lo === 29)) return null;
-  return 'Knockout games: 21 win by 2, capped at 30 (e.g. 21–19, 23–21, 30–29)';
+  if (hi === points && lo <= points - 2) return null;
+  if (hi > points && hi < cap && lo === hi - 2) return null;
+  if (hi === cap && (lo === cap - 2 || lo === cap - 1)) return null;
+  return `Knockout games to ${points}: win by 2, capped at ${cap} (e.g. ${points}–${points - 2}, ${points + 2}–${points}, ${cap}–${cap - 1})`;
 }
 
 export type Game = [number, number];
@@ -136,10 +143,10 @@ export function seriesResult(games: Game[], bestOf: number): SeriesResult {
 }
 
 /** Problems with a set of knockout game scores for a best-of-N match. */
-export function seriesProblem(games: Game[], bestOf: number): string | null {
+export function seriesProblem(games: Game[], bestOf: number, points = 21): string | null {
   if (games.length === 0) return 'Enter at least one game';
   for (const [a, b] of games) {
-    const p = knockoutGameProblem(a, b);
+    const p = knockoutGameProblem(a, b, points);
     if (p) return p;
   }
   const need = Math.floor(bestOf / 2) + 1;
@@ -151,6 +158,23 @@ export function seriesProblem(games: Game[], bestOf: number): string | null {
   }
   if (wa < need && wb < need) return `Best of ${bestOf}: someone needs ${need} game wins`;
   return null;
+}
+
+/**
+ * How many games of a best-of-N match are actually needed, given the games
+ * entered so far (null = not entered yet). Once a team has won enough games
+ * the rest are not played, so the score form hides them.
+ */
+export function gamesNeeded(games: (Game | null)[], bestOf: number): number {
+  const need = Math.floor(bestOf / 2) + 1;
+  let wa = 0, wb = 0;
+  for (let i = 0; i < Math.min(games.length, bestOf); i++) {
+    const g = games[i];
+    if (!g) break;
+    if (g[0] > g[1]) wa++; else if (g[1] > g[0]) wb++; else break;
+    if (wa >= need || wb >= need) return i + 1;
+  }
+  return bestOf;
 }
 
 // ── Group standings ───────────────────────────────────────────────────────────
@@ -226,6 +250,7 @@ export interface KoResolved {
   round: number;
   court: number;
   bestOf: number;
+  points: number; // games played to this many points (21 or 15)
   sourceA: string;
   sourceB: string;
   teamA: string | null; // null = not decided yet (TBD)
@@ -238,7 +263,27 @@ export interface KoResolved {
   stale: boolean; // a result exists but was recorded for different teams
 }
 
-export interface BestOfConfig { semi: number; final: number; third: number }
+/** Points per game for each knockout stage. Missing = 21. */
+export interface KoPoints { quarter: number; semi: number; final: number; third: number }
+
+export interface BestOfConfig { semi: number; final: number; third: number; points?: Partial<KoPoints> | null }
+
+/** Best-of and points settings stored on a tournament row (older rows have no points: 21 everywhere). */
+export function koConfigOf(t: {
+  semi_best_of?: number | null; final_best_of?: number | null; third_best_of?: number | null;
+  knockout_points?: Partial<KoPoints> | null;
+}): BestOfConfig {
+  return {
+    semi: t.semi_best_of ?? 1, final: t.final_best_of ?? 3, third: t.third_best_of ?? 1,
+    points: t.knockout_points ?? null,
+  };
+}
+
+export function koPointsFor(stage: KoStage, cfg: BestOfConfig): number {
+  const key: keyof KoPoints = stage === 'semifinal' ? 'semi' : stage === 'final' ? 'final' : stage === 'third_place' ? 'third' : 'quarter';
+  const p = cfg.points?.[key];
+  return p === 15 || p === 21 ? p : 21;
+}
 
 export function bestOfFor(stage: KoStage, cfg: BestOfConfig): number {
   if (stage === 'semifinal') return cfg.semi;
@@ -274,6 +319,7 @@ export function resolveBracket(
   for (const def of KNOCKOUT_LAYOUT) {
     if (def.label === 'THIRD' && !includeThird) continue;
     const bestOf = bestOfFor(def.stage, cfg);
+    const points = koPointsFor(def.stage, cfg);
     const teamA = pick(def.a);
     const teamB = pick(def.b);
     const r = results[def.label];
@@ -285,7 +331,7 @@ export function resolveBracket(
     const winner = s.winner === 'A' ? teamA : s.winner === 'B' ? teamB : null;
     const loser = s.winner === 'A' ? teamB : s.winner === 'B' ? teamA : null;
     out.set(def.label, {
-      label: def.label, stage: def.stage, round: def.round, court: def.court, bestOf,
+      label: def.label, stage: def.stage, round: def.round, court: def.court, bestOf, points,
       sourceA: sourceText(def.a), sourceB: sourceText(def.b),
       teamA, teamB, games, winsA: s.winsA, winsB: s.winsB, winner, loser, stale,
     });
@@ -318,19 +364,20 @@ export function randomGroupScore(rng: Rng): Game {
   return rng() < 0.5 ? [21, lo] : [lo, 21];
 }
 
-export function randomKnockoutGame(rng: Rng): Game {
+export function randomKnockoutGame(rng: Rng, points = 21): Game {
+  const cap = gameCap(points);
   let hi: number, lo: number;
-  if (rng() < 0.8) { hi = 21; lo = randInt(rng, 8, 19); }
-  else { hi = randInt(rng, 22, 30); lo = hi === 30 ? randInt(rng, 28, 29) : hi - 2; }
+  if (rng() < 0.8) { hi = points; lo = randInt(rng, Math.round(points * 0.4), points - 2); }
+  else { hi = randInt(rng, points + 1, cap); lo = hi === cap ? randInt(rng, cap - 2, cap - 1) : hi - 2; }
   return rng() < 0.5 ? [hi, lo] : [lo, hi];
 }
 
-export function randomSeries(bestOf: number, rng: Rng): Game[] {
+export function randomSeries(bestOf: number, rng: Rng, points = 21): Game[] {
   const need = Math.floor(bestOf / 2) + 1;
   const games: Game[] = [];
   let wa = 0, wb = 0;
   while (wa < need && wb < need) {
-    const g = randomKnockoutGame(rng);
+    const g = randomKnockoutGame(rng, points);
     games.push(g);
     if (g[0] > g[1]) wa++; else wb++;
   }
@@ -369,7 +416,7 @@ export function simulateTestScores(
     if (def.label === 'THIRD' && !includeThird) continue;
     const slot = resolveBracket(standings, complete, results, cfg, includeThird).find(k => k.label === def.label);
     if (!slot?.teamA || !slot.teamB || slot.winner) continue;
-    const games = randomSeries(slot.bestOf, rng);
+    const games = randomSeries(slot.bestOf, rng, slot.points);
     results[def.label] = { games, teamA: slot.teamA, teamB: slot.teamB };
     fill.knockout.push({ label: def.label, teamA: slot.teamA, teamB: slot.teamB, games });
   }
