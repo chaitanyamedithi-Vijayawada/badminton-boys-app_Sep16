@@ -13,10 +13,10 @@ grant select, insert, update, delete on
   public.settings, public.tournament_matches, public.tournament_teams, public.tournament_winners,
   public.tournaments, public.transactions, public.warmup_exercises
   to anon;
-grant select (id, name, skill, email, role, created_at, emoji, archived, shirt_size, avatar_url, has_pin),
+grant select (id, name, skill, email, role, created_at, emoji, archived, shirt_size, avatar_url, has_pin, pin_length),
   insert (id, name, skill, email, role, created_at, emoji, archived, shirt_size, avatar_url),
-  update (id, name, skill, email, role, created_at, emoji, archived, shirt_size, avatar_url)
-  on public.players to anon;
+  update (id, name, skill, role, created_at, emoji, archived, shirt_size, avatar_url)
+  on public.players to anon;  -- not email: it unlocks emailed PIN resets
 
 create policy "Anyone can read attendance" on public.attendance as PERMISSIVE for SELECT to anon, authenticated using (true);
 create policy "anon can delete attendance" on public.attendance as PERMISSIVE for DELETE to anon using ((player_name IS NOT NULL));

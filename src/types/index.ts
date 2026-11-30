@@ -43,6 +43,8 @@ export interface Player {
   initials: string;
   email?: string | null;
   pin?: string | null;
+  /** Digits in the player's PIN (4 or 6). Older PINs are 4. */
+  pinLength?: 4 | 6;
   id?: string;
   role?: string;
   emoji?: string | null;

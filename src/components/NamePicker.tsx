@@ -8,9 +8,28 @@ import { canUseBiometrics, biometricLabel, hasPasskeyOnDevice, enablePasskey, pr
 
 const PAD = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
 
-function PinPad({ pin, onChange }: { pin: string; onChange: (p: string) => void }) {
+// 4 or 6 digits, chosen by the player when they set a PIN.
+function PinLengthChoice({ value, onChange }: { value: 4 | 6; onChange: (n: 4 | 6) => void }) {
+  return (
+    <div role="radiogroup" aria-label="PIN length" style={{
+      display: 'flex', gap: 4, padding: 4, borderRadius: 12,
+      background: 'var(--card-bg)', border: '1px solid var(--card-border)',
+    }}>
+      {([4, 6] as const).map(n => (
+        <button key={n} role="radio" aria-checked={value === n} onClick={() => onChange(n)} style={{
+          padding: '6px 14px', borderRadius: 9, border: 'none', cursor: 'pointer',
+          fontSize: 13, fontWeight: 600,
+          background: value === n ? 'var(--accent)' : 'transparent',
+          color: value === n ? '#fff' : '#94a3b8',
+        }}>{n} digits</button>
+      ))}
+    </div>
+  );
+}
+
+function PinPad({ pin, onChange, length = 4 }: { pin: string; onChange: (p: string) => void; length?: number }) {
   const handleDigit = (d: string) => {
-    if (pin.length >= 4) return;
+    if (pin.length >= length) return;
     onChange(pin + d);
   };
   const handleDelete = () => onChange(pin.slice(0, -1));
@@ -18,8 +37,8 @@ function PinPad({ pin, onChange }: { pin: string; onChange: (p: string) => void 
   return (
     <div style={{ width: '100%', maxWidth: 260, margin: '0 auto' }}>
       {/* Dots */}
-      <div style={{ display: 'flex', justifyContent: 'center', gap: 16, marginBottom: 24 }}>
-        {Array.from({ length: 4 }).map((_, i) => (
+      <div style={{ display: 'flex', justifyContent: 'center', gap: length > 4 ? 12 : 16, marginBottom: 24 }}>
+        {Array.from({ length }).map((_, i) => (
           <div key={i} style={{
             width: 14, height: 14, borderRadius: '50%',
             background: i < pin.length ? 'var(--accent)' : 'transparent',
@@ -62,9 +81,16 @@ function PinPad({ pin, onChange }: { pin: string; onChange: (p: string) => void 
 
 export default function NamePicker() {
   const { players, setMyName, setShowNamePicker, showNamePicker, myName, dataReady,
-          loadPlayers, loginWithPin, loginWithFaceId, setupPin, isLoggedIn } = useApp();
+          loadPlayers, loginWithPin, loginWithFaceId, setupPin, isLoggedIn,
+          requestPinReset, startPinSetup, confirmPinReset } = useApp();
 
-  const [step, setStep] = useState<'pick' | 'email' | 'pin-entry' | 'pin-setup' | 'pin-confirm' | 'faceid-offer'>('pick');
+  const [step, setStep] = useState<'pick' | 'email' | 'pin-entry' | 'forgot' | 'code' | 'pin-setup' | 'pin-confirm' | 'faceid-offer'>('pick');
+  // Emailed-code flow: 'reset' = forgot PIN, 'setup' = first PIN for a player
+  // whose email the club has. The code is checked when the new PIN is saved.
+  const [codeMode, setCodeMode] = useState<'reset' | 'setup' | null>(null);
+  const [code, setCode] = useState('');
+  const [codeNote, setCodeNote] = useState('');
+  const [newPinLength, setNewPinLength] = useState<4 | 6>(4);
   const [bioAvailable, setBioAvailable] = useState(false);
   const [faceIdBusy, setFaceIdBusy] = useState(false);
   const bioName = biometricLabel();
@@ -78,6 +104,7 @@ export default function NamePicker() {
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [pinError, setPinError] = useState('');
+  const selectedPinLength = players.find(p => p.name === selectedName)?.pinLength ?? 4;
 
   useEffect(() => {
     if (dataReady && !myName) setShowNamePicker(true);
@@ -95,7 +122,7 @@ export default function NamePicker() {
     let live = true;
     if (step === 'pin-entry' && hasPasskeyOnDevice(selectedName)) {
       prepareLoginPasskey(selectedName).then(p => { if (live) setPrepared(p); });
-    } else if (step === 'faceid-offer' && pin.length === 4) {
+    } else if (step === 'faceid-offer' && pin.length >= 4) {
       prepareEnablePasskey(selectedName, pin).then(p => {
         if (!live) return;
         setPrepared(p);
@@ -125,18 +152,21 @@ export default function NamePicker() {
       setPin('');
       setConfirmPin('');
       setPinError('');
+      setCodeMode(null);
+      setCode('');
+      setCodeNote('');
     }
   }, [showNamePicker]);
 
-  // Auto-submit when 4 digits entered
+  // Auto-submit once the PIN is complete (4 or 6 digits)
   useEffect(() => {
-    if (step === 'pin-entry' && pin.length === 4) {
+    if (step === 'pin-entry' && pin.length === selectedPinLength) {
       handlePinLogin();
     }
   }, [pin, step]);
 
   useEffect(() => {
-    if (step === 'pin-confirm' && confirmPin.length === 4) {
+    if (step === 'pin-confirm' && confirmPin.length === pin.length) {
       handlePinConfirm();
     }
   }, [confirmPin, step]);
@@ -149,14 +179,61 @@ export default function NamePicker() {
     setEmail(player?.email ?? '');
     setPin('');
     setPinError('');
+    setCodeMode(null);
+    setCode('');
 
     if (player?.pin) {
       // Has PIN → go to PIN entry
       setStep('pin-entry');
+      return;
+    }
+    // No PIN yet. If the club has this player's email, they confirm it's
+    // them with an emailed code; otherwise they add an email (optional).
+    setSaving(true);
+    const res = await startPinSetup(name);
+    setSaving(false);
+    if (res.codeRequired) {
+      openCodeStep('setup', res);
     } else {
-      // No PIN → collect email first
       setStep('email');
     }
+  };
+
+  const minutes = (secs?: number) => Math.max(1, Math.ceil((secs ?? 3600) / 60));
+
+  const openCodeStep = (mode: 'reset' | 'setup', res: { ok: boolean; retryAfterSeconds?: number; error?: string }) => {
+    setCodeMode(mode);
+    setCode('');
+    setPin(''); setConfirmPin('');
+    setPinError(res.ok ? '' : res.error === 'too_many'
+      ? `Too many codes asked for. Try again in ${minutes(res.retryAfterSeconds)} min, or use the last code you got.`
+      : 'Could not send a code. Check your connection and try again.');
+    setCodeNote(mode === 'setup'
+      ? 'We emailed a 6-digit code to the address the club has for you. Enter it to set your PIN.'
+      : "If the club has an email for you, we've sent a 6-digit code to it. It can take a minute, so check spam too.");
+    setStep('code');
+  };
+
+  const handleSendResetCode = async () => {
+    setSaving(true);
+    const res = await requestPinReset(selectedName);
+    setSaving(false);
+    openCodeStep('reset', res);
+  };
+
+  const handleResendCode = async () => {
+    setSaving(true);
+    const res = codeMode === 'setup' ? await startPinSetup(selectedName) : await requestPinReset(selectedName);
+    setSaving(false);
+    openCodeStep(codeMode ?? 'reset', res);
+    if (res.ok) setCodeNote('We sent a new code. Use the newest one.');
+  };
+
+  const handleCodeContinue = () => {
+    if (!/^\d{6}$/.test(code)) { setPinError('Enter the 6-digit code from the email.'); return; }
+    setPinError('');
+    setPin('');
+    setStep('pin-setup');
   };
 
   const handleConfirmEmail = async () => {
@@ -189,6 +266,23 @@ export default function NamePicker() {
       return;
     }
     setSaving(true);
+    if (codeMode) {
+      const res = await confirmPinReset(selectedName, code, pin);
+      setSaving(false);
+      if (res !== 'ok') {
+        setStep('code');
+        setPin(''); setConfirmPin('');
+        setPinError(res === 'bad_code'
+          ? "That code isn't right, or it has expired. Check it, or send a new one."
+          : 'Could not save your PIN. Check your connection and try again.');
+        return;
+      }
+      setMyName(selectedName);
+      setCodeMode(null); setCode('');
+      if (shouldOfferFaceId(selectedName)) { setStep('faceid-offer'); return; }
+      setShowNamePicker(false);
+      return;
+    }
     try {
       await setupPin(selectedName, pin);
       const trimmed = email.trim().toLowerCase();
@@ -196,7 +290,13 @@ export default function NamePicker() {
         await supabase.from('players').update({ email: trimmed }).eq('name', selectedName);
         await loadPlayers();
       }
-    } catch {
+    } catch (e) {
+      if ((e as Error).message === 'code_required') {
+        // The server knows an email for this player: confirm with a code.
+        setSaving(false);
+        openCodeStep('setup', await startPinSetup(selectedName));
+        return;
+      }
       setPinError('Could not set PIN. Please try again.');
       setConfirmPin('');
       setSaving(false);
@@ -278,10 +378,26 @@ export default function NamePicker() {
             <div style={{ fontSize: 13, color: '#55556a' }}>Enter your PIN to continue.</div>
           </>
         )}
+        {step === 'forgot' && (
+          <>
+            <div style={{ fontSize: 22, fontWeight: 700, color: '#f0f0f5', marginBottom: 6 }}>Forgot your PIN?</div>
+            <div style={{ fontSize: 13, color: '#55556a', maxWidth: 290, margin: '0 auto' }}>
+              We'll email a 6-digit code to the address the club has for {selectedName}. Use it to set a new PIN.
+            </div>
+          </>
+        )}
+        {step === 'code' && (
+          <>
+            <div style={{ fontSize: 22, fontWeight: 700, color: '#f0f0f5', marginBottom: 6 }}>Check your email</div>
+            <div style={{ fontSize: 13, color: '#55556a', maxWidth: 300, margin: '0 auto' }}>{codeNote}</div>
+          </>
+        )}
         {step === 'pin-setup' && (
           <>
-            <div style={{ fontSize: 22, fontWeight: 700, color: '#f0f0f5', marginBottom: 6 }}>Set your PIN</div>
-            <div style={{ fontSize: 13, color: '#55556a' }}>Choose a 4-digit PIN to secure your account.</div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: '#f0f0f5', marginBottom: 6 }}>
+              {codeMode === 'reset' ? 'Choose a new PIN' : 'Set your PIN'}
+            </div>
+            <div style={{ fontSize: 13, color: '#55556a' }}>Pick 4 or 6 digits. 6 is harder to guess.</div>
           </>
         )}
         {step === 'faceid-offer' && (
@@ -410,7 +526,7 @@ export default function NamePicker() {
                 <div style={{ fontSize: 11, color: '#55556a' }}>or enter your PIN</div>
               </>
             )}
-            <PinPad pin={pin} onChange={p => { setPin(p); setPinError(''); }} />
+            <PinPad pin={pin} onChange={p => { setPin(p); setPinError(''); }} length={selectedPinLength} />
             <button onClick={() => { setStep('pick'); setSelectedName(''); setPin(''); setPinError(''); }}
               style={{
                 marginTop: 8, background: 'transparent', border: 'none',
@@ -418,25 +534,101 @@ export default function NamePicker() {
               }}>
               Switch Player
             </button>
-            <div style={{ fontSize: 12, color: '#374151', textAlign: 'center', marginTop: 4 }}>
-              Forgot your PIN? Ask an admin to reset it for you.
+            <button onClick={() => { setPin(''); setPinError(''); setStep('forgot'); }}
+              style={{
+                background: 'transparent', border: 'none',
+                color: 'var(--accent)', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+              }}>
+              Forgot PIN?
+            </button>
+          </div>
+        )}
+
+        {/* STEP: Forgot PIN → send a code */}
+        {step === 'forgot' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
+            <Mail size={44} color="#7c5cff" style={{ margin: '8px 0 4px' }} />
+            <button onClick={handleSendResetCode} disabled={saving} style={{
+              width: '100%', maxWidth: 260, padding: 14, background: 'var(--accent)',
+              border: 'none', borderRadius: 14, color: '#fff', fontSize: 15, fontWeight: 700,
+              cursor: 'pointer', opacity: saving ? 0.6 : 1,
+            }}>
+              {saving ? 'Sending…' : 'Email me a code'}
+            </button>
+            <button onClick={() => { setStep('pin-entry'); setPinError(''); }} style={{
+              background: 'transparent', border: 'none', color: '#55556a', fontSize: 13, cursor: 'pointer',
+            }}>
+              ← Back
+            </button>
+            <div style={{ fontSize: 12, color: '#55556a', textAlign: 'center', maxWidth: 280 }}>
+              No email saved, or no longer have access to it? Ask an admin to reset your PIN.
             </div>
+          </div>
+        )}
+
+        {/* STEP: Enter the emailed code */}
+        {step === 'code' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
+            {pinError && (
+              <div style={{
+                width: '100%', padding: '10px 14px', background: '#1c0a0a',
+                border: '1px solid #7f1d1d', borderRadius: 10,
+                fontSize: 13, color: '#f87171', textAlign: 'center',
+              }}>{pinError}</div>
+            )}
+            <input
+              value={code}
+              onChange={e => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setPinError(''); }}
+              onKeyDown={e => { if (e.key === 'Enter') handleCodeContinue(); }}
+              inputMode="numeric" autoComplete="one-time-code" placeholder="••••••" aria-label="6-digit code"
+              autoFocus
+              style={{
+                width: '100%', maxWidth: 260, textAlign: 'center', letterSpacing: 10,
+                fontSize: 26, fontWeight: 700, padding: '12px 14px', borderRadius: 14,
+                background: 'var(--card-bg)', border: '1px solid var(--card-border)',
+                color: '#f0f0f5', outline: 'none', boxSizing: 'border-box',
+              }} />
+            <button onClick={handleCodeContinue} disabled={code.length !== 6} style={{
+              width: '100%', maxWidth: 260, padding: 14,
+              background: code.length !== 6 ? 'var(--card-bg)' : 'var(--accent)',
+              border: 'none', borderRadius: 14,
+              color: code.length !== 6 ? '#55556a' : '#fff',
+              fontSize: 15, fontWeight: 700, cursor: code.length !== 6 ? 'not-allowed' : 'pointer',
+            }}>
+              Continue
+            </button>
+            <button onClick={handleResendCode} disabled={saving} style={{
+              background: 'transparent', border: 'none', color: 'var(--accent)',
+              fontSize: 13, fontWeight: 600, cursor: 'pointer', opacity: saving ? 0.6 : 1,
+            }}>
+              {saving ? 'Sending…' : 'Send a new code'}
+            </button>
+            <button onClick={() => {
+              setPinError(''); setCode('');
+              if (codeMode === 'setup') { setCodeMode(null); setStep('pick'); setSelectedName(''); }
+              else { setCodeMode(null); setStep('pin-entry'); }
+            }} style={{
+              background: 'transparent', border: 'none', color: '#55556a', fontSize: 13, cursor: 'pointer',
+            }}>
+              ← Back
+            </button>
           </div>
         )}
 
         {/* STEP: PIN Setup */}
         {step === 'pin-setup' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
-            <PinPad pin={pin} onChange={setPin} />
+            <PinLengthChoice value={newPinLength} onChange={n => { setNewPinLength(n); setPin(''); }} />
+            <PinPad pin={pin} onChange={setPin} length={newPinLength} />
             <button
-              onClick={() => { if (pin.length === 4) { setPinError(''); setConfirmPin(''); setStep('pin-confirm'); } }}
-              disabled={pin.length < 4}
+              onClick={() => { if (pin.length === newPinLength) { setPinError(''); setConfirmPin(''); setStep('pin-confirm'); } }}
+              disabled={pin.length < newPinLength}
               style={{
                 width: '100%', maxWidth: 260, padding: 14,
-                background: pin.length < 4 ? 'var(--card-bg)' : 'var(--accent)',
+                background: pin.length < newPinLength ? 'var(--card-bg)' : 'var(--accent)',
                 border: 'none', borderRadius: 14,
-                color: pin.length < 4 ? '#55556a' : '#fff',
-                fontSize: 15, fontWeight: 700, cursor: pin.length < 4 ? 'not-allowed' : 'pointer',
+                color: pin.length < newPinLength ? '#55556a' : '#fff',
+                fontSize: 15, fontWeight: 700, cursor: pin.length < newPinLength ? 'not-allowed' : 'pointer',
               }}>
               Continue
             </button>
@@ -453,7 +645,7 @@ export default function NamePicker() {
                 fontSize: 13, color: '#f87171', textAlign: 'center',
               }}>{pinError}</div>
             )}
-            <PinPad pin={confirmPin} onChange={p => { setConfirmPin(p); setPinError(''); }} />
+            <PinPad pin={confirmPin} onChange={p => { setConfirmPin(p); setPinError(''); }} length={pin.length} />
             <button onClick={() => { setStep('pin-setup'); setPin(''); setConfirmPin(''); setPinError(''); }}
               style={{
                 background: 'transparent', border: 'none',

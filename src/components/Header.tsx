@@ -11,13 +11,13 @@ import { isRetiredTab } from '../lib/navGroups';
 
 const PAD = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
 
-function PinPad({ pin, onChange }: { pin: string; onChange: (p: string) => void }) {
-  const handleDigit = (d: string) => { if (pin.length < 4) onChange(pin + d); };
+function PinPad({ pin, onChange, length = 4 }: { pin: string; onChange: (p: string) => void; length?: number }) {
+  const handleDigit = (d: string) => { if (pin.length < length) onChange(pin + d); };
   const handleDelete = () => onChange(pin.slice(0, -1));
   return (
     <div style={{ width: '100%', maxWidth: 220, margin: '0 auto' }}>
       <div style={{ display: 'flex', justifyContent: 'center', gap: 12, marginBottom: 16 }}>
-        {Array.from({ length: 4 }).map((_, i) => (
+        {Array.from({ length }).map((_, i) => (
           <div key={i} style={{
             width: 12, height: 12, borderRadius: '50%',
             background: i < pin.length ? 'var(--accent)' : 'transparent',
@@ -221,10 +221,12 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
 
   const closeModal = () => { setShowModal(false); resetPinState(); };
 
-  // Auto-advance on 4 digits
+  // Auto-advance once a PIN is complete (4 or 6 digits)
+  const myPinLength = players.find(p => p.name === myName)?.pinLength ?? 4;
+  const [newPinLength, setNewPinLength] = useState<4 | 6>(4);
   const handleCurrentPin = async (p: string) => {
     setCurrentPin(p); setPinError('');
-    if (p.length === 4 && myName) {
+    if (p.length === myPinLength && myName) {
       const ok = await loginWithPin(myName, p);
       if (ok) { setVerifiedCurrentPin(p); setChangePinStep('new'); setCurrentPin(''); }
       else { setPinError('Incorrect PIN. Please try again.'); setCurrentPin(''); }
@@ -233,12 +235,12 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
 
   const handleNewPin = (p: string) => {
     setNewPin(p);
-    if (p.length === 4) setChangePinStep('confirm');
+    if (p.length === newPinLength) setChangePinStep('confirm');
   };
 
   const handleConfirmPin = async (p: string) => {
     setConfirmPin(p); setPinError('');
-    if (p.length === 4) {
+    if (p.length === newPin.length) {
       if (p !== newPin) {
         setPinError('PINs do not match. Try again.');
         setConfirmPin(''); setNewPin(''); setChangePinStep('new');
@@ -729,10 +731,10 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
                 <div style={{ fontSize: 14, fontWeight: 600, color: '#94a3b8' }}>Enter current PIN</div>
                 {pinError && <div style={{ fontSize: 12, color: '#f87171', textAlign: 'center' }}>{pinError}</div>}
-                <PinPad pin={currentPin} onChange={handleCurrentPin} />
+                <PinPad pin={currentPin} onChange={handleCurrentPin} length={myPinLength} />
                 <button onClick={resetPinState} style={{ fontSize: 12, color: '#475569', background: 'none', border: 'none', cursor: 'pointer' }}>Cancel</button>
                 <div style={{ fontSize: 11, color: '#374151', textAlign: 'center' }}>
-                  Forgot your PIN? Ask an admin to reset it for you.
+                  Forgot your PIN? Log out, tap your name, then tap "Forgot PIN?" to get a code by email.
                 </div>
               </div>
             )}
@@ -740,7 +742,18 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
             {changePinStep === 'new' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
                 <div style={{ fontSize: 14, fontWeight: 600, color: '#94a3b8' }}>Enter new PIN</div>
-                <PinPad pin={newPin} onChange={handleNewPin} />
+                <div role="radiogroup" aria-label="PIN length" style={{ display: 'flex', gap: 4, padding: 3, borderRadius: 10, background: '#1e293b', border: '1px solid #334155' }}>
+                  {([4, 6] as const).map(n => (
+                    <button key={n} role="radio" aria-checked={newPinLength === n}
+                      onClick={() => { setNewPinLength(n); setNewPin(''); }}
+                      style={{
+                        padding: '5px 12px', borderRadius: 8, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600,
+                        background: newPinLength === n ? 'var(--accent)' : 'transparent',
+                        color: newPinLength === n ? '#fff' : '#94a3b8',
+                      }}>{n} digits</button>
+                  ))}
+                </div>
+                <PinPad pin={newPin} onChange={handleNewPin} length={newPinLength} />
                 <button onClick={resetPinState} style={{ fontSize: 12, color: '#475569', background: 'none', border: 'none', cursor: 'pointer' }}>Cancel</button>
               </div>
             )}
@@ -749,7 +762,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
                 <div style={{ fontSize: 14, fontWeight: 600, color: '#94a3b8' }}>Confirm new PIN</div>
                 {pinError && <div style={{ fontSize: 12, color: '#f87171', textAlign: 'center' }}>{pinError}</div>}
-                <PinPad pin={confirmPin} onChange={handleConfirmPin} />
+                <PinPad pin={confirmPin} onChange={handleConfirmPin} length={newPin.length || newPinLength} />
                 <button onClick={resetPinState} style={{ fontSize: 12, color: '#475569', background: 'none', border: 'none', cursor: 'pointer' }}>Cancel</button>
               </div>
             )}

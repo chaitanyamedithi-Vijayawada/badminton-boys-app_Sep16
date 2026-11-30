@@ -17,7 +17,7 @@ create table public.pin_login_attempts (name text, fail_count integer default 0,
 create table public.player_auth (player_id uuid, user_id uuid, created_at timestamp with time zone default now());
 create table public.player_passkeys (id text, player_name text, public_key text, counter bigint default 0, transports text[] default '{}'::text[], device_label text, created_at timestamp with time zone default now(), last_used_at timestamp with time zone);
 create table public.player_transfers (id uuid default gen_random_uuid(), player_name text, amount numeric, method text, recipient text, status text default 'pending'::text, confirmed_by text, confirmed_at timestamp with time zone, created_at timestamp with time zone default now());
-create table public.players (id uuid default gen_random_uuid(), name text, skill text, email text, role text default 'player'::text, created_at timestamp with time zone default now(), pin text, emoji text, archived boolean default false, shirt_size text, avatar_url text, has_pin boolean generated always as (pin is not null) stored);
+create table public.players (id uuid default gen_random_uuid(), name text, skill text, email text, role text default 'player'::text, created_at timestamp with time zone default now(), pin text, emoji text, archived boolean default false, shirt_size text, avatar_url text, has_pin boolean generated always as (pin is not null) stored, pin_length smallint);
 create table public.reminders_sent (reminder_key text, sent_at timestamp with time zone default now(), recipients integer default 0);
 create table public.rsvps (id uuid default gen_random_uuid(), day text, player_name text, status text, created_at timestamp with time zone default now(), week text default '2026-05-17'::text, voted_at timestamp with time zone, hours numeric default 2);
 create table public.session_emails_sent (session_id bigint, sent_at timestamp with time zone default now(), recipients integer default 0);
@@ -49,7 +49,7 @@ end $$;
 -- players: column grants like prod (pin not readable, has_pin read-only)
 revoke all on public.players from anon, authenticated;
 grant delete, references, trigger, truncate on public.players to anon, authenticated;
-grant select (id, name, skill, email, role, created_at, emoji, archived, shirt_size, avatar_url, has_pin),
+grant select (id, name, skill, email, role, created_at, emoji, archived, shirt_size, avatar_url, has_pin, pin_length),
   insert (id, name, skill, email, role, created_at, emoji, archived, shirt_size, avatar_url),
   update (id, name, skill, email, role, created_at, emoji, archived, shirt_size, avatar_url)
   on public.players to anon, authenticated;

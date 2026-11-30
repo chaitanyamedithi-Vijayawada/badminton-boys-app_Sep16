@@ -49,6 +49,12 @@ interface AppContextValue {
   loginWithFaceId: (prep: PreparedPasskey) => Promise<'ok' | 'cancelled' | 'failed' | 'none'>;
   setupPin: (name: string, pin: string, currentPin?: string) => Promise<void>;
   resetPlayerPin: (playerId: string) => Promise<void>;
+  /** Forgot PIN: emails a code if the player has an email on file. */
+  requestPinReset: (name: string) => Promise<PinCodeResult>;
+  /** First PIN: emails a code when the player has an email on file. */
+  startPinSetup: (name: string) => Promise<PinCodeResult & { codeRequired?: boolean }>;
+  /** Emailed code + new PIN → PIN saved and logged in. */
+  confirmPinReset: (name: string, code: string, newPin: string) => Promise<'ok' | 'bad_code' | 'error'>;
   logout: () => void;
 
   // Players & wallets
@@ -153,6 +159,8 @@ export function useApp(): AppContextValue {
   return ctx;
 }
 
+export type PinCodeResult = { ok: boolean; retryAfterSeconds?: number; error?: string };
+
 function buildPlayerFromRow(
   row: {
     id?: string;
@@ -161,6 +169,7 @@ function buildPlayerFromRow(
     email?: string | null;
     role?: string;
     has_pin?: boolean | null;
+    pin_length?: number | null;
     emoji?: string | null;
     archived?: boolean | null;
     shirt_size?: string | null;
@@ -182,6 +191,7 @@ function buildPlayerFromRow(
     email: row.email ?? null,
     role: row.role ?? 'player',
     pin: row.has_pin ? 'set' : null,
+    pinLength: row.pin_length === 6 ? 6 : 4,
     emoji: row.emoji ?? null,
     archived: row.archived ?? false,
     shirt_size: row.shirt_size ?? null,
@@ -301,6 +311,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await loadPlayers();
   }, []);
 
+  const requestPinReset = useCallback(async (name: string): Promise<PinCodeResult> => {
+    const { data, error } = await supabase.functions.invoke('pin-auth', { body: { action: 'reset-request', name } });
+    if (error) return { ok: false, error: 'network' };
+    return { ok: !!data?.ok, retryAfterSeconds: data?.retryAfterSeconds, error: data?.error };
+  }, []);
+
+  const startPinSetup = useCallback(async (name: string) => {
+    const { data, error } = await supabase.functions.invoke('pin-auth', { body: { action: 'setup-start', name } });
+    // An older server without this step: carry on with the plain setup.
+    if (error) return { ok: true, codeRequired: false };
+    return { ok: !!data?.ok, codeRequired: !!data?.codeRequired, retryAfterSeconds: data?.retryAfterSeconds, error: data?.error };
+  }, []);
+
+  const confirmPinReset = useCallback(async (name: string, code: string, newPin: string) => {
+    const { data, error } = await supabase.functions.invoke('pin-auth', {
+      body: { action: 'reset-confirm', name, code, newPin },
+    });
+    if (error) return 'error' as const;
+    if (data?.error === 'bad_code') return 'bad_code' as const;
+    if (!data?.ok || !(await adoptSession(data.session))) return 'error' as const;
+    setIsLoggedIn(true);
+    await loadPlayers();
+    return 'ok' as const;
+  }, []);
+
   const resetPlayerPin = useCallback(async (playerId: string): Promise<void> => {
     if (!adminPinRef.current) { showToast('Unlock admin mode first.'); return; }
     const { data, error } = await invokeFunction<{ ok?: boolean }>('pin-auth', {
@@ -325,7 +360,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // ── Players & Ledger Realignment ──────────────────────────────────────────────
   const [players, setPlayers] = useState<Player[]>([]);
-  const playerRowsRef = useRef<{ id?: string; name: string; skill: string | null; email?: string | null; role?: string; has_pin?: boolean | null; emoji?: string | null }[]>([]);
+  const playerRowsRef = useRef<{ id?: string; name: string; skill: string | null; email?: string | null; role?: string; has_pin?: boolean | null; pin_length?: number | null; emoji?: string | null }[]>([]);
 
   const loadWallets = useCallback(async () => {
     const { data: txns } = await supabase.from('transactions').select('player_id, amount');
@@ -340,18 +375,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadPlayers = useCallback(async () => {
     type PlayerRow = typeof playerRowsRef.current[number];
-    const full = await supabase
-      .from('players')
-      .select('id, name, skill, email, role, has_pin, emoji, archived, shirt_size, avatar_url')
-      .order('name');
-    let playerRows = full.data as PlayerRow[] | null;
+    // pin_length is new; if the database doesn't have it yet, read without it
+    // (every PIN is then treated as 4 digits).
+    const readPlayers = async (cols: string) => {
+      const res = await supabase.from('players').select(`${cols}, pin_length`).order('name');
+      return res.error ? await supabase.from('players').select(cols).order('name') : res;
+    };
+    const full = await readPlayers('id, name, skill, email, role, has_pin, emoji, archived, shirt_size, avatar_url');
+    let playerRows = full.data as unknown as PlayerRow[] | null;
     if (full.error) {
       // Logged out: only the login-screen columns are readable.
-      const basic = await supabase
-        .from('players')
-        .select('id, name, has_pin, emoji, archived, avatar_url')
-        .order('name');
-      playerRows = (basic.data ?? []).map(r => ({ ...r, skill: null })) as PlayerRow[];
+      const basic = await readPlayers('id, name, has_pin, emoji, archived, avatar_url');
+      playerRows = ((basic.data ?? []) as unknown as PlayerRow[]).map(r => ({ ...r, skill: null }));
     }
     const { data: txns } = await supabase.from('transactions').select('player_id, amount');
     const balanceMap: Record<string, number> = {};
@@ -1477,7 +1512,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNamePicker, setShowNamePicker,
     dataReady, fontSize, toast, showToast, refreshTab,
     pinVerified, verifyAdminPin, submitPin, changeAdminPin,
-    isLoggedIn, loginWithPin, loginWithFaceId, setupPin, resetPlayerPin, logout,
+    isLoggedIn, loginWithPin, loginWithFaceId, setupPin, resetPlayerPin, requestPinReset, startPinSetup, confirmPinReset, logout,
     players, setPlayers, loadPlayers, loadWallets,
     handleSettleAndArchive, handleUnarchivePlayer,
     settings, loadSettings,
