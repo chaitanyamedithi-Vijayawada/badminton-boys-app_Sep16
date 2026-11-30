@@ -16,7 +16,10 @@
     <!-- PWA Manifest (Android) -->
     
     <link rel="manifest" href="/manifest.json" />
-<meta name="theme-color" content="#1e2023" />
+<meta name="theme-color" content="#1b1e23" />
+    <!-- Paint the splash colour before CSS or JS load, so launch has no white
+         or purple flash. Matches manifest background_color and the splash. -->
+    <style>html,body{background:#152023;margin:0}</style>
 
     <!-- iOS PWA -->
     <meta name="apple-mobile-web-app-capable" content="yes" />

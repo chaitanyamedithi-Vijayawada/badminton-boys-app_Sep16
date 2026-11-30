@@ -88,8 +88,9 @@ export default defineConfig({
         description: 'Court sessions, RSVPs and shared costs for your sports group',
         start_url: '/',
         display: 'standalone',
-        background_color: '#1e2023',
-        theme_color: '#22d3ee',
+        orientation: 'portrait',
+        background_color: '#152023',
+        theme_color: '#1b1e23',
         icons: [
           {
             src: 'icon-192.png',

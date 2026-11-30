@@ -290,11 +290,11 @@ export default function PlayersTab() {
           onChange={e => setNewName(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && handleAddPlayer()}
           placeholder="Add new player..."
-          className="flex-1 bg-slate-950/40 border border-slate-800/80 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-violet-500/50 transition-all backdrop-blur-md"
+          className="flex-1 min-w-0 bg-slate-950/40 border border-slate-800/80 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-violet-500/50 transition-all backdrop-blur-md"
         />
         <button
           onClick={handleAddPlayer}
-          className="btn-gradient rounded-xl px-4 py-2.5 flex items-center gap-1.5 text-sm font-bold tracking-wide transition-all active:scale-95 shadow-md shadow-violet-950/20"
+          className="btn-gradient flex-shrink-0 rounded-xl px-4 py-2.5 flex items-center gap-1.5 text-sm font-bold tracking-wide transition-all active:scale-95 shadow-md shadow-violet-950/20"
         >
           <Plus size={16} className="stroke-[2.5]" /> Add
         </button>

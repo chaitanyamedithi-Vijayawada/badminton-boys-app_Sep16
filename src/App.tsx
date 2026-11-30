@@ -56,6 +56,32 @@ function AppInner() {
     document.documentElement.style.fontSize = `${fontSize}%`;
   }, [fontSize]);
 
+  // iPhones scroll the whole page up to show a focused input above the
+  // keyboard, and often leave it there after the keyboard closes, so the
+  // bottom bar ends up floating too high until the user drags it down.
+  // Snap the page back once the keyboard is gone.
+  useEffect(() => {
+    const isTyping = () => {
+      const el = document.activeElement;
+      return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'
+        || (el as HTMLElement).isContentEditable);
+    };
+    const resetScroll = () => {
+      if (isTyping()) return;
+      if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+    };
+    const onFocusOut = () => setTimeout(resetScroll, 120);
+    const vv = window.visualViewport;
+    window.addEventListener('focusout', onFocusOut);
+    window.addEventListener('orientationchange', onFocusOut);
+    vv?.addEventListener('resize', resetScroll);
+    return () => {
+      window.removeEventListener('focusout', onFocusOut);
+      window.removeEventListener('orientationchange', onFocusOut);
+      vv?.removeEventListener('resize', resetScroll);
+    };
+  }, []);
+
   useEffect(() => {
     const savedTheme = getSavedTheme();
     applyTheme(savedTheme);
@@ -66,19 +92,19 @@ function AppInner() {
       {!splashDone && <SplashScreen onDone={handleSplashDone} />}
       
       {/* 1. This acts as your locked mobile background layer */}
-      <div 
-        className="fixed top-0 left-0 w-full h-[100dvh] -z-10 transition-all duration-500"
+      <div
+        className="fixed inset-0 -z-10 transition-colors duration-500"
         style={{ background: 'var(--top-color)' }}
       />
 
       {/* 2. Your main app wrapper */}
-      <div className="w-full flex justify-center items-center transition-all duration-500" style={{ minHeight: '100dvh' }}>
+      <div className="app-frame">
         <div
-          /* 👇 Changed bg-slate-950/20 to bg-slate-950/80 for a much darker glass effect */
-          className="app-shell text-slate-100 flex flex-col w-full max-w-[480px] mx-auto relative bg-transparent backdrop-blur-none transition-all duration-300"
+          /* Pinned to the screen edges (see .app-frame in index.css) and never
+             animates its size, so the bottom bar snaps into place when the
+             keyboard or browser toolbar changes the screen height. */
+          className="app-shell text-slate-100 flex flex-col w-full h-full max-w-[480px] mx-auto relative bg-transparent backdrop-blur-none"
           style={{
-            height: '100dvh',
-            maxHeight: '100dvh',
             overflowX: 'hidden',
             overflowY: 'hidden',
             touchAction: 'pan-y',

@@ -30,7 +30,6 @@ export default function BottomNav() {
       aria-label="Main"
       style={{
         background: 'var(--nav-bg)',
-        backdropFilter: 'blur(16px)',
         borderTop: '1px solid var(--nav-border)',
       }}
     >
