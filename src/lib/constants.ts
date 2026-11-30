@@ -1,4 +1,4 @@
-import { Player, PlayerColor } from '../types';
+import { PlayerColor } from '../types';
 import { getPacificNow } from './cutoff';
 
 export const COLORS: PlayerColor[] = [
@@ -12,49 +12,6 @@ export const COLORS: PlayerColor[] = [
   { bg: 'rgba(136,135,128,0.2)', fg: '#B4B2A9' },
   { bg: 'rgba(226,75,74,0.2)', fg: '#F09595' },
 ];
-
-export const INITIAL_PLAYERS: { name: string; balance: number }[] = [
-  { name: 'Aakash', balance: 60.14 },
-  { name: 'Anand', balance: 95.77 },
-  { name: 'Arun', balance: 50.00 },
-  { name: 'Ashok', balance: 22.89 },
-  { name: 'Bharath', balance: 66.99 },
-  { name: 'Chaitanya', balance: 69.01 },
-  { name: 'Eswar', balance: 80.04 },
-  { name: 'Jagdeesh', balance: 56.34 },
-  { name: 'Jatinder', balance: 40.91 },
-  { name: 'Malli', balance: 98.90 },
-  { name: 'Maruthi Dr', balance: 28.41 },
-  { name: 'Nag', balance: 59.81 },
-  { name: 'Navan', balance: 54.12 },
-  { name: 'Raghu', balance: 39.35 },
-  { name: 'Rakesh', balance: 28.67 },
-  { name: 'Ram', balance: 82.89 },
-  { name: 'Ravi', balance: 6.52 },
-  { name: 'Sachin', balance: 37.11 },
-  { name: 'Sai', balance: 31.77 },
-  { name: 'Sandeep', balance: 27.10 },
-  { name: 'Shailesh', balance: 40.62 },
-  { name: 'Siva', balance: 128.37 },
-  { name: 'Srinivas', balance: 58.33 },
-  { name: 'Subash', balance: 30.28 },
-  { name: 'SandeepParchuri', balance: 42.42 },
-  { name: 'Vamsi', balance: 107.56 },
-];
-
-export function buildPlayers(balanceMap?: Record<string, number>): Player[] {
-  return INITIAL_PLAYERS.map((p, i) => {
-    const color = COLORS[i % COLORS.length];
-    const initials = p.name
-      .split(' ')
-      .map((w) => w[0])
-      .join('')
-      .toUpperCase()
-      .slice(0, 2);
-    const balance = balanceMap ? (balanceMap[p.name] ?? p.balance) : p.balance;
-    return { name: p.name, skill: null, balance, color, initials };
-  });
-}
 
 export function makeInitials(name: string): string {
   return name

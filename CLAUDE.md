@@ -7,7 +7,7 @@ finance tools, push notifications and a tournament winners board.
 - **App name:** CourtCrew. **Club name:** Badminton Boys (still used in emails,
   PDFs and session names).
 - **Live:** https://badmintonboys.net
-- **Owner / developer:** Chaitanya. Club admins change over time; they are
+- **Owner / developer:** the repo owner. Club admins change over time; they are
   managed in the Admin tab, never named in code.
 
 ## Stack
@@ -48,10 +48,10 @@ npm test           # vitest, 38 tests, all must pass
 
 ## How we work
 
-- Inspect first, plan, then change. Ask Chaitanya before anything that touches
+- Inspect first, plan, then change. Ask the owner before anything that touches
   money, deletes data, or messages the whole club.
 - Feature work goes on a `feature/*` branch, gets checked on its Vercel preview
-  link, and is merged to `main` only after Chaitanya approves. Small layout
+  link, and is merged to `main` only after the owner approves. Small layout
   fixes can go straight to `main`.
 - Pushing `main` deploys to production automatically.
 - Commit messages: conventional style (`feat(scope): ...`, `fix: ...`).

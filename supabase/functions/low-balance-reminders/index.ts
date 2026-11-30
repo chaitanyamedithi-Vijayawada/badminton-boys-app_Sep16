@@ -135,7 +135,6 @@ Deno.serve(async (req: Request) => {
         const pushed = await callFunction("send-notification", {
           headings: { en: title },
           contents: { en: body },
-          url: "https://badmintonboys.net",
           filters: [{ field: "tag", key: "player_name", relation: "=", value: p.name }],
         });
         const emailed = p.email
@@ -168,7 +167,6 @@ Deno.serve(async (req: Request) => {
       const pushed = await callFunction("send-notification", {
         headings: { en: title },
         contents: { en: body },
-        url: "https://badmintonboys.net",
         filters: [{ field: "tag", key: "is_admin", relation: "=", value: "true" }],
       });
       let emailed = false;

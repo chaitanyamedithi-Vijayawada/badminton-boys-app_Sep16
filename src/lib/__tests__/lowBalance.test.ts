@@ -48,7 +48,7 @@ const p = (name: string, balance: number, extra: Partial<PlayerBalance> = {}): P
   id: `id-${name}`, name, balance, email: `${name.toLowerCase()}@example.com`, archived: false, ...extra,
 });
 
-const base = readSettings({ low_balance_reminders: 'on', fund_manager: 'Arun', treasurer: 'Treasurer' });
+const base = readSettings({ low_balance_reminders: 'on', fund_manager: 'Jo', treasurer: 'Treasurer' });
 
 describe('readSettings', () => {
   it('is off unless explicitly on, with sane defaults', () => {
@@ -64,40 +64,40 @@ describe('readSettings', () => {
     expect(s.repeatDays).toBe(60);
   });
   it('excludes the fund manager and treasurer', () => {
-    expect(readSettings({ fund_manager: 'Arun', treasurer: 'Treasurer' }).excludedNames).toEqual(['Arun', 'Treasurer']);
+    expect(readSettings({ fund_manager: 'Jo', treasurer: 'Treasurer' }).excludedNames).toEqual(['Jo', 'Treasurer']);
   });
   it('excludes nobody by name when no fund manager is set (old admin2 slot is ignored)', () => {
-    expect(readSettings({ admin2: 'Arun' }).excludedNames).toEqual([]);
+    expect(readSettings({ admin2: 'Jo' }).excludedNames).toEqual([]);
   });
 });
 
 describe('planReminders', () => {
   it('reminds players below the threshold, lowest first', () => {
-    const plan = planReminders([p('Ravi', 4), p('Sam', -3), p('Kim', 50)], [], base, now);
-    expect(plan.toRemind.map(x => x.name)).toEqual(['Sam', 'Ravi']);
+    const plan = planReminders([p('Eli', 4), p('Sam', -3), p('Kim', 50)], [], base, now);
+    expect(plan.toRemind.map(x => x.name)).toEqual(['Sam', 'Eli']);
   });
   it('treats exactly the threshold as fine', () => {
-    expect(planReminders([p('Ravi', 10)], [], base, now).toRemind).toHaveLength(0);
+    expect(planReminders([p('Eli', 10)], [], base, now).toRemind).toHaveLength(0);
   });
   it('skips the fund manager, treasurer and archived players (case-insensitive)', () => {
     const plan = planReminders(
-      [p('arun', -1900), p('Treasurer', -5), p('Old', -20, { archived: true }), p('Ravi', 2)], [], base, now);
-    expect(plan.toRemind.map(x => x.name)).toEqual(['Ravi']);
+      [p('jo', -1900), p('Treasurer', -5), p('Old', -20, { archived: true }), p('Eli', 2)], [], base, now);
+    expect(plan.toRemind.map(x => x.name)).toEqual(['Eli']);
   });
   it('waits out the repeat window, then reminds again', () => {
-    const players = [p('Ravi', 2)];
-    expect(planReminders(players, [{ player_id: 'id-Ravi', last_sent_at: daysAgo(3) }], base, now).skippedRecent)
+    const players = [p('Eli', 2)];
+    expect(planReminders(players, [{ player_id: 'id-Eli', last_sent_at: daysAgo(3) }], base, now).skippedRecent)
       .toHaveLength(1);
-    expect(planReminders(players, [{ player_id: 'id-Ravi', last_sent_at: daysAgo(8) }], base, now).toRemind)
+    expect(planReminders(players, [{ player_id: 'id-Eli', last_sent_at: daysAgo(8) }], base, now).toRemind)
       .toHaveLength(1);
   });
   it('resets players who topped up so the next drop reminds right away', () => {
-    const plan = planReminders([p('Ravi', 40)], [{ player_id: 'id-Ravi', last_sent_at: daysAgo(1) }], base, now);
-    expect(plan.toReset).toEqual(['id-Ravi']);
+    const plan = planReminders([p('Eli', 40)], [{ player_id: 'id-Eli', last_sent_at: daysAgo(1) }], base, now);
+    expect(plan.toReset).toEqual(['id-Eli']);
     expect(plan.toRemind).toHaveLength(0);
   });
   it('rounds balances to cents before comparing', () => {
-    expect(planReminders([p('Ravi', 9.999)], [], base, now).toRemind).toHaveLength(0);
+    expect(planReminders([p('Eli', 9.999)], [], base, now).toRemind).toHaveLength(0);
   });
 });
 
@@ -107,9 +107,9 @@ describe('message text', () => {
     expect(formatMoney(4)).toBe('$4.00');
   });
   it('names the player, balance and who to pay', () => {
-    const t = pushText(p('Ravi', -3.5), 'Arun');
+    const t = pushText(p('Eli', -3.5), 'Jo');
     expect(t.title).toBe('Low balance: -$3.50');
-    expect(t.body).toContain('Hi Ravi');
-    expect(t.body).toContain('e-Transfer Arun');
+    expect(t.body).toContain('Hi Eli');
+    expect(t.body).toContain('e-Transfer Jo');
   });
 });

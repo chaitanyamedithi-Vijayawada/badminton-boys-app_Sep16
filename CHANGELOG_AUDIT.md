@@ -1,4 +1,4 @@
-# Badminton Boys — Audit Fixes
+# CourtCrew — Audit Fixes
 
 Status after this pass: **0 TypeScript errors, 0 ESLint errors** (was 17 + 26),
 production build passes.

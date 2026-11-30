@@ -1,7 +1,7 @@
 /*
   # Create player_transfers table
 
-  Tracks when players transfer $50 to admin/Arun via Zelle.
+  Tracks when players send money to the club's payment recipient.
   This records every transfer submission so there is a full audit trail.
 
   1. New Tables
@@ -9,7 +9,7 @@
       - `id` (bigserial, primary key)
       - `player_name` (text) - who sent the money
       - `amount` (numeric(10,2), default 50) - transfer amount
-      - `recipient` (text, default 'Arun') - who received the money (admin or Arun)
+      - `recipient` (text) - who received the money (the payment recipient)
       - `method` (text, default 'Zelle') - payment method
       - `status` (text, default 'pending') - pending, confirmed, rejected
       - `confirmed_by` (text, nullable) - admin who confirmed
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS player_transfers (
   id bigserial PRIMARY KEY,
   player_name text NOT NULL,
   amount numeric(10,2) NOT NULL DEFAULT 50,
-  recipient text NOT NULL DEFAULT 'Arun',
+  recipient text NOT NULL DEFAULT '',
   method text NOT NULL DEFAULT 'Zelle',
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'rejected')),
   confirmed_by text,

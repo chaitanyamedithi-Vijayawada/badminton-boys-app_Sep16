@@ -6,7 +6,7 @@
 //
 // Usage:
 //   const { accepted, waitlisted, courtsOpen, capacity, isAccepted } = useWaitlist('saturday');
-//   const myState = isAccepted('Chaitanya') ? 'in' : (isWaitlisted('Chaitanya') ? 'waiting' : 'not going');
+//   const myState = isAccepted(myName) ? 'in' : (isWaitlisted(myName) ? 'waiting' : 'not going');
 
 import { useMemo } from 'react';
 import { useApp } from '../context/AppContext';

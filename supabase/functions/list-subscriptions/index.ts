@@ -6,7 +6,7 @@ const supabase = createClient(
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
 
-const OS_APP_ID = 'd4b596d7-2437-46e4-b883-cf06b43bc590';
+const OS_APP_ID = (Deno.env.get('ONESIGNAL_APP_ID') ?? '').trim();
 const RAW_KEY = Deno.env.get('ONESIGNAL_REST_API_KEY') ?? '';
 const OS_API_KEY = RAW_KEY.trim();
 // New OneSignal keys (os_v2_...) use the "Key" scheme; legacy keys use "Basic".
@@ -58,7 +58,7 @@ Deno.serve(async (req: Request) => {
   const refused = await refuseUnlessTrusted(req);
   if (refused) return refused;
   try {
-    if (!OS_API_KEY) return new Response(JSON.stringify({ error: 'no key' }), { status: 500 });
+    if (!OS_API_KEY || !OS_APP_ID) return new Response(JSON.stringify({ error: 'push not set up: ONESIGNAL_APP_ID and ONESIGNAL_REST_API_KEY are required' }), { status: 500 });
 
     const { data: players } = await supabase
       .from('players')

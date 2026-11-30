@@ -300,10 +300,10 @@ export function podium(bracket: KoResolved[]): { first: string | null; second: s
   return { first: final?.winner ?? null, second: final?.loser ?? null, third: third?.winner ?? null };
 }
 
-/** Teams from this Saturday's printed tracker, to prefill the setup screen. */
+/** Placeholder teams to prefill the setup screen for a test run. */
 export const SAMPLE_TEAMS: Record<Group, string[]> = {
-  A: ['Subash + Bharath', 'Avi + Chaitu', 'Navan + Vikash', 'Sai + Nag', 'Veera + Jitin', 'Arun + Rakesh'],
-  B: ['Gopi + Ganesh', 'Surya + Abhi', 'Shailesh + Arima', 'Jatinder + Ashok', 'Siva + Ravi', 'Kanna + Malli'],
+  A: [1, 2, 3, 4, 5, 6].map(n => `Team A${n}`),
+  B: [1, 2, 3, 4, 5, 6].map(n => `Team B${n}`),
 };
 
 // ── Test fill ─────────────────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { getCaller, isTrustedAdmin, type Caller } from "../_shared/security.ts";
+import { getClub } from "../_shared/club.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -7,27 +8,25 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 
-const OS_APP_ID = "d4b596d7-2437-46e4-b883-cf06b43bc590";
+const OS_APP_ID = (Deno.env.get("ONESIGNAL_APP_ID") ?? "").trim();
 const OS_API_KEY = (Deno.env.get("ONESIGNAL_REST_API_KEY") ?? "").trim();
 // New OneSignal keys (os_v2_...) use the "Key" scheme; legacy keys use "Basic".
 const OS_AUTH = `${OS_API_KEY.startsWith("os_v2_") ? "Key" : "Basic"} ${OS_API_KEY}`;
 
-// Where a tapped notification opens. The custom domain works regardless of
-// which host (Netlify/Vercel) serves the app.
-const APP_URL = "https://badmintonboys.net";
-
-// Never send people to an old *.netlify.app / *.vercel.app address — those can
-// be renamed or deleted (that caused the "Site not found" taps). Keep the path.
-function resolveUrl(raw: unknown): string {
-  if (typeof raw !== "string" || !raw.trim()) return APP_URL;
+// Where a tapped notification opens: the club's web address (app_url setting).
+// Never send people to a *.netlify.app / *.vercel.app address — those can be
+// renamed or deleted (that caused the "Site not found" taps). Keep the path.
+function resolveUrl(raw: unknown, appUrl: string): string | undefined {
+  if (!appUrl) return typeof raw === "string" && raw.trim() ? raw : undefined;
+  if (typeof raw !== "string" || !raw.trim()) return appUrl;
   try {
-    const u = new URL(raw, APP_URL);
+    const u = new URL(raw, appUrl);
     if (u.hostname.endsWith("netlify.app") || u.hostname.endsWith("vercel.app")) {
-      return APP_URL + u.pathname + u.search + u.hash;
+      return appUrl + u.pathname + u.search + u.hash;
     }
     return u.toString();
   } catch {
-    return APP_URL;
+    return appUrl;
   }
 }
 
@@ -55,9 +54,9 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    if (!OS_API_KEY) {
+    if (!OS_API_KEY || !OS_APP_ID) {
       return new Response(
-        JSON.stringify({ ok: false, error: "ONESIGNAL_REST_API_KEY not configured" }),
+        JSON.stringify({ ok: false, error: "push not set up: ONESIGNAL_APP_ID and ONESIGNAL_REST_API_KEY are required" }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
@@ -72,12 +71,14 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    const club = await getClub();
     const payload: Record<string, unknown> = {
       app_id: OS_APP_ID,
-      headings: body.headings || { en: "CourtCrew" },
+      headings: body.headings || { en: club.name },
       contents: body.contents || { en: body.message || "" },
-      url: resolveUrl(body.url),
     };
+    const url = resolveUrl(body.url, club.appUrl);
+    if (url) payload.url = url;
 
     if (body.filters) {
       payload.filters = body.filters;

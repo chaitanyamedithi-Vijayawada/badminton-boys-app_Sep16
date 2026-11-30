@@ -11,7 +11,7 @@ import ExportMenu from '../components/match/ExportMenu';
 import DownloadPDF from '../components/match/DownloadPDF';
 
 export default function MatchTab() {
-  const { guestData, courtData, pinVerified, showToast, players, currentUser } = useApp();
+  const { guestData, courtData, pinVerified, showToast, players, currentUser, settings } = useApp();
 
   const [activeDay, setActiveDay] = useState<Day>('saturday');
   const [scheduleMode, setScheduleMode] = useState<'mix' | 'skill'>('mix');
@@ -80,7 +80,7 @@ export default function MatchTab() {
 
   const date = activeDay === 'saturday' ? getNextWeekday(6) : getNextWeekday(2);
   const dateStr = formatDate(date);
-  const sessionName = `Badminton Boys - ${activeDay.charAt(0).toUpperCase() + activeDay.slice(1)}`;
+  const sessionName = `${settings.club_name ? settings.club_name + ' - ' : ''}${activeDay.charAt(0).toUpperCase() + activeDay.slice(1)}`;
 
   const prevPlayersRef = useRef<string[]>([]);
   useEffect(() => {

@@ -754,6 +754,9 @@ function PinLockScreen() {
 
 export default function AdminTab() {
   const { myName, settings, adminNames, showToast, loadSettings, loadPlayers, loadPendingPayments, loadPlayerTransfers, pinVerified, changeAdminPin, completedSessions, completeSession, completeExtraSession, extraSessions, players, logout, handleSendSessionEmails, handleSendExtraSessionEmails } = useApp();
+  const CLUB_FIELDS = ['club_name', 'club_location', 'app_url', 'email_from', 'preview_host_suffix'] as const;
+  const clubFromSettings = () => Object.fromEntries(CLUB_FIELDS.map(k => [k, settings[k] || ''])) as Record<typeof CLUB_FIELDS[number], string>;
+  const [club, setClub] = useState(clubFromSettings);
   const [newAdmin, setNewAdmin] = useState('');
   const [savingAdmin, setSavingAdmin] = useState(false);
   const [fundHolder, setFundHolder] = useState(settings.fund_manager || '');
@@ -776,6 +779,7 @@ export default function AdminTab() {
       if (t.start) setTueStart(t.start);
       if (t.end) setTueEnd(t.end);
     } catch { /* ignore */ }
+    setClub(clubFromSettings());
     setFundHolder(settings.fund_manager || '');
     setPayName(settings.payment_recipient_name || '');
     setPayEmail(settings.payment_recipient_email || '');
@@ -806,6 +810,21 @@ export default function AdminTab() {
     await loadPlayers();
     showToast(makeAdmin ? `${name} is now an admin. They get admin mode after their next login.` : `${name} is no longer an admin`);
     if (!makeAdmin && name === myName) logout();
+  };
+
+  const handleSaveClub = async () => {
+    if (!club.club_name.trim()) { showToast('Club name required'); return; }
+    if (club.app_url.trim() && !/^https:\/\/[^/\s]+$/.test(club.app_url.trim().replace(/\/+$/, ''))) {
+      showToast('Web address must look like https://yourclub.com'); return;
+    }
+    if (club.app_url.trim().replace(/\/+$/, '') !== (settings.app_url || '') && settings.app_url) {
+      if (!window.confirm('Changing the web address turns off everyone\'s Face ID login until they set it up again. Continue?')) return;
+    }
+    const rows = CLUB_FIELDS.map(k => ({ key: k, value: k === 'app_url' ? club[k].trim().replace(/\/+$/, '') : club[k].trim() }));
+    const { error } = await supabase.from('settings').upsert(rows, { onConflict: 'key' });
+    if (error) { showToast(`Save failed: ${error.message}`); return; }
+    await loadSettings();
+    showToast('Club details saved');
   };
 
   const handleSaveFundHolder = async () => {
@@ -1106,6 +1125,28 @@ export default function AdminTab() {
           <input type="text" value={wedEnd} onChange={e => setTueEnd(e.target.value)} placeholder="End" className="w-full bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 placeholder-slate-500" />
         </div>
         <button onClick={handleSaveTueTime} className="w-full bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save Time</button>
+      </div>
+      <div className="neon-card card-cyan mb-4">
+        <div className="text-sm font-semibold text-slate-200 mb-1">Club Details</div>
+        <p className="text-[11px] text-slate-500 mb-3">Shown in emails, push alerts, calendar invites and PDFs.</p>
+        {([
+          ['club_name', 'Club name', 'e.g. Riverside Badminton'],
+          ['club_location', 'Town', 'e.g. Springfield'],
+          ['app_url', 'Web address', 'https://yourclub.com'],
+          ['email_from', 'Email sender', 'Club name <notifications@yourclub.com>'],
+          ['preview_host_suffix', 'Test-link ending (optional)', 'e.g. -yourteam.vercel.app'],
+        ] as const).map(([k, label, ph]) => (
+          <div key={k}>
+            <label className="text-[11px] text-slate-400 block mb-1">{label}</label>
+            <input
+              value={club[k]}
+              onChange={e => setClub(c => ({ ...c, [k]: e.target.value }))}
+              placeholder={ph}
+              className="w-full bg-slate-800/60 border border-slate-700/40 rounded-xl px-3 py-2 text-sm text-slate-100 outline-none mb-2"
+            />
+          </div>
+        ))}
+        <button onClick={handleSaveClub} className="w-full mt-1 bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save Club Details</button>
       </div>
       <div className="neon-card card-rose mb-4">
         <div className="text-sm font-semibold text-slate-200 mb-1">Admins</div>

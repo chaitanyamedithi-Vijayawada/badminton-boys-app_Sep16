@@ -298,21 +298,11 @@ CREATE POLICY "Anyone can insert messages"
   TO anon, authenticated
   WITH CHECK (true);
 
--- Seed initial player wallets
-INSERT INTO wallets (player_name, balance) VALUES
-  ('Aakash', 78.74), ('Anand', 95.77), ('Arun', 50.00), ('Ashok', 0.00),
-  ('Bharath', 2.17), ('Chaitanya', 42.30), ('Eswar', 44.44), ('Jagdeesh', 66.82),
-  ('Jatinder', 40.91), ('Malli', 66.52), ('Maruthi Dr', 85.19), ('Naga', 74.57),
-  ('Navan', 54.12), ('Raghu', 36.19), ('Rakesh', 2.17), ('Ram', 53.40),
-  ('Ravi', 59.71), ('Sachin', 63.21), ('Sai', 21.98), ('Sandeep', 12.14),
-  ('Shailesh', 39.18), ('Siva', 107.89), ('Srinivas', 22.53), ('Subash', 57.96),
-  ('Tarun', 40.70), ('Vamsi', 107.56)
-ON CONFLICT (player_name) DO NOTHING;
+-- No players are seeded: a new club adds its own players in the app
+-- (see README, "Set up a new club").
 
 -- Seed default settings
 INSERT INTO settings (key, value) VALUES
-  ('admin1', 'Eswar'),
-  ('admin2', 'Arun'),
   ('court_rate', '22.70'),
   ('courts_saturday', '[2,3,4]'),
   ('courts_tuesday', '[1,2]'),
