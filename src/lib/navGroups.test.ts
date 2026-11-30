@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NAV_GROUPS, groupOfTab, visibleGroups, tabForGroup } from './navGroups';
+import { NAV_GROUPS, groupOfTab, visibleGroups, tabForGroup, visibleTabsOf } from './navGroups';
 import type { TabId } from '../types';
 
 describe('navGroups', () => {
@@ -12,7 +12,8 @@ describe('navGroups', () => {
 
   it('finds the group of a screen', () => {
     expect(groupOfTab('tournament').id).toBe('play');
-    expect(groupOfTab('history').id).toBe('club');
+    expect(groupOfTab('history').id).toBe('history');
+    expect(groupOfTab('players').id).toBe('club');
   });
 
   it('hides a group only when all its screens are hidden', () => {
@@ -25,5 +26,13 @@ describe('navGroups', () => {
     expect(tabForGroup(play, [], 'tournament')).toBe('tournament');
     expect(tabForGroup(play, ['match'])).toBe('tournament');
     expect(tabForGroup(play, ['tournament'], 'tournament')).toBe('match');
+  });
+});
+
+describe('retired tabs', () => {
+  it('keeps Stretch out of the Admin group', () => {
+    const more = groupOfTab('admin');
+    expect(visibleTabsOf(more, [])).toEqual(['admin']);
+    expect(tabForGroup(more, [], 'exercises')).toBe('admin');
   });
 });

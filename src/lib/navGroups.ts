@@ -1,8 +1,8 @@
 import type { TabId } from '../types';
 
-// The bottom bar shows five groups. Each group holds one or more of the
+// The bottom bar shows six groups. Each group holds one or more of the
 // app's screens; a group with several shows a segmented bar on top.
-export type NavGroupId = 'home' | 'play' | 'wallet' | 'club' | 'more';
+export type NavGroupId = 'home' | 'play' | 'wallet' | 'club' | 'history' | 'admin';
 
 export interface NavGroup {
   id: NavGroupId;
@@ -10,12 +10,21 @@ export interface NavGroup {
   tabs: TabId[];
 }
 
+// Screens switched off for the whole club. Their code stays, so bringing one
+// back is a one-line change: remove it from this list.
+export const RETIRED_TABS: TabId[] = ['exercises'];
+
+export function isRetiredTab(tab: TabId): boolean {
+  return RETIRED_TABS.includes(tab);
+}
+
 export const NAV_GROUPS: NavGroup[] = [
   { id: 'home',   label: 'Home',   tabs: ['sessions'] },
   { id: 'play',   label: 'Play',   tabs: ['match', 'tournament'] },
   { id: 'wallet', label: 'Wallet', tabs: ['fees'] },
-  { id: 'club',   label: 'Club',   tabs: ['players', 'history'] },
-  { id: 'more',   label: 'More',   tabs: ['exercises', 'admin'] },
+  { id: 'club',    label: 'Players', tabs: ['players'] },
+  { id: 'history', label: 'History', tabs: ['history'] },
+  { id: 'admin',   label: 'Admin',   tabs: ['exercises', 'admin'] },
 ];
 
 // Labels shown on the segmented bar inside a group.
@@ -35,7 +44,7 @@ export function groupOfTab(tab: TabId): NavGroup {
 }
 
 export function visibleTabsOf(group: NavGroup, hiddenTabs: TabId[]): TabId[] {
-  return group.tabs.filter(t => !hiddenTabs.includes(t));
+  return group.tabs.filter(t => !hiddenTabs.includes(t) && !isRetiredTab(t));
 }
 
 export function visibleGroups(hiddenTabs: TabId[]): NavGroup[] {

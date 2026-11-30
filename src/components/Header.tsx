@@ -7,6 +7,7 @@ import { makeInitials, THEMES, getSavedTheme, applyTheme, type ThemeId } from '.
 import { Delete, Pencil, Mail } from 'lucide-react';
 import { canUseBiometrics, biometricLabel, hasPasskeyOnDevice, disablePasskeyOnDevice } from '../lib/passkeys';
 import type { TabId } from '../types';
+import { isRetiredTab } from '../lib/navGroups';
 
 const PAD = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
 
@@ -651,7 +652,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                 </button>
                 {tabsOpen && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '4px 0 10px' }}>
-                    {TAB_MANAGEMENT.map(tab => {
+                    {TAB_MANAGEMENT.filter(tab => !isRetiredTab(tab.id)).map(tab => {
                       const visible = !hiddenTabs.includes(tab.id);
                       return (
                         <button

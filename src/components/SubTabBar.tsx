@@ -1,7 +1,7 @@
 import { useApp } from '../context/AppContext';
 import { groupOfTab, visibleTabsOf, SUB_TAB_LABELS } from '../lib/navGroups';
 
-// Segmented bar for groups that hold more than one screen (Play, Club, More).
+// Segmented bar for groups that hold more than one screen (Play, Admin when Stretch is back).
 export default function SubTabBar() {
   const { activeTab, setActiveTab, hiddenTabs } = useApp();
   const tabs = visibleTabsOf(groupOfTab(activeTab), hiddenTabs);

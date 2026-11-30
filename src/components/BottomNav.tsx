@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Home, Swords, Wallet, Users, MoreHorizontal } from 'lucide-react';
+import { Home, Swords, Wallet, Users, History, ShieldCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { TabId } from '../types';
@@ -10,13 +10,14 @@ const ICONS: Record<NavGroupId, LucideIcon> = {
   play: Swords,
   wallet: Wallet,
   club: Users,
-  more: MoreHorizontal,
+  history: History,
+  admin: ShieldCheck,
 };
 
 export default function BottomNav() {
   const { activeTab, setActiveTab, hiddenTabs } = useApp();
   // Remember the last screen opened in each group so tapping the group
-  // again returns there (e.g. Club → History stays on History).
+  // again returns there (e.g. Play → Cup stays on Cup).
   const lastOpen = useRef<Partial<Record<NavGroupId, TabId>>>({});
   const activeGroup = groupOfTab(activeTab);
   lastOpen.current[activeGroup.id] = activeTab;
