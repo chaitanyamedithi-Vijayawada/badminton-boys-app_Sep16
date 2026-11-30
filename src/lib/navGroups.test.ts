@@ -12,7 +12,8 @@ describe('navGroups', () => {
 
   it('finds the group of a screen', () => {
     expect(groupOfTab('tournament').id).toBe('play');
-    expect(groupOfTab('history').id).toBe('club');
+    expect(groupOfTab('history').id).toBe('history');
+    expect(groupOfTab('players').id).toBe('club');
   });
 
   it('hides a group only when all its screens are hidden', () => {
@@ -29,7 +30,7 @@ describe('navGroups', () => {
 });
 
 describe('retired tabs', () => {
-  it('keeps Stretch out of the More group', () => {
+  it('keeps Stretch out of the Admin group', () => {
     const more = groupOfTab('admin');
     expect(visibleTabsOf(more, [])).toEqual(['admin']);
     expect(tabForGroup(more, [], 'exercises')).toBe('admin');
