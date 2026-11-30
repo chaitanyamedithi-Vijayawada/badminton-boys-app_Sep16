@@ -508,6 +508,7 @@ function PendingTransfers() {
         {recentTransfers.length > 0 && (
           <TransferHistory transfers={recentTransfers} players={players} />
         )}
+        <MoneySentLog embedded />
       </div>
     </div>
   );
@@ -1213,7 +1214,6 @@ export default function AdminTab() {
         </div>
       </div>
       <PendingPayments />
-      <MoneySentLog />
       <AllBalances />
       <button
         onClick={() => {

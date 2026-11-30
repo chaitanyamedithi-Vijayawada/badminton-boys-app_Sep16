@@ -29,7 +29,7 @@ function fmtDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-export default function MoneySentLog() {
+export default function MoneySentLog({ embedded = false }: { embedded?: boolean } = {}) {
   const { players } = useApp();
   const [rows, setRows] = useState<MoneySentRow[]>([]);
   const [limit, setLimit] = useState(PAGE);
@@ -57,9 +57,15 @@ export default function MoneySentLog() {
   useEffect(() => { void load(); }, [load, players]);
 
   return (
-    <div className="neon-card card-emerald mb-4">
-      <div className="text-sm font-semibold text-slate-200 mb-1">Money sent</div>
-      <div className="text-[11px] text-slate-500 mb-3">Every top-up players have sent in, newest first.</div>
+    <div className={embedded ? 'mt-3' : 'neon-card card-emerald mb-4'}>
+      {embedded ? (
+        <div style={{ fontSize: 10 }} className="text-slate-500 mb-1.5">Money sent · top-ups added to players, newest first</div>
+      ) : (
+        <>
+          <div className="text-sm font-semibold text-slate-200 mb-1">Money sent</div>
+          <div className="text-[11px] text-slate-500 mb-3">Every top-up added to players, newest first.</div>
+        </>
+      )}
       {loading ? (
         <div className="text-sm text-slate-500 text-center py-2">Loading…</div>
       ) : error ? (
