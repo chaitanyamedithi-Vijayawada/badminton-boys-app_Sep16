@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 // FeesTab.tsx and HomeTab.tsx — change back to:
 import { useFunds } from '../hooks/useFunds';
+import { recentStatement } from '../lib/fundHolder';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -1047,6 +1048,81 @@ function FundManagerCard({ playerBalances, remainingHours, courtRate, fundHolder
   );
 }
 
+// What the fund holder paid for court hours, how much has come back through
+// play (hours used and charged to players) and how much is still owed.
+interface FundHolderStatementCardProps {
+  courtPayments: CourtPaymentEntry[];
+  remainingHours: number;
+  fundHolder: string;
+}
+function FundHolderStatementCard({ courtPayments, remainingHours, fundHolder }: FundHolderStatementCardProps) {
+  const [open, setOpen] = useState(false);
+  const s = recentStatement(courtPayments, remainingHours);
+  const who = fundHolder || 'Fund holder';
+  if (s.lines.length === 0) return null;
+
+  return (
+    <Card>
+      <div className="flex items-center justify-between mb-3">
+        <SectionTitle title={`${who} · Latest court payment`} />
+        <button
+          onClick={() => setOpen(v => !v)}
+          className="text-xs text-gray-400 hover:text-violet-400 transition-colors border border-gray-700 hover:border-violet-700 px-2 py-1 rounded-lg"
+        >
+          {open ? '▲ Hide' : '▼ Details'}
+        </button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        <div className="bg-white/[0.05] border border-violet-400/10 rounded-lg p-3 text-center">
+          <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Paid</p>
+          <p className="text-lg font-bold text-white">{fmtAmt(s.totalPaid)}</p>
+          <p className="text-[10px] text-gray-500 mt-0.5">{s.lines.length === 1 ? fmtDate(s.lines[0].paidAt) : `${s.lines.length} payments`}</p>
+        </div>
+        <div className="bg-white/[0.05] border border-emerald-400/10 rounded-lg p-3 text-center">
+          <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Recovered</p>
+          <p className="text-lg font-bold text-emerald-400">{fmtAmt(s.totalRecovered)}</p>
+          <p className="text-[10px] text-gray-500 mt-0.5">{s.lines.reduce((n, l) => n + l.hours - l.hoursUnplayed, 0).toFixed(1)} of {s.lines.reduce((n, l) => n + l.hours, 0)} hrs played</p>
+        </div>
+        <div className="bg-white/[0.05] border border-amber-400/10 rounded-lg p-3 text-center">
+          <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Still owed</p>
+          <p className="text-lg font-bold text-amber-400">{fmtAmt(s.totalOwed)}</p>
+          <p className="text-[10px] text-gray-500 mt-0.5">{Math.max(0, remainingHours).toFixed(1)} hrs unplayed</p>
+        </div>
+      </div>
+
+      {open && (
+        <div className="mt-3">
+          <div className="flex items-center text-[10px] uppercase tracking-wider text-gray-500 px-1 pb-1 border-b border-gray-800">
+            <span className="flex-1">Payment</span>
+            <span className="w-20 text-right">Recovered</span>
+            <span className="w-20 text-right">Owed</span>
+          </div>
+          {s.lines.map((l, i) => (
+            <div
+              key={l.id}
+              className="flex items-center py-2 px-1"
+              style={i < s.lines.length - 1 ? { borderBottom: '1px solid rgba(31,41,55,0.6)' } : undefined}
+            >
+              <span className="flex-1 min-w-0 pr-2">
+                <span className="text-white text-sm block">{fmtDate(l.paidAt)} · {fmtAmt(l.amount)}</span>
+                <span className="text-[10px] text-gray-500">
+                  {l.hours} hrs · {(l.hours - l.hoursUnplayed).toFixed(1)} played
+                </span>
+              </span>
+              <span className="w-20 text-right text-sm text-emerald-400">{fmtAmt(l.recovered)}</span>
+              <span className={`w-20 text-right text-sm ${l.owed > 0 ? 'text-amber-400 font-semibold' : 'text-gray-500'}`}>{fmtAmt(l.owed)}</span>
+            </div>
+          ))}
+          <p className="text-[10px] text-gray-500 mt-2 leading-relaxed">
+            Recovered = hours from this payment already played and charged to players' wallets. Older payments are fully paid back.
+          </p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export default function FeesTab() {
   const { currentUser, isLoggedIn, setShowNamePicker, verifyAdminPin, settings } = useApp();
   const canManageFunds = currentUser?.role === 'admin' || currentUser?.role === 'treasurer';
@@ -1122,6 +1198,11 @@ export default function FeesTab() {
             playerBalances={playerBalances}
             remainingHours={courtHours.remaining}
             courtRate={courtRate}
+          />
+          <FundHolderStatementCard
+            courtPayments={courtPayments}
+            remainingHours={courtHours.remaining}
+            fundHolder={settings.fund_manager || ''}
           />
           <FundSummaryCard fundBalance={fundBalance} fundTrend={fundTrend} />
           <CourtHoursCard

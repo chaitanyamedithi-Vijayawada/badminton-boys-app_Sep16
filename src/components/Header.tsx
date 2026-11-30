@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { homeAdmins } from '../lib/homeAdmins';
 import { uploadAvatarFor, removeAvatarFor } from '../lib/avatar';
 import { getPushStatus, enablePush, onPushStatusChange, type PushStatus } from '../lib/notifications';
 import { makeInitials, THEMES, getSavedTheme, applyTheme, type ThemeId } from '../lib/constants';
@@ -48,7 +49,7 @@ function PinPad({ pin, onChange }: { pin: string; onChange: (p: string) => void 
 }
 
 export default function Header({ showAdmins = false }: { showAdmins?: boolean }) {
-  const { myName, players, adminNames, logout, loginWithPin, setupPin, loadPlayers, hiddenTabs, toggleTabVisibility } = useApp();
+  const { myName, players, adminNames, settings, logout, loginWithPin, setupPin, loadPlayers, hiddenTabs, toggleTabVisibility } = useApp();
 
   const currentPlayer = players.find(p => p.name === myName);
   const initials = myName ? makeInitials(myName) : '?';
@@ -305,7 +306,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
         </button>
       </div>
 
-     {showAdmins && <AdminPills names={adminNames} />}
+     {showAdmins && <AdminPills names={homeAdmins(adminNames, settings)} />}
     </div>
 
       {/* Profile Modal */}
