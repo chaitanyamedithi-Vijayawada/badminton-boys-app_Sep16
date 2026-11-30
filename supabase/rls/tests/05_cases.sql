@@ -44,5 +44,6 @@ insert into public._cases values
  (41,'read player emails','chai','select email from public.players','blocked','ok','ok'),
  (42,'add money (unlock expired)','eswar',$$insert into public.transactions(player_id,type,amount) values ('10000000-0000-0000-0000-0000000000a1','top_up',20)$$,'blocked','blocked','blocked'),
  (43,'change own email (unlock expired)','eswar',$$update public.players set email='e2@x.com' where name='Eswar'$$,'blocked','ok','ok'),
+ (46,'change own photo','alice',$$update public.players set avatar_url='https://x/alice.jpg?v=1' where name='Alice'$$,'blocked','ok','ok'),
  (44,'check cron secret','anon',$$select public.is_cron_secret('x')$$,'blocked','blocked','blocked'),
  (45,'read settings','alice','select * from public.settings','ok','ok','ok');

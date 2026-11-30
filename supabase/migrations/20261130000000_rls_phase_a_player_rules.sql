@@ -148,13 +148,14 @@ begin
     if public.is_unlocked_admin() then
       return new;
     end if;
+    -- has_pin is a generated column (pin is not null): it is still null in a
+    -- BEFORE trigger, so it is covered by the pin check instead.
     if new.id is distinct from old.id
        or new.name is distinct from old.name
        or new.skill is distinct from old.skill
        or new.role is distinct from old.role
        or new.archived is distinct from old.archived
        or new.pin is distinct from old.pin
-       or new.has_pin is distinct from old.has_pin
        or new.created_at is distinct from old.created_at then
       raise exception 'players may only change their email, emoji, shirt size and photo'
         using errcode = '42501';
