@@ -63,8 +63,11 @@ describe('readSettings', () => {
     expect(s.threshold).toBe(25);
     expect(s.repeatDays).toBe(60);
   });
-  it('excludes the fund manager (falling back to admin2) and treasurer', () => {
-    expect(readSettings({ admin2: 'Arun', treasurer: 'Treasurer' }).excludedNames).toEqual(['Arun', 'Treasurer']);
+  it('excludes the fund manager and treasurer', () => {
+    expect(readSettings({ fund_manager: 'Arun', treasurer: 'Treasurer' }).excludedNames).toEqual(['Arun', 'Treasurer']);
+  });
+  it('excludes nobody by name when no fund manager is set (old admin2 slot is ignored)', () => {
+    expect(readSettings({ admin2: 'Arun' }).excludedNames).toEqual([]);
   });
 });
 

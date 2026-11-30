@@ -18,3 +18,10 @@ begin
   end;
   insert into public._results values (phase, label, who, expect, outcome, outcome = expect);
 end $$;
+-- Runs set_player_admin, then reads the player's role in a new statement (so
+-- the change is visible), for the admin-management cases.
+create or replace function public._admin_then_role(pid uuid, make boolean) returns text language plpgsql as $$
+begin
+  execute 'select public.set_player_admin($1, $2)' using pid, make;
+  return (select role from public.players where id = pid);
+end $$;

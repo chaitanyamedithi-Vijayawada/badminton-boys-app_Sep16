@@ -22,7 +22,7 @@ export default function LowBalanceReminders() {
   const [repeatDays, setRepeatDays] = useState(settings.low_balance_repeat_days ?? '7');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [loading, setLoading] = useState(false);
-  const recipient = settings.payment_recipient_name || 'Arun';
+  const recipient = settings.payment_recipient_name || 'an admin';
 
   useEffect(() => {
     setThreshold(settings.low_balance_threshold ?? '10');

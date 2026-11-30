@@ -45,5 +45,13 @@ insert into public._cases values
  (42,'add money (unlock expired)','eswar',$$insert into public.transactions(player_id,type,amount) values ('10000000-0000-0000-0000-0000000000a1','top_up',20)$$,'blocked','blocked','blocked'),
  (43,'change own email (unlock expired)','eswar',$$update public.players set email='e2@x.com' where name='Eswar'$$,'blocked','ok','ok'),
  (46,'change own photo','alice',$$update public.players set avatar_url='https://x/alice.jpg?v=1' where name='Alice'$$,'blocked','ok','ok'),
+ (47,'make a player admin','chai',$$select public.set_player_admin('10000000-0000-0000-0000-0000000000a1',true)$$,'blocked','ok','ok'),
+ (48,'make self admin','alice',$$select public.set_player_admin('10000000-0000-0000-0000-0000000000a1',true)$$,'blocked','blocked','blocked'),
+ (49,'make a player admin','anon',$$select public.set_player_admin('10000000-0000-0000-0000-0000000000a1',true)$$,'blocked','blocked','blocked'),
+ (50,'make a player admin (unlock expired)','eswar',$$select public.set_player_admin('10000000-0000-0000-0000-0000000000a1',true)$$,'blocked','blocked','blocked'),
+ (51,'remove another admin','chai',$$select public.set_player_admin('10000000-0000-0000-0000-0000000000e1',false)$$,'blocked','ok','ok'),
+ (52,'remove the last admin','chai',$$select public.set_player_admin('10000000-0000-0000-0000-0000000000e1',false), public.set_player_admin('10000000-0000-0000-0000-0000000000c1',false)$$,'blocked','blocked','blocked'),
+ (53,'new admin shows as admin','chai',$$select 1 where public._admin_then_role('10000000-0000-0000-0000-0000000000a1',true)='admin'$$,'blocked','ok','ok'),
+ (54,'removed admin shows as player','chai',$$select 1 where public._admin_then_role('10000000-0000-0000-0000-0000000000e1',false)='player'$$,'blocked','ok','ok'),
  (44,'check cron secret','anon',$$select public.is_cron_secret('x')$$,'blocked','blocked','blocked'),
  (45,'read settings','alice','select * from public.settings','ok','ok','ok');

@@ -7,7 +7,8 @@ finance tools, push notifications and a tournament winners board.
 - **App name:** CourtCrew. **Club name:** Badminton Boys (still used in emails,
   PDFs and session names).
 - **Live:** https://badmintonboys.net
-- **Owner / developer:** Chaitanya. Club admins: Eswar, Arun (and Chaitanya).
+- **Owner / developer:** Chaitanya. Club admins change over time; they are
+  managed in the Admin tab, never named in code.
 
 ## Stack
 
@@ -86,8 +87,12 @@ npm test           # vitest, 38 tests, all must pass
   access. Test changes with `supabase/rls/tests/run.sh` on a local Postgres.
 - **Scheduled jobs** send `x-cron-secret` from Vault (`cron_secret`); the
   functions check it with `is_cron_secret()` via `refuseUnlessTrusted`.
-- **Admins** are listed server-side in `admin_players` (Chaitanya, Eswar,
-  Arun). Admin mode needs an admin login AND the admin PIN; unlocking writes
+- **Admins** are listed server-side in `admin_players`, the only source of
+  truth. Unlocked admins add/remove them in the Admin tab via the
+  `set_player_admin` RPC (keeps at least one; removal ends their unlock);
+  a trigger mirrors the list into `players.role`, which the app reads as
+  `adminNames`. Never hardcode admin names; the fund holder and payment
+  recipient are settings (`fund_manager`, `payment_recipient_*`). Admin mode needs an admin login AND the admin PIN; unlocking writes
   `admin_unlocks` (12 h). `_shared/security.ts` has `getCaller` /
   `isTrustedAdmin` for functions.
 - **PINs** are PBKDF2-hashed (`pbkdf2$...`); old SHA-256 hashes still verify

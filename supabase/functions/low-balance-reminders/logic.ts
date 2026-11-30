@@ -35,7 +35,7 @@ export function readSettings(map: Record<string, string>): ReminderSettings {
     const n = Number(v);
     return Number.isFinite(n) && v !== undefined && v !== '' ? Math.min(max, Math.max(min, n)) : fallback;
   };
-  const excluded = [map.fund_manager || map.admin2 || '', map.treasurer || '']
+  const excluded = [map.fund_manager || '', map.treasurer || '']
     .map(s => s.trim())
     .filter(Boolean);
   return {

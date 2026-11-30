@@ -11,7 +11,7 @@ import ExportMenu from '../components/match/ExportMenu';
 import DownloadPDF from '../components/match/DownloadPDF';
 
 export default function MatchTab() {
-  const { guestData, courtData, pinVerified, showToast, players, currentUser, myName, settings } = useApp();
+  const { guestData, courtData, pinVerified, showToast, players, currentUser } = useApp();
 
   const [activeDay, setActiveDay] = useState<Day>('saturday');
   const [scheduleMode, setScheduleMode] = useState<'mix' | 'skill'>('mix');
@@ -43,11 +43,7 @@ export default function MatchTab() {
   // non-destructive in-memory actions.
   const isAdmin = (() => {
     if (pinVerified) return true;
-    if (currentUser?.role === 'admin') return true;
-    if (!myName) return false;
-    const a1 = (settings.admin1 || 'Eswar').toUpperCase();
-    const a2 = (settings.admin2 || 'Arun').toUpperCase();
-    return [a1, a2].includes(myName.toUpperCase());
+    return currentUser?.role === 'admin';
   })();
 
   const guests = guestData[activeDay] ?? [];
