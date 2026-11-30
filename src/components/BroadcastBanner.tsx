@@ -82,7 +82,7 @@ export default function BroadcastBanner() {
     <div className="fixed inset-0 z-50 flex items-center justify-center px-5" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}>
       <div
         className="broadcast-flash w-full max-w-sm rounded-2xl overflow-hidden border border-purple-500/60"
-        style={{ background: 'linear-gradient(135deg, rgba(88,28,135,0.95) 0%, rgba(59,7,100,0.98) 100%)', boxShadow: '0 0 40px rgba(168,85,247,0.3), 0 20px 60px rgba(0,0,0,0.5)' }}
+        style={{ background: 'var(--card-bg)', border: '1px solid var(--card-border)', boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }}
       >
         {/* header */}
         <div className="px-4 pt-4 pb-3 border-b border-purple-500/20">

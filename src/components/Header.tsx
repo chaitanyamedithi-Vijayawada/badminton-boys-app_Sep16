@@ -261,15 +261,14 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
       style={{
         // Solid dark bar behind the status bar and header so content scrolling
         // underneath doesn't show through as a hazy band.
-        background: 'linear-gradient(to bottom, #070c0e 0%, #070c0e 85%, rgba(7,12,14,0))',
+        background: 'linear-gradient(to bottom, var(--top-color) 0%, var(--top-color) 85%, transparent)',
       }}>
       <div
         className="rounded-2xl px-4 py-3 border flex items-center justify-between mb-2"
         style={{
           // Dark, logo-coloured card so the CourtCrew logo stands out on every theme.
-          background: 'linear-gradient(135deg, rgba(14, 22, 24, 0.96), rgba(8, 13, 15, 0.96))',
-          borderColor: 'rgba(251, 146, 60, 0.4)',
-          boxShadow: '0 2px 12px rgba(0, 0, 0, 0.5)',
+          background: 'var(--card-bg)',
+          borderColor: 'var(--card-border)',
         }}
       >
         <div className="app-name-animated flex items-center gap-2">
@@ -774,8 +773,8 @@ function AdminPills({ names }: { names: string[] }) {
         const tone = PILL_TONES[i % PILL_TONES.length];
         const initials = name.split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2);
         return (
-          <div key={name} className="flex-1 min-w-[8rem] flex items-center gap-2.5 rounded-2xl p-3 border backdrop-blur-md transition-all duration-300 hover:scale-[1.02]"
-            style={{ background: 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, transparent), rgba(255,255,255,0.025) 45%, color-mix(in srgb, var(--accent-2) 6%, transparent))', borderColor: `color-mix(in srgb, ${tone.glow} 25%, transparent)`, boxShadow: `0 0 10px color-mix(in srgb, ${tone.glow} 40%, transparent), 0 0 20px color-mix(in srgb, ${tone.glow} 15%, transparent)` }}>
+          <div key={name} className="flex-1 min-w-[8rem] flex items-center gap-2.5 rounded-2xl p-3 border backdrop-blur-md transition-all duration-300 "
+            style={{ background: 'var(--card-bg)', borderColor: 'var(--card-border)' }}>
             <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-black tracking-wider border flex-shrink-0 ${tone.chip}`}>{initials}</div>
             <div>
               <div className="text-xs font-bold text-slate-200 tracking-wide">{name}</div>

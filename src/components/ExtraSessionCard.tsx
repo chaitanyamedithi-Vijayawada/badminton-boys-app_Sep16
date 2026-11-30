@@ -187,9 +187,9 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
       className={`neon-card mb-3 ${session.cancelled ? 'card-rose' : ''}`}
       style={session.cancelled ? undefined : {
         // Teal from the CourtCrew logo so extra sessions stand out from regular ones.
-        background: 'linear-gradient(160deg, rgba(31,181,196,0.22) 0%, rgba(10,40,46,0.92) 55%, rgba(8,24,28,0.95) 100%)',
+        background: 'var(--card-bg)',
         borderColor: 'rgba(45,212,226,0.65)',
-        boxShadow: '0 0 14px rgba(31,181,196,0.45), 0 0 32px rgba(31,181,196,0.18)',
+        
       }}
     >
       {/* Header */}
@@ -260,7 +260,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
       {/* Finalize banner — shown when session has ended and not yet finalized */}
       {sessionExpired && !session.auto_deducted && !session.cancelled && isAdmin && (
         <div className="rounded-xl px-4 py-3 mb-3 border border-amber-400/30"
-          style={{ background: 'linear-gradient(135deg, rgba(245,158,11,0.10), rgba(234,88,12,0.06))' }}>
+          style={{ background: 'rgba(245,158,11,0.08)' }}>
           <div className="flex items-center gap-2 mb-2">
             <Clock size={14} className="text-amber-400 flex-shrink-0" />
             <span className="text-xs font-semibold text-amber-300">Session ended — finalize to apply charges</span>
@@ -304,7 +304,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
       {/* Send emails button — shown after session is finalized, admin only */}
       {session.auto_deducted && !session.cancelled && (
         <div className="rounded-xl px-4 py-3 mb-3 border border-violet-400/20"
-          style={{ background: 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent-2) 6%, transparent))' }}>
+          style={{ background: 'rgba(255,255,255,0.03)' }}>
           <div className="flex items-center gap-2 mb-1">
             <span className="text-xs font-semibold text-violet-300">✅ Fees Deducted</span>
           </div>

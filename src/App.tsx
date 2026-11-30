@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, lazy, Suspense } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import Header from './components/Header';
 import BottomNav from './components/BottomNav';
+import SubTabBar from './components/SubTabBar';
 import Toast from './components/Toast';
 import NamePicker from './components/NamePicker';
 import ContentSkeleton from './components/ContentSkeleton';
@@ -28,6 +29,8 @@ function TabContent() {
 
   return (
     <Suspense fallback={<ContentSkeleton />}>
+      <SubTabBar />
+      <div key={activeTab} className="fl-tab-in">
       {activeTab === 'sessions' && <HomeTab />}
       {activeTab === 'players' && <PlayersTab />}
       {activeTab === 'fees' && <FeesTab />}
@@ -36,6 +39,7 @@ function TabContent() {
       {activeTab === 'match' && <MatchTab />}
       {activeTab === 'tournament' && <TournamentTab />}
       {activeTab === 'exercises' && <ExercisesTab />}
+      </div>
     </Suspense>
   );
 }
