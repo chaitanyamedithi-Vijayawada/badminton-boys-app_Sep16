@@ -4,13 +4,14 @@ import { ChevronRight, UserPlus, X, Send, CheckCircle, Clock, AlertCircle, Lock 
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { notifyTransferSubmitted } from '../lib/notifications';
-import { getCutoffInfo, isVotingClosed, isSessionEndPassed, fetchServerTimeOffset, isWednesdayVotingOpen, isSaturdayVotingOpen } from '../lib/cutoff';
+import { getCutoffInfo, isVotingClosed, isSessionEndPassed, fetchServerTimeOffset, isDayVotingOpen, getPlayDay, getSessionLabel, getClubTimeZone, defaultSessionHours } from '../lib/cutoff';
+import { formatTimeRange, votingOpensDayShort, dayLabel, WEEKDAYS, weekdayIndex } from '../lib/schedule';
 import type { Day, RsvpStatus, GuestLevel } from '../types';
 import { notifyRsvp } from '../lib/notifications';
 import ExtraSessionCard from '../components/ExtraSessionCard';
 import BroadcastBanner from '../components/BroadcastBanner';
 import PlayerAvatar from '../components/PlayerAvatar';
-import { getNextWeekday, formatDate, getUpcomingSessionWeekKey, makeInitials, parseCourtSplit, courtSplitCourtHours } from '../lib/constants';
+import { getUpcomingSessionDate, formatDate, getUpcomingSessionWeekKey, makeInitials, parseCourtSplit, courtSplitCourtHours } from '../lib/constants';
 import { useWaitlist } from '../hooks/useWaitlist';import { MAX_COURTS, capacityFor, courtsOpenFor } from '../lib/waitlist';
 
 // LEVEL_LABELS is only used inside the guest modal — colocated with LEVEL_COLORS for clarity
@@ -21,8 +22,6 @@ const LEVEL_COLORS: Record<GuestLevel, string> = {
   B: 'bg-amber-900/50 text-amber-400 border-amber-700/40',
 };
 
-const SAT_TIME = '7:00 AM – 9:00 AM';
-const WED_DEFAULT_TIME = '6:00 PM – 8:00 PM';
 
 // Module-level set guards against duplicate finalization across component instances
 
@@ -32,44 +31,6 @@ interface AttendeeItem {
   broughtBy?: string;
   level?: GuestLevel;
   added_at?: string;   // guest's own add-time (guests.created_at)
-}
-
-// ---------------------------------------------------------------------------
-// Utility: parse Wednesday time settings into numeric hours
-// ---------------------------------------------------------------------------
-function parseTueHours(settings: Record<string, string>): {
-  wedTime: string;
-  wedStartHour: number;
-  wedEndHour: number;
-} {
-  let wedTime = WED_DEFAULT_TIME;
-  let wedStartHour = 18;
-  let wedEndHour = 20;
-
-  try {
-    const t = JSON.parse(settings.wed_time || '{}');
-    wedTime = t.start && t.end ? `${t.start} – ${t.end}` : WED_DEFAULT_TIME;
-
-    const parseHour = (str: string): number | null => {
-      if (!str) return null;
-      const [hStr, rest] = str.split(':');
-      const isPM = rest?.toUpperCase().includes('PM');
-      let h = parseInt(hStr, 10);
-      if (isNaN(h)) return null;
-      if (isPM && h !== 12) h += 12;
-      if (!isPM && h === 12) h = 0;
-      return h;
-    };
-
-    const sh = parseHour(t.start);
-    const eh = parseHour(t.end);
-    if (sh !== null) wedStartHour = sh;
-    if (eh !== null) wedEndHour = eh;
-  } catch {
-    // keep defaults
-  }
-
-  return { wedTime, wedStartHour, wedEndHour };
 }
 
 // ---------------------------------------------------------------------------
@@ -136,21 +97,19 @@ function SessionCard({ day }: { day: Day }) {
 
   // getNextWeekday always returns a future date so sessionDatePast will
   // normally be false — kept for correctness on edge-case date boundaries.
-  const date = day === 'saturday' ? getNextWeekday(6) : getNextWeekday(3);
+  const playDay = getPlayDay(day);
+  const sessionName = getSessionLabel(day);
+  const date = getUpcomingSessionDate(day);
   const dateStr = formatDate(date);
   const sessionDatePast = date < new Date(new Date().setHours(0, 0, 0, 0));
   const isToday = date.toDateString() === new Date().toDateString();
 
-  const { wedTime, wedStartHour, wedEndHour } = day === 'wednesday'
-    ? parseTueHours(settings)
-    : { wedTime: WED_DEFAULT_TIME, wedStartHour: 18, wedEndHour: 20 };
-
-  const timeStr = day === 'saturday' ? SAT_TIME : wedTime;  const votingClosed = isVotingClosed(day, 7, wedStartHour);
-  const dayVotingOpen = day === 'saturday' ? isSaturdayVotingOpen() : isWednesdayVotingOpen();
-  const wedVotingOpen = dayVotingOpen;
+  const timeStr = formatTimeRange(playDay);
+  const votingClosed = isVotingClosed(day);
+  const dayVotingOpen = isDayVotingOpen(day);
 
   const autoCancel = cutoffPassed && goingPlayers.length < 3;
-  const sessionEnded = isSessionEndPassed(day, 9, day === 'wednesday' ? wedEndHour : 9);
+  const sessionEnded = isSessionEndPassed(day);
   // Use the roll-forward week key so RSVPs, guests, and displayed date all
   // point to NEXT week's session immediately after this week's session ends.
   const week = getUpcomingSessionWeekKey(day);
@@ -159,7 +118,7 @@ function SessionCard({ day }: { day: Day }) {
   const progressPercent = maxCapacity > 0 ? Math.min(100, (acceptedCount / maxCapacity) * 100) : 0;
 
   // Admin-set session length (hours per court) for this week+day, default 2.
-  const sessionHours = Number(settings[`session_hours_${week}_${day}`]) || 2;
+  const sessionHours = Number(settings[`session_hours_${week}_${day}`]) || defaultSessionHours(day);
 
   // Split-court: if enabled for this day, the cost is the sum of court-hours
   // across segments (e.g. 3 courts×1h + 4×1h = 7) instead of flat courts × hours.
@@ -210,9 +169,9 @@ function SessionCard({ day }: { day: Day }) {
     // Otherwise a viewer in India would see the vote 12.5 hrs later than
     // it happened locally, which is confusing.
     const d = new Date(ts);
-    const day = d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'America/Vancouver' });
+    const day = d.toLocaleDateString('en-US', { weekday: 'short', timeZone: getClubTimeZone() });
     const time = d.toLocaleTimeString('en-US', {
-      hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'America/Vancouver',
+      hour: 'numeric', minute: '2-digit', hour12: true, timeZone: getClubTimeZone(),
     });
     return `${day} ${time}`;
   };
@@ -224,7 +183,7 @@ function SessionCard({ day }: { day: Day }) {
   // -------------------------------------------------------------------------
   // RSVP
   // -------------------------------------------------------------------------
-  const targetDayRsvps = rsvpData[day];
+  const targetDayRsvps = rsvpData[day] ?? {};
 
   // Accept/waitlist change notifications are sent SERVER-SIDE (the
   // `waitlist-notify` edge function + cron) so they fire reliably regardless of
@@ -406,7 +365,7 @@ function SessionCard({ day }: { day: Day }) {
   // -------------------------------------------------------------------------
   const handleAdminRemovePlayer = useCallback(async (playerName: string) => {
     if (!verifyAdminPin()) return;
-    if (!window.confirm(`Remove ${playerName} from ${day} session?`)) return;
+    if (!window.confirm(`Remove ${playerName} from ${sessionName} session?`)) return;
     const week = getUpcomingSessionWeekKey(day);
     await supabase.from('rsvps').delete()
       .eq('week', week).eq('day', day).eq('player_name', playerName);
@@ -463,7 +422,7 @@ function SessionCard({ day }: { day: Day }) {
     ? 'bg-slate-700/60 text-slate-500'
     : isToday && !sessionEnded
     ? 'bg-green-900/40 text-green-400'
-    : !wedVotingOpen
+    : !dayVotingOpen
     ? 'bg-slate-700/60 text-slate-400'
     : votingLocked
     ? 'bg-amber-900/40 text-amber-400'
@@ -481,8 +440,8 @@ function SessionCard({ day }: { day: Day }) {
     ? 'Ended'
     : isToday && !sessionEnded
     ? 'Ongoing'
-    : !wedVotingOpen
-    ? 'Opens Sat'
+    : !dayVotingOpen
+    ? `Opens ${votingOpensDayShort(playDay)}`
     : votingLocked
     ? 'Locked'
     : cutoffPassed
@@ -610,7 +569,7 @@ function SessionCard({ day }: { day: Day }) {
                   </div>
                   <button
                     onClick={async () => {
-                      const txt = `🏸 ${settings.club_name || 'Session'} — ${day === 'saturday' ? 'Saturday' : 'Wednesday'} wrapped!\n${completedSession?.players_count ?? goingCount} players · ${completedSession?.courts_count ?? courts.length} courts\nMy share: −$${totalDeducted.toFixed(2)} · Balance: $${newBal.toFixed(2)}`;
+                      const txt = `🏸 ${settings.club_name || 'Session'} — ${sessionName} wrapped!\n${completedSession?.players_count ?? goingCount} players · ${completedSession?.courts_count ?? courts.length} courts\nMy share: −$${totalDeducted.toFixed(2)} · Balance: $${newBal.toFixed(2)}`;
                       try {
                         if (navigator.share) await navigator.share({ title: 'Session wrapped', text: txt });
                         else { await navigator.clipboard.writeText(txt); showToast('Recap copied'); }
@@ -742,14 +701,10 @@ function SessionCard({ day }: { day: Day }) {
               <Clock size={16} className="flex-shrink-0 text-violet-400" />
               <div>
                 <div className="text-sm font-semibold text-violet-400">
-                  {day === 'saturday'
-                    ? 'Voting opens Sunday 4:00 AM'
-                    : 'Voting opens Thursday 4:00 AM'}
+                  {`Voting opens ${dayLabel(WEEKDAYS[(weekdayIndex(playDay.day) + 1) % 7])} 4:00 AM`}
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5">
-                  {day === 'saturday'
-                    ? "Saturday RSVP resumes the morning after this week's session"
-                    : "Wednesday RSVP resumes the morning after this week's session"}
+                  {`${sessionName} RSVP resumes the morning after this week's session`}
                 </div>
               </div>
             </div>
@@ -854,7 +809,7 @@ function SessionCard({ day }: { day: Day }) {
 
       {/* Admin-only: Add guest on behalf of another player. Independent of the
           admin's own RSVP status, so admins can add walk-ins for anyone. */}
-      {isAdmin && !isCancelled && !autoCancel && !alreadyCompleted && wedVotingOpen && (
+      {isAdmin && !isCancelled && !autoCancel && !alreadyCompleted && dayVotingOpen && (
         <div className="bg-amber-900/15 border border-amber-700/30 rounded-xl px-4 py-3 mb-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -876,7 +831,7 @@ function SessionCard({ day }: { day: Day }) {
           add guests, but admins still can (e.g. someone shows up day-of). */}
       {!isCancelled && !autoCancel && !alreadyCompleted &&
         (!votingLocked || isAdmin) && (!votingClosed || isAdmin) &&
-        wedVotingOpen &&
+        dayVotingOpen &&
         isLoggedIn && (myStatus === 'going' || myStatus === 'skip') && (
         <div className="bg-slate-800/60 rounded-xl px-4 py-3 mb-3">
           <div className="flex items-center justify-between mb-1">
@@ -1234,10 +1189,12 @@ function SessionCard({ day }: { day: Day }) {
 export default function HomeTab() {
   const {
     myName, players, setShowNamePicker, showToast,
-    playerTransfers, loadPlayerTransfers, extraSessions, isLoggedIn, settings,
+    playerTransfers, loadPlayerTransfers, extraSessions, isLoggedIn, settings, playDays,
   } = useApp();
 
-  const [activeDay, setActiveDay] = useState<Day>('saturday');
+  const [pickedDay, setActiveDay] = useState<Day | null>(null);
+  // Fall back to the first play day if none was picked or it was removed.
+  const activeDay: Day = playDays.some(p => p.id === pickedDay) ? pickedDay! : (playDays[0]?.id ?? 'saturday');
   const [submitting, setSubmitting] = useState(false);
   const [showPayConfirm, setShowPayConfirm] = useState(false);
   const [activeExtraSession, setActiveExtraSession] = useState<number | null>(null);
@@ -1375,24 +1332,22 @@ export default function HomeTab() {
       )}
 
 {/* Row 1: Regular day tabs */}
-<div className="flex gap-2 mb-2">
-        {(['saturday', 'wednesday'] as Day[]).map(d => (
+<div className={`flex gap-2 mb-2 ${playDays.length > 3 ? 'overflow-x-auto no-scrollbar' : ''}`}>
+        {playDays.map(p => p.id).map(d => (
           <button
             key={d}
             onClick={() => { setActiveDay(d); setActiveExtraSession(null); }}
-            className={`flex-1 py-2 rounded-xl text-sm font-semibold border transition-all capitalize ${
+            className={`flex-1 ${playDays.length > 3 ? 'min-w-[30%] shrink-0' : ''} py-2 px-1 rounded-xl text-sm font-semibold border transition-all whitespace-nowrap ${
               activeDay === d && activeExtraSession === null
                 ? 'btn-gradient border-transparent text-white shadow-lg shadow-[#7c5cff]/20'
                 : 'bg-white/[0.05] border-violet-400/20 text-slate-400 hover:border-violet-400/40'
             }`}
           >
             {(() => {
-              const wk = getUpcomingSessionWeekKey(d);
-              const [y, m, dd2] = wk.split('-').map(Number);
-              const sat = new Date(y, m - 1, dd2);
-              const sessDate = d === 'saturday' ? sat : new Date(sat.getFullYear(), sat.getMonth(), sat.getDate() - 3);
-              const short = sessDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-              return <>{d} <span className="text-[10px] opacity-70 ml-1">{short}</span></>;
+              const short = getUpcomingSessionDate(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+              // Full weekday when there's room, short ("Sat") when crowded.
+              const label = playDays.length > 2 ? getSessionLabel(d).replace(/^(\w{3})\w*/, '$1') : getSessionLabel(d);
+              return <>{label} <span className="text-[10px] opacity-70 ml-1">{short}</span></>;
             })()}
           </button>
         ))}

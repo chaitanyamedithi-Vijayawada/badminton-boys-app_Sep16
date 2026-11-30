@@ -1,10 +1,10 @@
 // src/components/history/LogPastSessionModal.tsx
 //
-// Admin-only modal for retroactively logging a **regular** session (Saturday
-// or Wednesday) that was played but never completed in the app on the day.
+// Admin-only modal for retroactively logging a **regular** session (one of
+// the club's play days) that was played but never completed in the app.
 //
 // Scope (v1):
-//   - Date picker limited to last 14 days, Saturday/Wednesday only
+//   - Date picker limited to last 14 days, the club's play days only
 //   - Player checkbox list (all non-archived)
 //   - Guests via subform: name + host + 2/host cap
 //   - Courts × hours inputs (default 2 × 2)
@@ -21,6 +21,8 @@ import { useMemo, useState } from 'react';
 import { X, UserPlus } from 'lucide-react';
 import type { Player, Day } from '../../types';
 import { supabase } from '../../lib/supabase';
+import { getPacificNow, getPlayDays, getSessionLabel } from '../../lib/cutoff';
+import { weekKeyForDate } from '../../lib/schedule';
 
 interface Props {
   players: Player[];
@@ -46,35 +48,20 @@ function parseISODate(s: string): Date {
   const [y, m, d] = s.split('-').map(Number);
   return new Date(y, m - 1, d);
 }
-// Week key = the Saturday of the session's week, in yyyy-mm-dd. Matches
-// getWeekKey() in lib/constants.ts, but computed from the *chosen* date rather
-// than "now" — since we're logging a past session, the week is fixed.
-function weekKeyFor(sessionDate: Date): string {
-  const day = sessionDate.getDay();          // 0 Sun, 6 Sat
-  const daysUntilSat = (6 - day + 7) % 7;
-  const sat = new Date(sessionDate);
-  sat.setDate(sessionDate.getDate() + daysUntilSat);
-  return toISODate(sat);
-}
-function dayOfWeek(d: Date): Day | null {
-  if (d.getDay() === 6) return 'saturday';
-  if (d.getDay() === 3) return 'wednesday';
-  return null;
-}
-
-// Build the picker options: the last 14 days, Saturdays and Wednesdays only,
-// most recent first. This narrows the picker to what's actually retro-loggable.
-function eligibleDates(today: Date): { iso: string; label: string; day: Day }[] {
-  const out: { iso: string; label: string; day: Day }[] = [];
+// Build the picker options: the last 14 days, the club's play days only,
+// most recent first. A weekday with two sessions gives two options.
+function eligibleDates(today: Date): { value: string; iso: string; label: string; day: Day }[] {
+  const out: { value: string; iso: string; label: string; day: Day }[] = [];
+  const playDays = getPlayDays();
   for (let i = 0; i <= 14; i++) {
     const d = new Date(today);
     d.setDate(today.getDate() - i);
-    const day = dayOfWeek(d);
-    if (!day) continue;
     const label = d.toLocaleDateString(undefined, {
       weekday: 'short', month: 'short', day: 'numeric',
     });
-    out.push({ iso: toISODate(d), label, day });
+    playDays
+      .filter(pd => pd.day === ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][d.getDay()])
+      .forEach(pd => out.push({ value: `${toISODate(d)}|${pd.id}`, iso: toISODate(d), label, day: pd.id }));
   }
   return out;
 }
@@ -82,10 +69,13 @@ function eligibleDates(today: Date): { iso: string; label: string; day: Day }[] 
 // ── Component ────────────────────────────────────────────────────────────────
 
 export default function LogPastSessionModal({ players, ratePerCourt, onClose, onSuccess, showToast }: Props) {
-  const today = useMemo(() => new Date(), []);
+  const today = useMemo(() => getPacificNow(), []);
   const dateOptions = useMemo(() => eligibleDates(today), [today]);
 
-  const [selectedDate, setSelectedDate] = useState<string>(dateOptions[0]?.iso ?? '');
+  // Value is "yyyy-mm-dd|sessionId" so two sessions on one day stay distinct.
+  const [selectedOption, setSelectedDate] = useState<string>(dateOptions[0]?.value ?? '');
+  const selected = dateOptions.find(o => o.value === selectedOption);
+  const selectedDate = selected?.iso ?? '';
   const [selectedPlayers, setSelectedPlayers] = useState<Set<string>>(new Set());
   const [guests, setGuests] = useState<DraftGuest[]>([]);
   const [courts, setCourts] = useState<number>(2);
@@ -165,9 +155,9 @@ export default function LogPastSessionModal({ players, ratePerCourt, onClose, on
 
     try {
       const sessionDateObj = parseISODate(selectedDate);
-      const day = dayOfWeek(sessionDateObj);
-      if (!day) throw new Error('Date must be a Saturday or Wednesday');
-      const week = weekKeyFor(sessionDateObj);
+      const day = selected?.day;
+      if (!day) throw new Error('Pick one of the club play days');
+      const week = weekKeyForDate(sessionDateObj);
 
       // Duplicate check — refuse if a session already exists for this week+day.
       const { data: existingRows, error: exErr } = await supabase
@@ -177,7 +167,7 @@ export default function LogPastSessionModal({ players, ratePerCourt, onClose, on
         .eq('day', day);
       if (exErr) throw exErr;
       if (existingRows && existingRows.length > 0) {
-        throw new Error(`A session for ${day} of week ${week} already exists. Use SQL to fix duplicates.`);
+        throw new Error(`A session for ${getSessionLabel(day)} of week ${week} already exists. Use SQL to fix duplicates.`);
       }
 
       const playerNames = selectedPlayerList.map(p => p.name);
@@ -287,7 +277,7 @@ export default function LogPastSessionModal({ players, ratePerCourt, onClose, on
         <div className="neon-card max-w-sm w-full p-5">
           <div className="text-sm text-slate-200 mb-2">No eligible dates</div>
           <div className="text-xs text-slate-400 mb-4">
-            No Saturdays or Wednesdays in the last 14 days.
+            No club play days in the last 14 days.
           </div>
           <button onClick={onClose} className="w-full py-2 rounded-xl bg-slate-800 text-slate-200 text-sm">Close</button>
         </div>
@@ -311,12 +301,12 @@ export default function LogPastSessionModal({ players, ratePerCourt, onClose, on
         {/* Date */}
         <label className="text-[11px] text-slate-500 font-medium uppercase tracking-wide mb-1 block">Date</label>
         <select
-          value={selectedDate}
+          value={selectedOption}
           onChange={e => setSelectedDate(e.target.value)}
           className="w-full bg-slate-900/60 border border-slate-700/50 rounded-lg px-3 py-2 text-sm text-slate-100 mb-4"
         >
           {dateOptions.map(d => (
-            <option key={d.iso} value={d.iso}>{d.label} · {d.day}</option>
+            <option key={d.value} value={d.value}>{d.label} · {getSessionLabel(d.day)}</option>
           ))}
         </select>
 

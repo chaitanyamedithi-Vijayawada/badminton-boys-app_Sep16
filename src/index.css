@@ -762,3 +762,7 @@ body.theme-floodlight .fl-tab-in { animation: flTabIn 0.22s ease both; }
 @media (prefers-reduced-motion: reduce) {
   body.theme-floodlight .fl-tab-in { animation: none; }
 }
+
+/* Horizontal tab rows that scroll without a visible bar (Home play-day tabs). */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

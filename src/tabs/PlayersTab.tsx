@@ -208,7 +208,7 @@ export default function PlayersTab() {
 
   const sorted = [...activePlayers].sort((a, b) => a.name.localeCompare(b.name));
 
-  // All-time attendance % — regular sessions only (Saturday/Wednesday), not extras.
+  // All-time attendance % — regular sessions only (weekly play days), not extras.
   const regularSessions = useMemo(
     () => completedSessions.filter(s => !s.is_extra),
     [completedSessions]

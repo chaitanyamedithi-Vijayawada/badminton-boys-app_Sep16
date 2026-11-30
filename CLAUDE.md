@@ -63,6 +63,14 @@ npm test           # vitest, 38 tests, all must pass
   new correcting row, not by editing old ones, unless removing a true duplicate.
   Court hours remaining = sum of `court_payments.hours_purchased` minus
   `completed_sessions.courts_count * session_hours`.
+- **Play days are a setting.** Weekly sessions live in `settings.play_days`
+  (JSON, edited in Admin → Play days) and `settings.club_timezone`; with
+  nothing saved the club keeps Sat 7–9 AM + Wed 6–8 PM in Vancouver time. All
+  date logic is in `src/lib/schedule.ts`, copied word for word to
+  `supabase/functions/_shared/schedule.ts` (a test checks they match). The
+  `day` column holds the session id: the weekday name, or `saturday-2` /
+  `saturday-3` for extra sessions on the same weekday. Week keys stay "the
+  Saturday ending the Sun–Sat week". Never hardcode weekdays.
 - **Extra-session charges have no `session_id`**; they're matched by note:
   `Extra Session — <title> · <date>`.
 - **Confirm/reject of payments and transfers** must only act on rows still

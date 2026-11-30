@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
+import { readTimeZone } from "../_shared/schedule.ts";
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -11,7 +12,8 @@ const SEND_EMAIL_URL = `${Deno.env.get('SUPABASE_URL')}/functions/v1/send-email`
 // send-email refuse the public anon key.
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
-const PACIFIC_TZ = 'America/Vancouver';
+// The club's time zone (Admin → Play days), loaded once per run.
+let PACIFIC_TZ = 'America/Vancouver';
 const FINALIZE_BUFFER_MS = 2 * 60 * 60 * 1000; // finalize 2h AFTER the session ends
 
 // Interpret `${dateStr}T${endTime}` as PACIFIC wall-clock time and return the
@@ -38,6 +40,10 @@ Deno.serve(async (req: Request) => {
   // Only the scheduled job (cron secret), other functions and unlocked admins.
   const refused = await refuseUnlessTrusted(req);
   if (refused) return refused;
+  {
+    const { data: tzRow } = await supabase.from('settings').select('value').eq('key', 'club_timezone').maybeSingle();
+    PACIFIC_TZ = readTimeZone({ club_timezone: tzRow?.value ?? '' });
+  }
   try {
     const nowMs = Date.now();
 

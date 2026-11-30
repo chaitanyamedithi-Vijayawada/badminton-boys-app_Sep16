@@ -5,7 +5,9 @@ import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { getWeekKey, getCompletedWeekKey, parseCourtSplit, courtSplitCourtHours, DEFAULT_COURT_SPLIT } from '../lib/constants';
 import type { CourtSplit, CourtSplitSegment } from '../lib/constants';
-import { getCurrentWeekKey, getCurrentWeekRange, isExtraSessionEnded, getPacificNow } from '../lib/cutoff';
+import { getCurrentWeekRange, isExtraSessionEnded, getPacificNow, getSessionLabel, getPlayDay, getLastEndedSessionDate } from '../lib/cutoff';
+import { sessionEndAt, weekKeyForDate, ymd } from '../lib/schedule';
+import PlayDaysConfig from '../components/admin/PlayDaysConfig';
 import type { Day, Player, PlayerTransfer } from '../types';
 import PlayerAvatar from '../components/PlayerAvatar';
 import LowBalanceReminders from '../components/admin/LowBalanceReminders';
@@ -77,7 +79,7 @@ function SplitCourtConfig({ day }: { day: Day }) {
     const next = !enabled;
     setEnabled(next);
     await persist({ enabled: next, segments });
-    showToast(next ? `${day} split-court ON` : `${day} split-court OFF — back to normal`);
+    showToast(next ? `${getSessionLabel(day)} split-court ON` : `${getSessionLabel(day)} split-court OFF — back to normal`);
   };
 
   const commit = async (segs: CourtSplitSegment[]) => {
@@ -173,7 +175,7 @@ function VotingLockToggle({ day }: { day: Day }) {
       { onConflict: 'key' }
     );
     await loadSettings();
-    showToast(newVal ? `${day} voting locked 🔒` : `${day} voting unlocked 🔓`);
+    showToast(newVal ? `${getSessionLabel(day)} voting locked 🔒` : `${getSessionLabel(day)} voting unlocked 🔓`);
   };
 
   return (
@@ -191,8 +193,8 @@ function VotingLockToggle({ day }: { day: Day }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         {isLocked ? <Lock size={18} color="#fbbf24" /> : <Unlock size={18} color="#94a3b8" />}
         <div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: isLocked ? '#fbbf24' : '#94a3b8', textTransform: 'capitalize' }}>
-            {day} voting
+          <div style={{ fontSize: 13, fontWeight: 600, color: isLocked ? '#fbbf24' : '#94a3b8' }}>
+            {getSessionLabel(day)} voting
           </div>
           <div style={{ fontSize: 11, color: '#55556a', marginTop: 2 }}>
             {isLocked ? 'Players cannot vote' : 'Players can vote freely'}
@@ -754,7 +756,7 @@ function PinLockScreen() {
 }
 
 export default function AdminTab() {
-  const { myName, settings, adminNames, showToast, loadSettings, loadPlayers, loadPendingPayments, loadPlayerTransfers, pinVerified, changeAdminPin, completedSessions, completeSession, completeExtraSession, extraSessions, players, logout, handleSendSessionEmails, handleSendExtraSessionEmails } = useApp();
+  const { myName, settings, adminNames, showToast, loadSettings, loadPlayers, loadPendingPayments, loadPlayerTransfers, pinVerified, changeAdminPin, completedSessions, completeSession, completeExtraSession, extraSessions, players, logout, handleSendSessionEmails, handleSendExtraSessionEmails, playDays } = useApp();
   const CLUB_FIELDS = ['club_name', 'club_location', 'app_url', 'email_from', 'preview_host_suffix'] as const;
   const clubFromSettings = () => Object.fromEntries(CLUB_FIELDS.map(k => [k, settings[k] || ''])) as Record<typeof CLUB_FIELDS[number], string>;
   const [club, setClub] = useState(clubFromSettings);
@@ -763,23 +765,16 @@ export default function AdminTab() {
   const [fundHolder, setFundHolder] = useState(settings.fund_manager || '');
   const [payName, setPayName] = useState(settings.payment_recipient_name || '');
   const [payEmail, setPayEmail] = useState(settings.payment_recipient_email || '');
-  const [wedStart, setTueStart] = useState('6:00 PM');
-  const [wedEnd, setTueEnd] = useState('8:00 PM');
   const [broadcastMsg, setBroadcastMsg] = useState('');
   const [showBroadcast, setShowBroadcast] = useState(false);
   const [broadcasting, setBroadcasting] = useState(false);
-  const [completing, setCompleting] = useState<'saturday' | 'wednesday' | null>(null);
+  const [completing, setCompleting] = useState<Day | null>(null);
   const [finalizingExtra, setFinalizingExtra] = useState<number | null>(null);
   const [emailingKey, setEmailingKey] = useState<string | null>(null);
   const [newPin, setNewPin] = useState('');
 
   useEffect(() => {
     if (pinVerified) { loadPendingPayments(); loadPlayerTransfers(); }
-    try {
-      const t = JSON.parse(settings.wed_time || '{}');
-      if (t.start) setTueStart(t.start);
-      if (t.end) setTueEnd(t.end);
-    } catch { /* ignore */ }
     setClub(clubFromSettings());
     setFundHolder(settings.fund_manager || '');
     setPayName(settings.payment_recipient_name || '');
@@ -856,13 +851,6 @@ export default function AdminTab() {
     showToast('Payment recipient updated!');
   };
 
-  const handleSaveTueTime = async () => {
-    const val = JSON.stringify({ start: wedStart, end: wedEnd });
-    await supabase.from('settings').upsert({ key: 'wed_time', value: val }, { onConflict: 'key' });
-    await loadSettings();
-    showToast('Wednesday time updated!');
-  };
-
   const handleBroadcastSend = async () => {
     const msg = broadcastMsg.trim();
     if (!msg) return;
@@ -876,11 +864,11 @@ export default function AdminTab() {
   };
 
   const handleCompleteSessionManual = async (day: Day) => {
-    if (!window.confirm(`Force manual completion calculation for ${day} session?`)) return;
+    if (!window.confirm(`Force manual completion calculation for ${getSessionLabel(day)} session?`)) return;
     setCompleting(day);
     try {
       await completeSession(day);
-      showToast(`${day} finalized — use Send Session Emails below 📧`);
+      showToast(`${getSessionLabel(day)} finalized — use Send Session Emails below 📧`);
     }
     catch (err: unknown) { showToast(`Deduction calculation failed: ${err instanceof Error ? err.message : String(err)}`); }
     finally { setCompleting(null); }
@@ -896,11 +884,12 @@ export default function AdminTab() {
 
   // Only the CURRENT week's sessions (Pacific Mon–Sun). These stay available
   // through Sunday 11:59 PM Pacific, then clear when the new week begins Monday.
-  const weekKey = getCurrentWeekKey();
-  const latestSaturday = completedSessions.find(s => s.day === 'saturday' && !s.is_extra && s.week === weekKey);
-  const latestWednesday = completedSessions.find(s => s.day === 'wednesday' && !s.is_extra && s.week === weekKey);
-
   const weekRange = getCurrentWeekRange();
+  const inThisWeek = (date?: string | null) => !!date && date >= weekRange.start && date <= weekRange.end;
+  const latestRegular = playDays
+    .map(pd => ({ pd, cs: completedSessions.find(s => s.day === pd.id && !s.is_extra && inThisWeek(s.session_date)) }))
+    .filter((x): x is { pd: typeof x.pd; cs: NonNullable<typeof x.cs> } => !!x.cs);
+
   const finalizedExtraSessions = extraSessions
     .filter(s => s.auto_deducted && !s.cancelled && s.session_date >= weekRange.start && s.session_date <= weekRange.end)
     .sort((a, b) => new Date(b.session_date).getTime() - new Date(a.session_date).getTime());
@@ -938,40 +927,22 @@ export default function AdminTab() {
           yet. Prompts the admin to confirm with one tap. Never fires
           automatically; the admin must always be the one who commits money. */}
       {(() => {
-        const weekKey = getCurrentWeekKey();
-        const [wy, wm, wd] = weekKey.split('-').map(Number);
-        const wedEndHour = (() => {
-          try {
-            const t = JSON.parse(settings.wed_time || '{}');
-            if (t.end) {
-              const m = /(\d+):(\d+)\s*(AM|PM)?/i.exec(t.end);
-              if (m) {
-                let h = parseInt(m[1], 10);
-                if (m[3] && m[3].toUpperCase() === 'PM' && h !== 12) h += 12;
-                return h;
-              }
-            }
-          } catch { /* ignore */ }
-          return 20;
-        })();
+        // For each play day, look at its most recent session that has ended
+        // (the same one completeSession() would record). Only this Mon–Sun
+        // week's sessions are offered, as before.
         const ready: { day: Day; label: string }[] = [];
-        (['saturday', 'wednesday'] as Day[]).forEach(d => {
+        playDays.forEach(pd => {
+          const d = pd.id;
+          const date = getLastEndedSessionDate(d);
+          if (!inThisWeek(ymd(date))) return;
+          const week = weekKeyForDate(date);
           const finalized = completedSessions.some(s =>
-            s.day === d && !s.is_extra && s.week === weekKey
+            s.day === d && !s.is_extra && s.week === week
           );
           if (finalized) return;
-          // Derive THIS session's end time from the week it will be recorded
-          // under (matching the auto-finalizer), so "has it ended 2h ago?" and
-          // "is it finalized?" always refer to the same session. The old code
-          // used minutesSinceSessionEnd(), which looked back to the *previous*
-          // Saturday and falsely offered to finalize an already-done session.
-          const end = new Date(wy, wm - 1, wd, 9, 0, 0, 0);
-          if (d === 'wednesday') { end.setDate(end.getDate() - 3); end.setHours(wedEndHour, 0, 0, 0); }
+          const end = sessionEndAt(date, getPlayDay(d));
           if (getPacificNow().getTime() >= end.getTime() + 2 * 60 * 60 * 1000) {
-            ready.push({
-              day: d,
-              label: d === 'saturday' ? 'Saturday' : 'Wednesday',
-            });
+            ready.push({ day: d, label: getSessionLabel(d) });
           }
         });
         if (ready.length === 0) return null;
@@ -1042,7 +1013,7 @@ export default function AdminTab() {
 })()}
 
       {/* ── Send Session Emails (always available — no time limit) ──────── */}
-      {(latestSaturday || latestWednesday || finalizedExtraSessions.length > 0) && (
+      {(latestRegular.length > 0 || finalizedExtraSessions.length > 0) && (
         <div className="neon-card card-cyan mb-4">
           <div className="flex items-center gap-2 mb-3">
             <Send size={15} className="text-violet-400" />
@@ -1053,24 +1024,16 @@ export default function AdminTab() {
             Re-send the recap email to all players who have an email saved. Works any time after a session — including extra sessions.
           </div>
           <div className="flex flex-col gap-2">
-            {latestSaturday && (
+            {latestRegular.map(({ pd, cs }) => (
               <button
+                key={pd.id}
                 disabled={emailingKey !== null}
-                onClick={() => runResend('saturday', () => handleSendSessionEmails('saturday'))}
+                onClick={() => runResend(pd.id, () => handleSendSessionEmails(pd.id))}
                 className="w-full py-2.5 rounded-xl bg-slate-800/50 border border-slate-700/40 text-slate-200 text-sm font-medium hover:bg-slate-700/50 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
-                {emailingKey === 'saturday' ? 'Sending…' : `Saturday session${latestSaturday.session_date ? ` · ${fmtSessionDate(latestSaturday.session_date)}` : ''}`}
+                {emailingKey === pd.id ? 'Sending…' : `${getSessionLabel(pd.id)} session${cs.session_date ? ` · ${fmtSessionDate(cs.session_date)}` : ''}`}
               </button>
-            )}
-            {latestWednesday && (
-              <button
-                disabled={emailingKey !== null}
-                onClick={() => runResend('wednesday', () => handleSendSessionEmails('wednesday'))}
-                className="w-full py-2.5 rounded-xl bg-slate-800/50 border border-slate-700/40 text-slate-200 text-sm font-medium hover:bg-slate-700/50 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
-              >
-                {emailingKey === 'wednesday' ? 'Sending…' : `Wednesday session${latestWednesday.session_date ? ` · ${fmtSessionDate(latestWednesday.session_date)}` : ''}`}
-              </button>
-            )}
+            ))}
             {finalizedExtraSessions.map(s => (
               <button
                 key={s.id}
@@ -1089,8 +1052,7 @@ export default function AdminTab() {
 
       <div className="neon-card card-amber mb-4">
         <div className="text-sm font-semibold text-slate-200 mb-3 flex items-center gap-2"><Lock size={14} /> Voting control</div>
-        <VotingLockToggle day="saturday" />
-        <VotingLockToggle day="wednesday" />
+        {playDays.map(pd => <VotingLockToggle key={pd.id} day={pd.id} />)}
         <MinVoteBalanceConfig />
         <LowBalanceReminders />
       </div>
@@ -1101,8 +1063,7 @@ export default function AdminTab() {
           Courts open automatically as players vote — 1 court per 4 voters (max 4 courts, 20 accepted).
           Extra attendees join the waitlist and auto-promote when a court opens or someone drops.
         </div>
-        <SplitCourtConfig day="saturday" />
-        <SplitCourtConfig day="wednesday" />
+        {playDays.map(pd => <SplitCourtConfig key={pd.id} day={pd.id} />)}
       </div>
       <div className="neon-card mb-4">
         <div className="flex items-center gap-2 mb-3">
@@ -1110,13 +1071,13 @@ export default function AdminTab() {
           <span className="text-sm font-semibold text-slate-200">Complete Session</span>
         </div>
         <div className="text-xs text-slate-500 mb-3">Manually complete a session, deduct fees, and send emails to all players. Use this if auto-completion didn't trigger.</div>
-        {(['saturday', 'wednesday'] as const).map(day => {
-          const week = getCompletedWeekKey();
+        {playDays.map(pd => pd.id).map(day => {
+          const week = getCompletedWeekKey(day);
           const done = completedSessions.some(s => s.week === week && s.day === day);
           return (
             <div key={day} className="flex items-center justify-between bg-slate-800/50 rounded-xl px-4 py-3 mb-2">
               <div>
-                <div className="text-sm font-medium text-slate-200 capitalize">{day}</div>
+                <div className="text-sm font-medium text-slate-200">{getSessionLabel(day)}</div>
                 <div className="text-xs text-slate-500 mt-0.5">{done ? 'Already completed this week' : 'Not yet completed'}</div>
               </div>
               {done ? (
@@ -1130,14 +1091,7 @@ export default function AdminTab() {
           );
         })}
       </div>
-      <div className="neon-card card-lime mb-4">
-        <div className="text-sm font-semibold text-slate-200 mb-3">Wednesday Session Time</div>
-        <div className="grid grid-cols-2 gap-2 mb-2">
-          <input type="text" value={wedStart} onChange={e => setTueStart(e.target.value)} placeholder="Start" className="w-full bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 placeholder-slate-500" />
-          <input type="text" value={wedEnd} onChange={e => setTueEnd(e.target.value)} placeholder="End" className="w-full bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 placeholder-slate-500" />
-        </div>
-        <button onClick={handleSaveTueTime} className="w-full bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save Time</button>
-      </div>
+      <PlayDaysConfig />
       <div className="neon-card card-cyan mb-4">
         <div className="text-sm font-semibold text-slate-200 mb-1">Club Details</div>
         <p className="text-[11px] text-slate-500 mb-3">Shown in emails, push alerts, calendar invites and PDFs.</p>

@@ -1,4 +1,5 @@
-export type Day = 'saturday' | 'wednesday';
+// A weekly session id: "saturday", "wednesday", "saturday-2", … (see lib/schedule.ts).
+export type Day = string;
 export type RsvpStatus = 'going' | 'skip';
 export type PaymentStatus = 'pending' | 'confirmed' | 'rejected';
 export type TabId = 'sessions' | 'players' | 'fees' | 'admin' | 'history' | 'match' | 'tournament' | 'exercises';
@@ -50,10 +51,8 @@ export interface Player {
   avatar_url?: string | null;
 }
 
-export interface RsvpData {
-  saturday: Record<string, RsvpStatus>;
-  wednesday: Record<string, RsvpStatus>;
-}
+// Keyed by play day ('saturday', 'monday', …). Days with no data may be missing.
+export type RsvpData = Partial<Record<Day, Record<string, RsvpStatus>>>;
 
 export type GuestLevel = 'E' | 'I' | 'B';
 
@@ -64,15 +63,9 @@ export interface GuestEntry {
   added_at?: string;   // when the guest was added (guests.created_at), for waitlist ordering + display
 }
 
-export interface GuestData {
-  saturday: GuestEntry[];
-  wednesday: GuestEntry[];
-}
+export type GuestData = Partial<Record<Day, GuestEntry[]>>;
 
-export interface CourtData {
-  saturday: number[];
-  wednesday: number[];
-}
+export type CourtData = Partial<Record<Day, number[]>>;
 
 export interface Payment {
   id: number;
@@ -148,11 +141,6 @@ export interface CompletedSession {
 
 export interface AppSettings {
   court_rate: string;
-  courts_saturday: string;
-  courts_wednesday: string;
-  cancelled_saturday: string;
-  cancelled_wednesday: string;
-  wed_time: string;
   [key: string]: string;
 }
 

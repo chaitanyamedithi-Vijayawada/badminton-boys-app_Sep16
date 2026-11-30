@@ -1,4 +1,4 @@
-// Regular (Saturday / Wednesday) session finalization now runs SERVER-SIDE via
+// Regular (weekly play-day) session finalization now runs SERVER-SIDE via
 // the `finalize-regular-sessions` edge function (pg_cron, every 2 min). It
 // finalizes the moment the session has ended in Pacific time — no buffer — and
 // immediately triggers the summary emails, so it no longer depends on a member

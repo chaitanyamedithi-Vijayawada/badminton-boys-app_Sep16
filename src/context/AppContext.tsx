@@ -4,8 +4,9 @@ import { loginWithPasskey, type PreparedPasskey } from '../lib/passkeys';
 import { supabase } from '../lib/supabase';
 import type { Session } from '@supabase/supabase-js';
 import { adoptSession, authClient, currentSession, hasStoredSession, invokeFunction, signOut } from '../lib/auth';
-import { COLORS, makeInitials, getWeekKey, getUpcomingSessionWeekKey, getCompletedWeekKey, parseCourtSplit } from '../lib/constants';
-import { getPacificNow, isExtraSessionEnded } from '../lib/cutoff';
+import { COLORS, makeInitials, getUpcomingSessionWeekKey, getCompletedWeekKey, parseCourtSplit } from '../lib/constants';
+import { getPacificNow, isExtraSessionEnded, applyClubSchedule, getPlayDays, getPlayDay, defaultSessionHours } from '../lib/cutoff';
+import { sessionEndAt, sessionDateForWeek, sessionDateStringForWeek, formatTimeRange, type PlayDay } from '../lib/schedule';
 import { computeSessionCost, computePerPerson, computeFinalizeCharges, computeAdjustedCharges } from '../lib/sessionMath';
 import { notifySessionComplete, sendSessionEmail, registerPlayerForNotifications } from '../lib/notifications';
 import { computeWaitlist, type Attendee } from '../lib/waitlist';
@@ -71,8 +72,10 @@ interface AppContextValue {
   ratePerCourt: number;
   setRatePerCourt: (rate: number) => void;
   loadRSVPs: () => Promise<void>;
-  rsvpTimestamps: { saturday: Record<string, string>; wednesday: Record<string, string> };
-  rsvpHours: { saturday: Record<string, number>; wednesday: Record<string, number> };
+  rsvpTimestamps: Partial<Record<Day, Record<string, string>>>;
+  rsvpHours: Partial<Record<Day, Record<string, number>>>;
+  /** The club's weekly play days, in display order (from the play_days setting). */
+  playDays: PlayDay[];
   handleSetRsvpHours: (day: Day, playerName: string, hours: number) => Promise<void>;
 
   // Attendance & history
@@ -363,20 +366,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // ── Settings ─────────────────────────────────────────────────────────────────
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [ratePerCourt, setRatePerCourt] = useState(45.40);
-  const [courtData, setCourtData] = useState<CourtData>({ saturday: [1, 2], wednesday: [1, 2] });
+  const [courtData, setCourtData] = useState<CourtData>({});
+  const [playDays, setPlayDays] = useState<PlayDay[]>(() => getPlayDays());
 
   const loadSettings = useCallback(async () => {
     const { data } = await supabase.from('settings').select('key, value');
     const map: Record<string, string> = {};
     (data ?? []).forEach((s: { key: string; value: string }) => { map[s.key] = s.value; });
+    // Apply the club schedule (play days + time zone) before anything reads
+    // the clock or week keys with the new settings.
+    applyClubSchedule(map);
+    setPlayDays(getPlayDays());
     setSettings(map);
     if (map.court_rate) setRatePerCourt(parseFloat(map.court_rate) * 2);
-    if (map.courts_saturday) {
-      try { setCourtData(prev => ({ ...prev, saturday: JSON.parse(map.courts_saturday) })); } catch { /* ignore */ }
-    }
-    if (map.courts_wednesday) {
-      try { setCourtData(prev => ({ ...prev, wednesday: JSON.parse(map.courts_wednesday) })); } catch { /* ignore */ }
-    }
+    const courts: CourtData = {};
+    getPlayDays().forEach(({ day }) => {
+      courts[day] = [1, 2];
+      const raw = map[`courts_${day}`];
+      if (raw) { try { courts[day] = JSON.parse(raw); } catch { /* ignore */ } }
+    });
+    setCourtData(courts);
   }, []);
 
   // ── Admin PIN verification ───────────────────────────────────────────────────
@@ -436,51 +445,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [showToast]);
 
   // ── RSVPs / Guests ───────────────────────────────────────────────────────────
-  const [rsvpData, setRsvpData] = useState<RsvpData>({ saturday: {}, wednesday: {} });
-  const [guestData, setGuestData] = useState<GuestData>({ saturday: [], wednesday: [] });
+  const [rsvpData, setRsvpData] = useState<RsvpData>({});
+  const [guestData, setGuestData] = useState<GuestData>({});
 
-  const [rsvpTimestamps, setRsvpTimestamps] = useState<{ saturday: Record<string, string>; wednesday: Record<string, string> }>({ saturday: {}, wednesday: {} });
-  const [rsvpHours, setRsvpHours] = useState<{ saturday: Record<string, number>; wednesday: Record<string, number> }>({ saturday: {}, wednesday: {} });
+  const [rsvpTimestamps, setRsvpTimestamps] = useState<Partial<Record<Day, Record<string, string>>>>({});
+  const [rsvpHours, setRsvpHours] = useState<Partial<Record<Day, Record<string, number>>>>({});
 
   const loadRSVPs = useCallback(async () => {
-    // Roll-forward semantics: each day-tab (Saturday, Wednesday) advances to
-    // the NEXT week's session as soon as this week's session ends. So Sat
-    // RSVPs and Wed RSVPs can live in DIFFERENT week keys (e.g. after Wed
-    // ends but before Sat plays: Wed = next week, Sat = this week). Load a
-    // small superset of weeks and pick per-day so both tabs see fresh data.
-    const satWeek = getUpcomingSessionWeekKey('saturday');
-    const wedWeek = getUpcomingSessionWeekKey('wednesday');
-    const uniqueWeeks = Array.from(new Set([satWeek, wedWeek]));
+    // Roll-forward semantics: each day-tab advances to the NEXT week's session
+    // once this week's session ends. So different play days can live in
+    // DIFFERENT week keys (e.g. after Wed ends but before Sat plays: Wed =
+    // next week, Sat = this week). Load the small set of weeks involved and
+    // pick per-day so every tab sees fresh data.
+    const weekFor: Partial<Record<Day, string>> = {};
+    getPlayDays().forEach(({ day }) => { weekFor[day] = getUpcomingSessionWeekKey(day); });
+    const days = Object.keys(weekFor) as Day[];
+    const uniqueWeeks = Array.from(new Set(Object.values(weekFor) as string[]));
+    const isCurrent = (r: { week: string; day: string }) => weekFor[r.day as Day] === r.week;
 
     const { data: rsvps } = await supabase
       .from('rsvps')
       .select('week, day, player_name, status, hours')
       .in('week', uniqueWeeks);
-    const newRsvpData: RsvpData = { saturday: {}, wednesday: {} };
-    const newHours: { saturday: Record<string, number>; wednesday: Record<string, number> } = { saturday: {}, wednesday: {} };
+    const newRsvpData: RsvpData = {};
+    const newHours: Partial<Record<Day, Record<string, number>>> = {};
+    days.forEach(d => { newRsvpData[d] = {}; newHours[d] = {}; });
     (rsvps ?? []).forEach((r: { week: string; day: Day; player_name: string; status: 'going' | 'skip'; hours?: number | null }) => {
-      if (r.day !== 'saturday' && r.day !== 'wednesday') return;
-      const effective = r.day === 'saturday' ? satWeek : wedWeek;
-      if (r.week !== effective) return;
-      newRsvpData[r.day][r.player_name] = r.status;
-      if (r.hours != null) newHours[r.day][r.player_name] = r.hours;
+      if (!isCurrent(r)) return;
+      newRsvpData[r.day]![r.player_name] = r.status;
+      if (r.hours != null) newHours[r.day]![r.player_name] = r.hours;
     });
     setRsvpData(newRsvpData);
     setRsvpHours(newHours);
 
     // Timestamps are optional — fetch separately so a missing column never
     // breaks the core RSVP data above.
-    const newTimestamps: { saturday: Record<string, string>; wednesday: Record<string, string> } = { saturday: {}, wednesday: {} };
+    const newTimestamps: Partial<Record<Day, Record<string, string>>> = {};
+    days.forEach(d => { newTimestamps[d] = {}; });
     try {
       const { data: tsRows } = await supabase
         .from('rsvps')
         .select('week, day, player_name, voted_at')
         .in('week', uniqueWeeks);
       (tsRows ?? []).forEach((r: { week: string; day: Day; player_name: string; voted_at?: string | null }) => {
-        if ((r.day !== 'saturday' && r.day !== 'wednesday') || !r.voted_at) return;
-        const effective = r.day === 'saturday' ? satWeek : wedWeek;
-        if (r.week !== effective) return;
-        newTimestamps[r.day][r.player_name] = r.voted_at;
+        if (!isCurrent(r) || !r.voted_at) return;
+        newTimestamps[r.day]![r.player_name] = r.voted_at;
       });
     } catch { /* voted_at column may not exist yet — timestamps won't show */ }
     setRsvpTimestamps(newTimestamps);
@@ -489,15 +498,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .from('guests')
       .select('week, day, brought_by, friends, created_at')
       .in('week', uniqueWeeks);
-    const newGuestData: GuestData = { saturday: [], wednesday: [] };
+    const newGuestData: GuestData = {};
+    days.forEach(d => { newGuestData[d] = []; });
     (guests ?? []).forEach((g: { week: string; day: Day; brought_by: string; friends: string; created_at: string }) => {
-      if (g.day !== 'saturday' && g.day !== 'wednesday') return;
-      const effective = g.day === 'saturday' ? satWeek : wedWeek;
-      if (g.week !== effective) return;
+      if (!isCurrent(g)) return;
       let friends: { name: string; level?: string }[] = [];
       try { friends = JSON.parse(g.friends); } catch { /* ignore */ }
       friends.forEach(f => {
-        newGuestData[g.day].push({ name: f.name, brought_by: g.brought_by, level: f.level as GuestEntry['level'], added_at: g.created_at });
+        newGuestData[g.day]!.push({ name: f.name, brought_by: g.brought_by, level: f.level as GuestEntry['level'], added_at: g.created_at });
       });
     });
     setGuestData(newGuestData);
@@ -530,7 +538,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast(`${playerName} unarchived ✓`);
   }, [players, loadPlayers, showToast]);
 
-  const handleSetRsvpHours = useCallback(async (day: Day, playerName: string, hours: number) => {    const week = getWeekKey();
+  const handleSetRsvpHours = useCallback(async (day: Day, playerName: string, hours: number) => {
+    const week = getUpcomingSessionWeekKey(day);
     await supabase.from('rsvps')
       .update({ hours })
       .eq('week', week)
@@ -566,7 +575,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Use the completed-week key so a session finalized on Sunday/Monday is
     // recorded against the week that just ended, not the upcoming week. This
     // prevents charges from being applied to the wrong (future) session.
-    const week = getCompletedWeekKey();
+    const week = getCompletedWeekKey(day);
 
     // Guard: never finalize before the session has actually ended. Without
     // this, an admin could finalize before the session date and deduct money
@@ -577,12 +586,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // — that now rolls forward to the UPCOMING session for the display gates, so
     // using it here would wrongly block finalizing the session that just ended.
     // Mirrors the end-time math in RegularSessionAutoFinalizer.
-    const [gy, gm, gd] = week.split('-').map(Number);
-    const sessionEnd = new Date(gy, gm - 1, gd, 9, 0, 0, 0); // Saturday 9:00 AM
-    if (day === 'wednesday') {
-      sessionEnd.setDate(sessionEnd.getDate() - 3);          // Wednesday
-      sessionEnd.setHours(Number(settings['wed_end_hour']) || 20, 0, 0, 0);
-    }
+    const sessionEnd = sessionEndAt(sessionDateForWeek(week, day), getPlayDay(day));
     if (getPacificNow().getTime() < sessionEnd.getTime()) {
       showToast('Session has not ended yet — cannot finalize');
       return;
@@ -636,7 +640,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     });
 
-    const courts = courtData[day];
+    const courts = courtData[day] ?? [];
     const goingAll = Object.entries(rsvps).filter(([, s]) => s === 'going').map(([n]) => n);
 
     if (goingAll.length < 3) return;
@@ -674,7 +678,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const totalPeople = goingPlayers.length + guests.length;
     // Admin-set session length (hours per court), default 2. Stored per week+day
     // so it never carries over to the next session.
-    const sessionHours = Number(settings[`session_hours_${week}_${day}`]) || 2;
+    const sessionHours = Number(settings[`session_hours_${week}_${day}`]) || defaultSessionHours(day);
 
     // Split-court support: when the admin enables "split court" for this day, the
     // cost is the sum of court-hours across segments (e.g. 3 courts×1h + 4×1h = 7
@@ -685,22 +689,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       totalCostOverride, split, courtsCount: autoCourtsCount, sessionHours, ratePerCourt,
     });
     const perPerson = computePerPerson(totalCost, totalPeople);
-    // Session date must be the actual play date (Saturday or the Wednesday
-    // 3 days before that Saturday), NOT "today in UTC". If admin finalizes
-    // Saturday evening Pacific, UTC has already rolled to Sunday and
-    // `new Date().toISOString().split('T')[0]` returns tomorrow's date —
-    // making emails and history say the session was on Sunday. Derive from
-    // the week key instead so the stored date is always correct.
-    const sessionDate = (() => {
-      if (day === 'saturday') return week;
-      // Wednesday is 3 days before that Saturday.
-      const [y, m, d] = week.split('-').map(Number);
-      const wed = new Date(Date.UTC(y, m - 1, d - 3));
-      const yy = wed.getUTCFullYear();
-      const mm = String(wed.getUTCMonth() + 1).padStart(2, '0');
-      const dd = String(wed.getUTCDate()).padStart(2, '0');
-      return `${yy}-${mm}-${dd}`;
-    })();
+    // Session date must be the actual play date, NOT "today in UTC" (which
+    // can already be tomorrow in the evening). Derive it from the week key.
+    const sessionDate = sessionDateStringForWeek(week, day);
 
     const { data: newSession, error: sessionErr } = await supabase.from('completed_sessions').upsert({
       week,
@@ -998,13 +989,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const perPerson = cs.per_person;
     const sessionDate = cs.session_date ?? '';
 
-    let sessionTime = '7:00 AM – 9:00 AM';
-    if (day === 'wednesday') {
-      try {
-        const wedTime = JSON.parse(settings.wed_time || '{}');
-        if (wedTime.start && wedTime.end) sessionTime = `${wedTime.start} – ${wedTime.end}`;
-      } catch { /* fallback */ }
-    }
+    const sessionTime = formatTimeRange(getPlayDay(day));
 
     const notifyPlayers = sessionPlayers.map(name => {
       const playerObj = players.find(p => p.name === name);
@@ -1106,9 +1091,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [courtPayments, completedSessions]);
 
   const activePlayerCount = React.useMemo(() => {
-    const satGoing = Object.values(rsvpData.saturday).filter(s => s === 'going').length;
-    const wedGoing = Object.values(rsvpData.wednesday).filter(s => s === 'going').length;
-    const active = Math.max(satGoing, wedGoing);
+    const active = Math.max(0, ...Object.values(rsvpData).map(r => Object.values(r ?? {}).filter(s => s === 'going').length));
     return active > 0 ? active : players.length;
   }, [rsvpData, players]);
 
@@ -1499,7 +1482,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     handleSettleAndArchive, handleUnarchivePlayer,
     settings, loadSettings,
     rsvpData, guestData, setGuestData, courtData, setCourtData,
-    ratePerCourt, setRatePerCourt, loadRSVPs, rsvpTimestamps, rsvpHours, handleSetRsvpHours,
+    ratePerCourt, setRatePerCourt, loadRSVPs, rsvpTimestamps, rsvpHours, playDays, handleSetRsvpHours,
     attendanceData, loadAttendance,
     completedSessions, loadCompletedSessions, completeSession, completeExtraSession,
     handleUpdateSessionPlayerHours, handleUpdateSessionCourts, handleSendSessionEmails, handleSendExtraSessionEmails, handleToggleExtraSessionLock,

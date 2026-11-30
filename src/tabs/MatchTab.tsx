@@ -2,7 +2,8 @@ import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { Play, ListOrdered, RotateCcw, AlertTriangle, Users, LayoutGrid } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { generateNextRound, generateSkillRound, updateTrackingFromRound, rebuildTrackingFromRounds } from '../lib/matchScheduler';
-import { formatDate, getNextWeekday } from '../lib/constants';
+import { formatDate, getUpcomingSessionDate } from '../lib/constants';
+import { getSessionLabel } from '../lib/cutoff';
 import { useWaitlist } from '../hooks/useWaitlist';
 import type { MatchRound, Day } from '../types';
 import RoundCard from '../components/match/RoundCard';
@@ -11,9 +12,10 @@ import ExportMenu from '../components/match/ExportMenu';
 import DownloadPDF from '../components/match/DownloadPDF';
 
 export default function MatchTab() {
-  const { guestData, courtData, pinVerified, showToast, players, currentUser, settings } = useApp();
+  const { guestData, courtData, pinVerified, showToast, players, currentUser, settings, playDays } = useApp();
 
-  const [activeDay, setActiveDay] = useState<Day>('saturday');
+  const [pickedDay, setActiveDay] = useState<Day | null>(null);
+  const activeDay: Day = playDays.some(p => p.id === pickedDay) ? pickedDay! : (playDays[0]?.id ?? 'saturday');
   const [scheduleMode, setScheduleMode] = useState<'mix' | 'skill'>('mix');
 
   // Free Mix state
@@ -47,7 +49,7 @@ export default function MatchTab() {
   })();
 
   const guests = guestData[activeDay] ?? [];
-  const courts = courtData[activeDay];
+  const courts = courtData[activeDay] ?? [1, 2];
 
   // Waitlist-aware — the match scheduler only sees accepted attendees.
   // Waitlisted people don't play, so shouldn't be in match generation.
@@ -78,9 +80,9 @@ export default function MatchTab() {
   const needsSchedule = activePlayers.length > courtCapacity;
   const enoughPlayers = activePlayers.length >= 4;
 
-  const date = activeDay === 'saturday' ? getNextWeekday(6) : getNextWeekday(2);
+  const date = getUpcomingSessionDate(activeDay);
   const dateStr = formatDate(date);
-  const sessionName = `${settings.club_name ? settings.club_name + ' - ' : ''}${activeDay.charAt(0).toUpperCase() + activeDay.slice(1)}`;
+  const sessionName = `${settings.club_name ? settings.club_name + ' - ' : ''}${getSessionLabel(activeDay)}`;
 
   const prevPlayersRef = useRef<string[]>([]);
   useEffect(() => {
@@ -309,8 +311,8 @@ export default function MatchTab() {
       </div>
 
       {/* Day tabs */}
-      <div className="flex gap-2 mb-4">
-        {(['saturday', 'wednesday'] as Day[]).map(d => (
+      <div className={`flex gap-2 mb-4 ${playDays.length > 3 ? 'overflow-x-auto no-scrollbar' : ''}`}>
+        {playDays.map(p => p.id).map(d => (
           <button key={d} onClick={() => {
             setActiveDay(d);
             if (rounds.length > 0) {
@@ -320,10 +322,10 @@ export default function MatchTab() {
               setSkillRounds([]); setSkillGamesPlayed({}); setSkillRestCount({}); setSkillPartnerHistory({}); setSkillOpponentHistory({}); setSkillPlayerSnapshot([]);
             }
           }}
-          className={`flex-1 py-2 rounded-xl text-sm font-semibold border transition-all capitalize ${
+          className={`flex-1 ${playDays.length > 3 ? 'min-w-[30%] shrink-0' : ''} py-2 px-1 rounded-xl text-sm font-semibold border transition-all whitespace-nowrap ${
             activeDay === d ? 'btn-gradient border-transparent text-white shadow-lg shadow-[var(--accent)]/20' : 'bg-white/[0.05] border-violet-400/20 text-slate-400 hover:border-violet-400/40'
           }`}>
-            {d}
+            {getSessionLabel(d)}
           </button>
         ))}
       </div>

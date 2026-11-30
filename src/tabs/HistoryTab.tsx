@@ -2,6 +2,8 @@ import { useState, useMemo, useEffect } from 'react';
 import { CheckCircle, Zap, UserPlus, X, Users, Clock, Plus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { makeInitials } from '../lib/constants';
+import { sessionDateForWeek, weekdayOfId } from '../lib/schedule';
+import { getSessionLabel } from '../lib/cutoff';
 import { supabase } from '../lib/supabase';
 import type { Day, GuestLevel, GuestEntry } from '../types';
 import LogPastSessionModal from '../components/history/LogPastSessionModal';
@@ -90,9 +92,7 @@ interface CompletedSessionLite {
 
 function getSessionDate(week: string, day: Day): string {
   if (week.match(/^\d{4}-\d{2}-\d{2}$/)) {
-    const satDate = new Date(week + 'T00:00:00');
-    if (day === 'wednesday') satDate.setDate(satDate.getDate() - 3);
-    return satDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    return sessionDateForWeek(week, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   }
   const match = week.match(/^(\d{4})-W(\d+)$/);
   if (!match) return week;
@@ -104,7 +104,8 @@ function getSessionDate(week: string, day: Day): string {
   const week1Monday = new Date(year, 0, 1 + daysToMonday);
   const targetMonday = new Date(week1Monday);
   targetMonday.setDate(week1Monday.getDate() + (weekNum - 1) * 7);
-  const dayOffset = day === 'saturday' ? 5 : 1;
+  // Monday-based offset for the session's weekday (Mon 0 … Sun 6).
+  const dayOffset = ((['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].indexOf(weekdayOfId(day) ?? 'saturday')) + 6) % 7;
   const targetDate = new Date(targetMonday);
   targetDate.setDate(targetMonday.getDate() + dayOffset);
   return targetDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -113,13 +114,10 @@ function getSessionDate(week: string, day: Day): string {
 function groupAttendance(
   attendanceData: { id: string; week: string; day: Day; player_name: string; created_at: string }[],
   ratePerCourt: number,
-  courtData: { saturday: number[]; wednesday: number[] },
+  courtData: Partial<Record<Day, number[]>>,
   completedSessions: CompletedSessionLite[],
-  totalSatGuests: number,
-  totalTueGuests: number,
   currentWeek: string,
-  satGuests: GuestEntry[],
-  wedGuests: GuestEntry[]
+  guestData: Partial<Record<Day, GuestEntry[]>>
 ): SessionGroup[] {
   const groups: Record<string, SessionGroup> = {};
 
@@ -201,9 +199,9 @@ function groupAttendance(
       g.perPerson = completed.per_person || (actualCount > 0 ? g.totalCost / actualCount : 0);
     } else {
       const isCurrentWeek = g.week === currentWeek;
-      const guestList = isCurrentWeek ? (g.day === 'saturday' ? satGuests : wedGuests) : [];
+      const guestList = isCurrentWeek ? (guestData[g.day] ?? []) : [];
       g.guests = guestList;
-      const guestsCount = isCurrentWeek ? (g.day === 'saturday' ? totalSatGuests : totalTueGuests) : 0;
+      const guestsCount = guestList.length;
       const totalPeople = g.players.length + guestsCount;
       g.totalPeople = totalPeople;
       g.perPerson = totalPeople > 0 ? g.totalCost / totalPeople : 0;
@@ -270,15 +268,11 @@ export default function HistoryTab() {
     return `${yyyy}-${mm}-${dd}`;
   }, []);
 
-  const totalSatGuests = guestData.saturday.length;
-  const totalTueGuests = guestData.wednesday.length;
-
   // ── Regular sessions ────────────────────────────────────────────────────────
   const regularSessions = useMemo(() => {
     const combined = groupAttendance(
       attendanceData, ratePerCourt, courtData,
-      completedSessions, totalSatGuests, totalTueGuests, currentWeek,
-      guestData.saturday, guestData.wednesday
+      completedSessions, currentWeek, guestData
     );
     // Only show sessions that have actually been completed (i.e. have a matching
     // completed_sessions row, so completedId is set). This is clock-independent:
@@ -286,7 +280,7 @@ export default function HistoryTab() {
     // they never leak into History regardless of timezone or device clock.
     return combined.filter(s => s.completedId != null);
   }, [attendanceData, ratePerCourt, courtData, completedSessions,
-      totalSatGuests, totalTueGuests, currentWeek, guestData]);
+      currentWeek, guestData]);
 
   // ── Completed extra sessions ─────────────────────────────────────────────────
   const completedExtraSessions = useMemo((): ExtraSessionGroup[] => {
@@ -1073,10 +1067,10 @@ export default function HistoryTab() {
       const guestCount = session.guests?.filter(g => g.brought_by === selectedPlayer).length ?? 0;
       const charge = compactCharge ?? (led != null ? Math.abs(led) : session.perPerson * (1 + guestCount));
       return (
-        <div key={key} className={`neon-card ${session.day === 'saturday' ? 'card-cyan' : 'card-lime'}`}>
+        <div key={key} className={`neon-card ${session.day.startsWith('saturday') ? 'card-cyan' : 'card-lime'}`}>
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-sm font-semibold text-slate-100 capitalize">{session.day}</div>
+              <div className="text-sm font-semibold text-slate-100">{getSessionLabel(session.day)}</div>
               <div className="text-xs text-slate-400">{session.date}</div>
             </div>
             <div className="text-right">
@@ -1092,12 +1086,12 @@ export default function HistoryTab() {
     }
 
     return (
-      <div key={key} className={`neon-card ${session.day === 'saturday' ? 'card-cyan' : 'card-lime'}`}>
+      <div key={key} className={`neon-card ${session.day.startsWith('saturday') ? 'card-cyan' : 'card-lime'}`}>
         {/* Header */}
         <div className="flex items-start justify-between mb-2">
           <div>
           <div className="flex items-center gap-2">
-              <div className="text-sm font-semibold text-slate-100 capitalize">{session.day}</div>
+              <div className="text-sm font-semibold text-slate-100">{getSessionLabel(session.day)}</div>
               {session.isDeducted ? (
                 <span className="flex items-center gap-1 text-xs text-emerald-400 bg-emerald-900/30 border border-emerald-700/30 px-2 py-0.5 rounded-full">
                   <Zap size={10} /> Live Log Balanced

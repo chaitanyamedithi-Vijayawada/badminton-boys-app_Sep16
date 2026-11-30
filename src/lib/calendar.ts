@@ -1,9 +1,12 @@
 // ── Add-to-calendar helpers ──────────────────────────────────────────────────
 // Builds a Google Calendar link and an .ics file for a session. Times are the
-// club's wall-clock times in Pacific time; both outputs carry the
-// America/Vancouver zone so they land correctly on any device.
+// club's wall-clock times in the club's time zone (Admin → Play days); both
+// outputs carry that zone so they land correctly on any device.
+import { getClubTimeZone } from './cutoff';
+import { DEFAULT_TIME_ZONE, wallToInstantMs } from './schedule';
 
-export const CLUB_TZ = 'America/Vancouver';
+/** The club's IANA time zone (America/Vancouver unless an admin changed it). */
+export const clubTz = (): string => getClubTimeZone();
 
 // The club's own web address is wherever the app is running.
 function appOrigin(): string {
@@ -80,7 +83,7 @@ export function googleCalendarUrl(ev: CalendarEvent): string | null {
     action: 'TEMPLATE',
     text: ev.title,
     dates: `${start}/${end}`,
-    ctz: CLUB_TZ,
+    ctz: clubTz(),
     details: [ev.description, appOrigin()].filter(Boolean).join('\n\n'),
   });
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
@@ -95,7 +98,7 @@ function icsText(s: string): string {
 // to the 1st Sunday of November. Included so strict clients resolve TZID.
 const VTIMEZONE = [
   'BEGIN:VTIMEZONE',
-  `TZID:${CLUB_TZ}`,
+  `TZID:${DEFAULT_TIME_ZONE}`,
   'BEGIN:DAYLIGHT',
   'TZOFFSETFROM:-0800',
   'TZOFFSETTO:-0700',
@@ -113,10 +116,21 @@ const VTIMEZONE = [
   'END:VTIMEZONE',
 ];
 
+/** "20261128T070000" wall time in `tz` → "20261128T150000Z". */
+function toUtcStamp(local: string, tz: string): string {
+  const m = local.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/)!;
+  const wall = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  return new Date(wallToInstantMs(wall, tz)).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
 export function buildIcs(ev: CalendarEvent, now: Date = new Date()): string | null {
   const start = localStamp(ev.date, ev.start);
   const end = endStamp(ev);
   if (!start || !end) return null;
+  // Pacific keeps its embedded zone rules; any other club zone is written as
+  // exact UTC times, which every calendar app understands.
+  const tz = clubTz();
+  const pacific = tz === DEFAULT_TIME_ZONE;
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
   const url = appOrigin();
   const desc = [ev.description, url].filter(Boolean).join('\n\n');
@@ -126,12 +140,12 @@ export function buildIcs(ev: CalendarEvent, now: Date = new Date()): string | nu
     'PRODID:-//CourtCrew//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    ...VTIMEZONE,
+    ...(pacific ? VTIMEZONE : []),
     'BEGIN:VEVENT',
     `UID:${ev.uid}@${appHost() || 'courtcrew'}`,
     `DTSTAMP:${stamp}`,
-    `DTSTART;TZID=${CLUB_TZ}:${start}`,
-    `DTEND;TZID=${CLUB_TZ}:${end}`,
+    pacific ? `DTSTART;TZID=${DEFAULT_TIME_ZONE}:${start}` : `DTSTART:${toUtcStamp(start, tz)}`,
+    pacific ? `DTEND;TZID=${DEFAULT_TIME_ZONE}:${end}` : `DTEND:${toUtcStamp(end, tz)}`,
     `SUMMARY:${icsText(ev.title)}`,
     `DESCRIPTION:${icsText(desc)}`,
     ...(url ? [`URL:${url}`] : []),

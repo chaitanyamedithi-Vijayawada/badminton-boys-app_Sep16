@@ -1,13 +1,18 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
+import {
+  readPlayDays, readTimeZone, wallClockNow, lastEndedSessionDate, weekKeyForDate,
+  sessionDateForWeek, sessionEndAt, sessionHours as playDayHours, ymd, wallToInstantMs,
+  cleanPlayDays, type PlayDay,
+} from "../_shared/schedule.ts";
 
-// Server-side auto-finalizer for regular (Saturday / Wednesday) sessions.
+// Server-side auto-finalizer for regular weekly sessions (Admin → Play days).
 //
 // Mirrors the client AppContext.completeSession logic EXACTLY — same waitlist
 // ordering, same computeSessionCost / computeFinalizeCharges math, same
 // completed_sessions fields and transaction rows — so balances are identical
 // whether a session is finalized by the client or by this cron. It finalizes
-// the moment the session has ended in Pacific time (no buffer), so the email
+// the moment the session has ended in the club's time zone (no buffer), so the email
 // no longer depends on a member having the app open. After finalizing it
 // triggers send-session-emails so the summary goes out immediately.
 //
@@ -28,9 +33,7 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const SEND_SESSION_EMAILS_URL = `${SUPABASE_URL}/functions/v1/send-session-emails`;
 
-const PACIFIC_TZ = 'America/Vancouver';
-const REGULAR_DAYS = ['saturday', 'wednesday'] as const;
-type Day = typeof REGULAR_DAYS[number];
+type Day = string; // a play-day session id: "saturday", "wednesday", "saturday-2", …
 
 // ── Pure money math (verbatim from src/lib/sessionMath.ts) ─────────────────────
 const round3 = (n: number): number => Math.round(n * 1000) / 1000;
@@ -114,45 +117,19 @@ function computeWaitlist(attendees: Attendee[]) {
   return { courtsOpen, capacity, accepted: ordered.slice(0, acceptedCount), waitlisted: ordered.slice(acceptedCount) };
 }
 
-// ── Pacific-time helpers ──────────────────────────────────────────────────────
-const getPacificNow = () => new Date(new Date().toLocaleString('en-US', { timeZone: PACIFIC_TZ }));
-const pad = (n: number) => String(n).padStart(2, '0');
-
-// The week key for the session most recently played (mirrors
-// constants.getCompletedWeekKey). This is the week finalization records under.
-function getCompletedWeekKey(): string {
-  const now = getPacificNow();
-  const dow = now.getDay();
-  const mondayOffset = dow === 0 ? -6 : 1 - dow;
-  const sat = new Date(now);
-  sat.setHours(0, 0, 0, 0);
-  sat.setDate(sat.getDate() + mondayOffset + 5);
-  return `${sat.getFullYear()}-${pad(sat.getMonth() + 1)}-${pad(sat.getDate())}`;
-}
-// Wednesday is 3 days before the week-key Saturday (UTC-safe date math).
-function wednesdayDate(week: string): string {
-  const [y, m, d] = week.split('-').map(Number);
-  const wed = new Date(Date.UTC(y, m - 1, d - 3));
-  return `${wed.getUTCFullYear()}-${pad(wed.getUTCMonth() + 1)}-${pad(wed.getUTCDate())}`;
-}
-// DST-safe: interpret `dateStr` at h:mi as Pacific wall-clock, return UTC ms.
-function pacificInstantMs(dateStr: string, h: number, mi: number): number {
-  const [y, mo, d] = dateStr.split('-').map(Number);
-  const asUTC = Date.UTC(y, mo - 1, d, h, mi, 0);
-  const seenInPacific = new Date(new Date(asUTC).toLocaleString('en-US', { timeZone: PACIFIC_TZ }));
-  const offset = asUTC - seenInPacific.getTime();
-  return asUTC + offset;
-}
-
 interface DayResult { day: Day; [k: string]: unknown; }
 
-async function processDay(day: Day, settings: Record<string, string>, opts: { dryRun?: boolean; forceWeek?: string }): Promise<DayResult> {
-  const week = opts.forceWeek ?? getCompletedWeekKey();
-  const sessionDate = day === 'saturday' ? week : wednesdayDate(week);
+async function processDay(pd: PlayDay, settings: Record<string, string>, opts: { dryRun?: boolean; forceWeek?: string }): Promise<DayResult> {
+  const day = pd.id;
+  const tz = readTimeZone(settings);
+  // The week of this play day's most recent session that has ended (mirrors
+  // AppContext.completeSession → getCompletedWeekKey(day)).
+  const week = opts.forceWeek ?? weekKeyForDate(lastEndedSessionDate(pd, wallClockNow(tz)));
+  const sessionDay = sessionDateForWeek(week, day);
+  const sessionDate = ymd(sessionDay);
 
-  // Guard 1: never finalize before the session has ended in Pacific (no buffer).
-  const endHour = day === 'saturday' ? 9 : (Number(settings['wed_end_hour']) || 20);
-  if (!opts.dryRun && Date.now() < pacificInstantMs(sessionDate, endHour, 0)) {
+  // Guard 1: never finalize before the session has ended (no buffer).
+  if (!opts.dryRun && Date.now() < wallToInstantMs(sessionEndAt(sessionDay, pd), tz)) {
     return { day, skipped: 'not_ended' };
   }
 
@@ -206,7 +183,12 @@ async function processDay(day: Day, settings: Record<string, string>, opts: { dr
   const autoCourtsCount = wait.courtsOpen;
   const autoCourtsList = Array.from({ length: autoCourtsCount }, (_, i) => i + 1);
   const totalPeople = goingPlayers.length + guests.length;
-  const sessionHours = Number(settings[`session_hours_${week}_${day}`]) || 2;
+  // Same default as the app (cutoff.defaultSessionHours): the session length
+  // once admins saved their own play days, otherwise the original flat 2 h.
+  let savedSchedule = false;
+  try { savedSchedule = cleanPlayDays(JSON.parse(settings['play_days'] || '[]')).length > 0; } catch { /* default */ }
+  const defaultHours = savedSchedule && playDayHours(pd) > 0 ? Math.round(playDayHours(pd) * 100) / 100 : 2;
+  const sessionHours = Number(settings[`session_hours_${week}_${day}`]) || defaultHours;
   const split = parseCourtSplit(settings[`court_split_${day}`]);
   const ratePerCourt = settings['court_rate'] ? parseFloat(settings['court_rate']) * 2 : 45.40;
 
@@ -277,8 +259,10 @@ Deno.serve(async (req: Request) => {
   const settings: Record<string, string> = {};
   (settingRows ?? []).forEach((s: { key: string; value: string }) => { settings[s.key] = s.value; });
 
+  const playDays = readPlayDays(settings);
+
   if (body?.dryRun) {
-    const days = body.day ? [body.day as Day] : [...REGULAR_DAYS];
+    const days = body.day ? playDays.filter(p => p.id === body.day) : playDays;
     const results: DayResult[] = [];
     for (const d of days) results.push(await processDay(d, settings, { dryRun: true, forceWeek: body.week as string | undefined }));
     return new Response(JSON.stringify({ dryRun: true, results }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -286,7 +270,7 @@ Deno.serve(async (req: Request) => {
 
   const results: DayResult[] = [];
   let anyFinalized = false;
-  for (const d of REGULAR_DAYS) {
+  for (const d of playDays) {
     const r = await processDay(d, settings, {});
     results.push(r);
     if (r.finalized) anyFinalized = true;
