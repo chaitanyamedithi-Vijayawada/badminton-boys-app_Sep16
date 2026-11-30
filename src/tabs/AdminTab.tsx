@@ -12,6 +12,7 @@ import type { Day, Player, PlayerTransfer } from '../types';
 import PlayerAvatar from '../components/PlayerAvatar';
 import LowBalanceReminders from '../components/admin/LowBalanceReminders';
 import CourtHoursAlert from '../components/admin/CourtHoursAlert';
+import MoneySentLog from '../components/admin/MoneySentLog';
 
 import { notifyBroadcast, notifyTopUpConfirmed } from '../lib/notifications';
 
@@ -1212,6 +1213,7 @@ export default function AdminTab() {
         </div>
       </div>
       <PendingPayments />
+      <MoneySentLog />
       <AllBalances />
       <button
         onClick={() => {
