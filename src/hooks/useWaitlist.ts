@@ -1,7 +1,7 @@
 // src/hooks/useWaitlist.ts
 //
 // React hook that computes the accepted/waitlisted split for a given day
-// (saturday or wednesday). Pulls RSVPs, guests, and voted-at timestamps from
+// (a play-day session id). Pulls RSVPs, guests, and voted-at timestamps from
 // AppContext and feeds them into `computeWaitlist`.
 //
 // Usage:

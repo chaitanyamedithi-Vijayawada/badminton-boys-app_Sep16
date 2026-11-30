@@ -1,4 +1,5 @@
 import { functionHeaders } from './auth';
+import { getSessionLabel } from './cutoff';
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
 
 async function postNotification(body: Record<string, unknown>) {
@@ -37,8 +38,8 @@ async function sendPushToPlayer(playerName: string, title: string, message: stri
 }
 
 // Notify a player who just moved off the waitlist into an accepted spot.
-export async function notifyWaitlistPromoted(playerName: string, day: 'saturday' | 'wednesday') {
-  const label = day === 'saturday' ? 'Saturday' : 'Wednesday';
+export async function notifyWaitlistPromoted(playerName: string, day: string) {
+  const label = getSessionLabel(day);
   await sendPushToPlayer(
     playerName,
     "🏸 You're in!",
@@ -48,8 +49,8 @@ export async function notifyWaitlistPromoted(playerName: string, day: 'saturday'
 
 // Notify a player who got bumped from an accepted spot back onto the waitlist
 // (e.g. a court closed when the lineup shrank).
-export async function notifyWaitlistDemoted(playerName: string, day: 'saturday' | 'wednesday') {
-  const label = day === 'saturday' ? 'Saturday' : 'Wednesday';
+export async function notifyWaitlistDemoted(playerName: string, day: string) {
+  const label = getSessionLabel(day);
   await sendPushToPlayer(
     playerName,
     '📋 Moved to the waitlist',
@@ -58,7 +59,7 @@ export async function notifyWaitlistDemoted(playerName: string, day: 'saturday' 
 }
 
 export async function notifyRsvp(playerName: string, day: string, status: 'going' | 'skip', totalGoing: number) {
-  const dayLabel = day === 'saturday' ? 'Saturday' : 'Wednesday';
+  const dayLabel = getSessionLabel(day);
   if (status === 'going') {
     await sendPush(
       `🏸 ${playerName} is joining ${dayLabel}!`,

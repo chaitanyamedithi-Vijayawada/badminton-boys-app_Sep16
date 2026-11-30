@@ -1,5 +1,6 @@
-import { PlayerColor } from '../types';
-import { getPacificNow } from './cutoff';
+import { PlayerColor, type Day } from '../types';
+import { getPacificNow, getPlayDay, getPlayDays } from './cutoff';
+import { WEEKDAYS, weekKeyForDate, upcomingWeekKey, lastEndedSessionDate, sessionDateForWeek, ymd } from './schedule';
 
 export const COLORS: PlayerColor[] = [
   { bg: 'rgba(29,158,117,0.2)', fg: '#5DCAA5' },
@@ -72,91 +73,46 @@ export function courtSplitTotalHours(split: CourtSplit | null): number {
 }
 
 export function getWeekKey(): string {
-  // Anchored to Pacific time so the week is identical for every player
-  // regardless of their device's timezone.
-  const now = getPacificNow();
-  const day = now.getDay();
-  const daysUntilSat = (6 - day + 7) % 7;
-  const thisSat = new Date(now);
-  thisSat.setDate(now.getDate() + daysUntilSat);
-  const yyyy = thisSat.getFullYear();
-  const mm = String(thisSat.getMonth() + 1).padStart(2, '0');
-  const dd = String(thisSat.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  // Anchored to the club's time zone so the week is identical for every
+  // player regardless of their device's timezone: the coming Saturday.
+  return weekKeyForDate(getPacificNow());
 }
 
-// The week key of the upcoming Sat/Wed session for a given day type. Unlike
-// getWeekKey(), this ROLLS FORWARD 7 days as soon as the day's session end
-// time has passed in Pacific — so Wednesday's tab immediately advances to
-// next week's Wednesday after this Wednesday ends 8 PM Pacific, and same
-// for Saturday after 9 AM. Used by the Home tab for RSVP display/writes,
-// guest inserts, and settings lookups so the "voting window" is 6 days
-// wide instead of 2. Cutoffs/finalize/history continue to use getWeekKey()
-// so those behaviors are unchanged.
-export function getUpcomingSessionWeekKey(day: 'saturday' | 'wednesday'): string {
-  const now = getPacificNow();
-  const dow = now.getDay();
-  const thisSat = new Date(now);
-  thisSat.setHours(0, 0, 0, 0);
-  const daysUntilSat = (6 - dow + 7) % 7;
-  thisSat.setDate(thisSat.getDate() + daysUntilSat);
-
-  // Session end time in Pacific — Sat 9 AM, Wed 8 PM.
-  const thisSessionDate = new Date(thisSat);
-  if (day === 'wednesday') thisSessionDate.setDate(thisSat.getDate() - 3);
-  const sessionEnd = new Date(thisSessionDate);
-  if (day === 'saturday') sessionEnd.setHours(9, 0, 0, 0);
-  else                    sessionEnd.setHours(20, 0, 0, 0);
-
-  // Roll forward the week's Saturday only once this day's session ended at
-  // least 2 hours ago — i.e. when it finalizes. Keeping the just-played
-  // session in view for the full 2-hour window is what makes the review/edit
-  // window usable (add/remove players, then finalize) instead of the session
-  // vanishing the moment it ends.
- if (now.getTime() >= sessionEnd.getTime() + 2 * 60 * 60 * 1000) {
-    thisSat.setDate(thisSat.getDate() + 7);
-  }
-  const yyyy = thisSat.getFullYear();
-  const mm = String(thisSat.getMonth() + 1).padStart(2, '0');
-  const dd = String(thisSat.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+// The week key of the upcoming session for a play day. Unlike getWeekKey(),
+// this ROLLS FORWARD a week once the day's session ended 2 hours ago, so the
+// just-played session stays in view for the review window and then the tab
+// moves on to next week's session. Used by the Home tab for RSVP
+// display/writes, guest inserts, and settings lookups.
+export function getUpcomingSessionWeekKey(day: Day): string {
+  return upcomingWeekKey(getPlayDay(day), getPacificNow());
 }
 
-// The week key for the session that was most recently played (or is being
-// played right now). This is the week key used for finalization and
-// alreadyCompleted checks. On Sunday (dow 0) it points to the Saturday that
-// just passed, not next Saturday — so a session finalized on Sunday is
-// recorded against the correct week. This must match getCurrentWeekKey() in
-// cutoff.ts.
-export function getCompletedWeekKey(): string {
+// The week key for the most recently ended session of `day` (or today's
+// session once it has ended). Used for finalization and alreadyCompleted
+// checks so a session is recorded against the week it was played in.
+export function getCompletedWeekKey(day?: Day): string {
   const now = getPacificNow();
+  if (day) return weekKeyForDate(lastEndedSessionDate(getPlayDay(day), now));
+  // No day given: Saturday of the current Monday–Sunday week (legacy).
   const dow = now.getDay(); // 0=Sun … 6=Sat
   const mondayOffset = dow === 0 ? -6 : 1 - dow;
   const sat = new Date(now);
   sat.setHours(0, 0, 0, 0);
   sat.setDate(sat.getDate() + mondayOffset + 5);
-  const yyyy = sat.getFullYear();
-  const mm = String(sat.getMonth() + 1).padStart(2, '0');
-  const dd = String(sat.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  return ymd(sat);
 }
 
-
+/** Date of the upcoming session for a play day, in lockstep with the roster week. */
+export function getUpcomingSessionDate(day: Day): Date {
+  return sessionDateForWeek(getUpcomingSessionWeekKey(day), day);
+}
 
 export function getNextWeekday(dayNum: number): Date {
-  // For Saturday (6) and Wednesday (3), derive the date directly from
-  // getUpcomingSessionWeekKey so the displayed date is ALWAYS in lockstep with
-  // the roster, tab, and cutoff (which roll forward at end + 2h). Votes are
-  // written under getUpcomingSessionWeekKey, so this is the correct anchor —
-  // getWeekKey (which only rolls after Saturday) would drift and show the wrong
-  // session date / a false "Ongoing" in the 2-hour window after a session ends.
-  if (dayNum === 6 || dayNum === 3) {
-    const [y, m, d] = getUpcomingSessionWeekKey(dayNum === 6 ? 'saturday' : 'wednesday')
-      .split('-').map(Number);
-    const dt = new Date(y, m - 1, d);        // the week-key Saturday (Pacific wall date)
-    if (dayNum === 3) dt.setDate(dt.getDate() - 3); // Wednesday is 3 days before
-    return dt;
-  }
+  // A play day: derive the date from getUpcomingSessionWeekKey so the
+  // displayed date is ALWAYS in lockstep with the roster, tab, and cutoff.
+  const name = WEEKDAYS[dayNum];
+  const pd = name ? getPlayDays().find(p => p.day === name) : undefined;
+  if (pd) return getUpcomingSessionDate(pd.id);
 
   // Generic fallback for any other weekday.
   const today = getPacificNow();

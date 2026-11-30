@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { getClubTimeZone } from '../lib/cutoff';
 // FeesTab.tsx and HomeTab.tsx — change back to:
 import { useFunds } from '../hooks/useFunds';
 import { recentStatement } from '../lib/fundHolder';
@@ -761,9 +762,15 @@ function classifySubject(t: Transaction): { label: string; color: string } {
   }
   if (/adjustment/i.test(note)) return { label: 'Adjustment', color: SUBJECT_COLOR.adj };
   if (t.type === 'misc_charge') return { label: note || 'Misc charge', color: SUBJECT_COLOR.misc };
-  if (/saturday/i.test(note)) return { label: 'Saturday badminton', color: SUBJECT_COLOR.sat };
-  if (/wednesday/i.test(note)) return { label: 'Wednesday badminton', color: SUBJECT_COLOR.mid };
-  if (/tuesday/i.test(note)) return { label: 'Tuesday badminton', color: SUBJECT_COLOR.mid };
+  // Regular session charges name their play day ("… · saturday", "… · monday-2").
+  const wd = note.match(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i);
+  if (wd) {
+    const day = wd[1].toLowerCase();
+    return {
+      label: `${day.charAt(0).toUpperCase()}${day.slice(1)} badminton`,
+      color: day === 'saturday' || day === 'sunday' ? SUBJECT_COLOR.sat : SUBJECT_COLOR.mid,
+    };
+  }
   return { label: LABELS[t.type] ?? t.type, color: SUBJECT_COLOR.misc };
 }
 
@@ -772,14 +779,14 @@ const fmtDateShort = (d: string): string => {
   const m = d.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const date = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(d);
   return date.toLocaleDateString('en-US', {
-    month: 'short', day: 'numeric', ...(m ? {} : { timeZone: 'America/Vancouver' }),
+    month: 'short', day: 'numeric', ...(m ? {} : { timeZone: getClubTimeZone() }),
   });
 };
 
 // Pacific "YYYY-MM" bucket for a timestamp, so months group by the club's TZ.
 const monthKeyOf = (iso: string): string => {
   const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Vancouver', year: 'numeric', month: '2-digit',
+    timeZone: getClubTimeZone(), year: 'numeric', month: '2-digit',
   }).formatToParts(new Date(iso));
   const y = parts.find(p => p.type === 'year')?.value ?? '';
   const m = parts.find(p => p.type === 'month')?.value ?? '';

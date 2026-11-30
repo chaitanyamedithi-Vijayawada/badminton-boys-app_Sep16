@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { getCaller, isTrustedAdmin } from "../_shared/security.ts";
 import { clubLine, getClub, type Club } from "../_shared/club.ts";
+import { dayLabel as weekdayLabel, shortDayLabel } from "../_shared/schedule.ts";
 
 // Only club players can receive mail from this function, so it can't be used
 // to send email from our domain to arbitrary addresses.
@@ -197,7 +198,7 @@ function topUpTarget(recipientEmail: string): string {
 }
 
 function sessionEmailHtml(p: SessionEmailPayload, recipientEmail: string): string {
-  const dayLabel = p.day.charAt(0).toUpperCase() + p.day.slice(1);
+  const dayLabel = weekdayLabel(p.day);
   const dateFormatted = new Date(p.sessionDate + "T12:00:00").toLocaleDateString("en-US", {
     weekday: "long", year: "numeric", month: "long", day: "numeric",
   });
@@ -395,7 +396,7 @@ function monthlyEmailHtml(p: MonthlyEmailPayload, recipientEmail: string): strin
   const balColor = balanceColor(p.currentBalance);
   const sessionRows = p.sessionDetails.map(s => {
     const dateStr = new Date(s.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    const dayLabel = s.day === "saturday" ? "Sat" : "Wed";
+    const dayLabel = shortDayLabel(s.day);
     const guestNote = s.guests > 0 ? ` <span style="color:#f59e0b;font-size:11px;">(+${s.guests} guest)</span>` : "";
     const charged = s.perPerson * (1 + s.guests);
     return `<tr>
@@ -579,7 +580,7 @@ Deno.serve(async (req: Request) => {
     const recipientEmail: string = recipientRow?.value ?? "";
 
     if (payload.type === "session") {
-      const dayLabel = payload.day.charAt(0).toUpperCase() + payload.day.slice(1);
+      const dayLabel = weekdayLabel(payload.day);
       subject = `🏸 ${dayLabel} session done — ${payload.totalDeducted.toFixed(2)} deducted · Balance: ${payload.newBalance.toFixed(2)}`;
       html = sessionEmailHtml(payload, recipientEmail);
     } else if (payload.type === "monthly") {

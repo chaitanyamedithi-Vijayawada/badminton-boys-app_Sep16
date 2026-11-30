@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
+import { readPlayDays, playDayFor, formatTimeRange } from "../_shared/schedule.ts";
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -11,7 +12,7 @@ const SEND_EMAIL_URL = `${Deno.env.get('SUPABASE_URL')}/functions/v1/send-email`
 // send-email refuse the public anon key.
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
-// Auto-sends the summary email for a regular (Saturday/Wednesday) session once
+// Auto-sends the summary email for a regular (weekly play-day) session once
 // it has been finalized (by finalize-regular-sessions, the client, or the admin
 // "Log past session" tool). This ONLY emails — it never finalizes or charges,
 // so balances stay owned entirely by the finalize path. Dedup via
@@ -54,7 +55,7 @@ Deno.serve(async (req: Request) => {
         { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
 
-    // Settings (for Wednesday session time) + balances (from the full ledger).
+    // Settings (for session times) + balances (from the full ledger).
     const { data: settingRows } = await supabase.from('settings').select('key, value');
     const settings: Record<string, string> = {};
     (settingRows ?? []).forEach((s: { key: string; value: string }) => { settings[s.key] = s.value; });
@@ -85,13 +86,9 @@ Deno.serve(async (req: Request) => {
       const perPerson = Number(cs.per_person);
       const sessionDate = cs.session_date ?? '';
 
-      let sessionTime = '7:00 AM – 9:00 AM';
-      if (day === 'wednesday') {
-        try {
-          const wedTime = JSON.parse(settings.wed_time || '{}');
-          if (wedTime.start && wedTime.end) sessionTime = `${wedTime.start} – ${wedTime.end}`;
-        } catch { /* fallback */ }
-      }
+      // Times from Admin → Play days (a removed play day just shows no time).
+      const pd = playDayFor(readPlayDays(settings), day);
+      const sessionTime = pd ? formatTimeRange(pd) : '';
 
       const hoursPlayed = cs.courts_count * (cs.session_hours ?? 2);
       const allPlayers = [...sessionPlayers, ...sessionGuests.map(g => g.name)];

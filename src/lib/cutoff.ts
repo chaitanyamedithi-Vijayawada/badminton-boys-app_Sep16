@@ -1,7 +1,46 @@
 import type { Day } from '../types';
+import {
+  DEFAULT_PLAY_DAYS, DEFAULT_TIME_ZONE, type PlayDay,
+  wallClockNow, ymd, upcomingSessionDate, sessionStartAt, sessionEndAt,
+  cutoffAt, cutoffLabel, isVotingWindowOpen, lastEndedSessionDate,
+  readPlayDays, readTimeZone, playDayFor, sessionHours, cleanPlayDays, weekdayOfId, sessionLabel,
+} from './schedule';
 
-const PACIFIC_TZ = 'America/Vancouver';
+// ── Active club schedule ─────────────────────────────────────────────────────
+// Set from the settings table by AppContext.loadSettings(); until then the
+// original schedule (Sat + Wed, Vancouver) applies.
+let activePlayDays: PlayDay[] = DEFAULT_PLAY_DAYS.map(d => ({ ...d }));
+let activeTimeZone = DEFAULT_TIME_ZONE;
+let hasSavedSchedule = false;
 
+export function applyClubSchedule(settings: Record<string, string | undefined>): void {
+  activePlayDays = readPlayDays(settings);
+  try { hasSavedSchedule = cleanPlayDays(JSON.parse(settings.play_days || '[]')).length > 0; } catch { hasSavedSchedule = false; }
+  activeTimeZone = readTimeZone(settings);
+}
+
+/** The club's play days, in display order. */
+export function getPlayDays(): PlayDay[] {
+  return activePlayDays;
+}
+
+/** The play day config for `day` (falls back to a default so callers never crash). */
+export function getPlayDay(day: Day): PlayDay {
+  return playDayFor(activePlayDays, day)
+    ?? playDayFor(DEFAULT_PLAY_DAYS, day)
+    ?? { id: day, day: weekdayOfId(day) ?? 'saturday', start: '18:00', end: '20:00', cutoffDaysBefore: 1, cutoffTime: '18:00' };
+}
+
+/** "Saturday", or "Saturday 6:00 PM" when the club plays twice that day. */
+export function getSessionLabel(day: Day): string {
+  return sessionLabel(getPlayDay(day), activePlayDays);
+}
+
+export function getClubTimeZone(): string {
+  return activeTimeZone;
+}
+
+// ── Trusted clock ────────────────────────────────────────────────────────────
 let serverOffsetMs = 0;
 let offsetFetched = false;
 
@@ -23,111 +62,59 @@ export async function fetchServerTimeOffset(): Promise<void> {
   }
 }
 
-function getNowPacific(): Date {
-  const trustedNow = new Date(Date.now() + serverOffsetMs);
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: PACIFIC_TZ,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-    hour12: false,
-  }).formatToParts(trustedNow);
-  const map: Record<string, string> = {};
-  for (const p of parts) if (p.type !== 'literal') map[p.type] = p.value;
-  const hour = map.hour === '24' ? '00' : map.hour;
-  return new Date(
-    Number(map.year), Number(map.month) - 1, Number(map.day),
-    Number(hour), Number(map.minute), Number(map.second)
-  );
-}
-
+/** Now, as a wall-clock Date in the club's time zone. */
 export function getPacificNow(): Date {
-  return getNowPacific();
+  return wallClockNow(activeTimeZone, Date.now() + serverOffsetMs);
 }
 
-function formatYMD(d: Date): string {
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
+/** Alias with a club-neutral name. */
+export const getClubNow = getPacificNow;
 
+// ── Weeks ────────────────────────────────────────────────────────────────────
+
+/** Saturday of the current Monday–Sunday week (admin "this week" panels). */
 export function getCurrentWeekKey(): string {
-  const now = getNowPacific();
+  const now = getPacificNow();
   const dow = now.getDay();
   const sat = new Date(now);
   sat.setHours(0, 0, 0, 0);
   const mondayOffset = dow === 0 ? -6 : 1 - dow;
   sat.setDate(sat.getDate() + mondayOffset + 5);
-  return formatYMD(sat);
+  return ymd(sat);
 }
 
 export function getCurrentWeekRange(): { start: string; end: string } {
-  const now = getNowPacific();
+  const now = getPacificNow();
   const dow = now.getDay();
   const monday = new Date(now);
   monday.setHours(0, 0, 0, 0);
   monday.setDate(monday.getDate() + (dow === 0 ? -6 : 1 - dow));
   const sunday = new Date(monday);
   sunday.setDate(monday.getDate() + 6);
-  return { start: formatYMD(monday), end: formatYMD(sunday) };
+  return { start: ymd(monday), end: ymd(sunday) };
 }
 
+// The session the withdraw cutoff / voting gates track: rolls to next week
+// as soon as this week's session ENDS (the roster rolls 2 hours later).
 function getCurrentSessionDate(day: Day): Date {
-  const now = getNowPacific();
-  const dow = now.getDay();
-  const sat = new Date(now);
-  sat.setHours(0, 0, 0, 0);
-
-  const daysUntilSat = (6 - dow + 7) % 7;
-  sat.setDate(sat.getDate() + daysUntilSat);
-
-  // This week's session date for `day` (Wednesday is 3 days before Saturday).
-  const session = new Date(sat);
-  if (day === 'wednesday') session.setDate(sat.getDate() - 3);
-
-  // Roll forward to next week once this session has ENDED, so the withdraw
-  // cutoff, voting-closed, and session-ended gates track the SAME upcoming
-  // session that the roster and displayed date (getUpcomingSessionWeekKey /
-  // getNextWeekday) already point to. Without this, from session-end until the
-  // next session these gates stayed pinned to the session that just passed, so
-  // an upcoming card wrongly showed "Voting closed" / "Session ended" / a
-  // withdraw cutoff that had already lapsed. End hours (Sat 9AM, Wed 8PM) are
-  // kept identical to getUpcomingSessionWeekKey so the two stay in lockstep.
-  const sessionEnd = new Date(session);
-  sessionEnd.setHours(day === 'saturday' ? 9 : 20, 0, 0, 0);
-  if (now.getTime() >= sessionEnd.getTime()) {
-    session.setDate(session.getDate() + 7);
-  }
-  return session;
+  return upcomingSessionDate(getPlayDay(day), getPacificNow(), 0);
 }
 
-function getNextSessionDate(day: Day): Date {
-  return getCurrentSessionDate(day);
+/** Date of the most recent session of `day` that has ended. */
+export function getLastEndedSessionDate(day: Day): Date {
+  return lastEndedSessionDate(getPlayDay(day), getPacificNow());
 }
 
-function getCutoffDate(day: Day): Date {
-  const session = getNextSessionDate(day);
-  const cutoff = new Date(session);
-  if (day === 'saturday') {
-    cutoff.setDate(session.getDate() - 2); // Thursday
-    cutoff.setHours(18, 0, 0, 0);          // 6:00 PM
-  } else {
-    cutoff.setDate(session.getDate() - 1); // Wednesday
-    cutoff.setHours(17, 0, 0, 0);          // 5:00 PM
-  }
-  return cutoff;
-}
+// ── Gates ────────────────────────────────────────────────────────────────────
 
-export function isSessionEndPassed(day: Day, satEndHour = 9, wedEndHour = 20): boolean {
-  const now = getNowPacific();
-  const sessionDate = getCurrentSessionDate(day);
-  const sessionEnd = new Date(sessionDate);
-  sessionEnd.setHours(day === 'saturday' ? satEndHour : wedEndHour, 0, 0, 0);
-  return now.getTime() >= sessionEnd.getTime();
+export function isSessionEndPassed(day: Day): boolean {
+  const now = getPacificNow();
+  const end = sessionEndAt(getCurrentSessionDate(day), getPlayDay(day));
+  return now.getTime() >= end.getTime();
 }
 
 export function isExtraSessionEnded(sessionDate: string, endTime: string): boolean {
-  const now = getNowPacific();
+  const now = getPacificNow();
   const [y, mo, d] = sessionDate.split('-').map(Number);
   const [h, mi] = endTime.split(':').map(Number);
   const nowWall = now.getFullYear() * 100000000 + (now.getMonth() + 1) * 1000000
@@ -137,7 +124,7 @@ export function isExtraSessionEnded(sessionDate: string, endTime: string): boole
 }
 
 export function isExtraCutoffPassed(cutoffTime: string): boolean {
-  const now = getNowPacific();
+  const now = getPacificNow();
   const cutoff = new Date(cutoffTime);
   if (isNaN(cutoff.getTime())) return false;
   const nowWall = now.getFullYear() * 100000000 + (now.getMonth() + 1) * 1000000
@@ -147,50 +134,27 @@ export function isExtraCutoffPassed(cutoffTime: string): boolean {
   return nowWall > cutoffWall;
 }
 
-export function isVotingClosed(day: Day, satStartHour = 7, wedStartHour = 18): boolean {
-  const now = getNowPacific();
-  const session = getNextSessionDate(day);
-  const startHour = day === 'saturday' ? satStartHour : wedStartHour;
-  const sessionStart = new Date(session);
-  sessionStart.setHours(startHour, 0, 0, 0);
-  const msUntilStart = sessionStart.getTime() - now.getTime();
-  return msUntilStart <= 24 * 60 * 60 * 1000;
+/** True within 24 hours of the session start. */
+export function isVotingClosed(day: Day): boolean {
+  const now = getPacificNow();
+  const start = sessionStartAt(getCurrentSessionDate(day), getPlayDay(day));
+  return start.getTime() - now.getTime() <= 24 * 60 * 60 * 1000;
 }
 
-// Voting-window gates.
-// Voting for the next session opens at 4:00 AM Pacific on the day AFTER the
-// most recent session of that type. Between session-end and 4 AM, the tab
-// shows the just-completed session's recap instead of active RSVP.
-//   - Saturday session (Sat morning) → voting opens Sunday 4 AM
-//   - Wednesday session (Wed 6-8 PM) → voting opens Thursday 4 AM
-const VOTING_OPEN_HOUR = 4;   // 4 AM Pacific
-
-export function isSaturdayVotingOpen(): boolean {
-  const now = getNowPacific();
-  const dow = now.getDay();      // 0=Sun … 6=Sat
-  if (dow === 6) return false;
-  if (dow === 0 && now.getHours() < VOTING_OPEN_HOUR) return false;
-  return true;
-}
-
-export function isWednesdayVotingOpen(): boolean {
-  const now = getNowPacific();
-  const dow = now.getDay();      // 0=Sun … 6=Sat
-  if (dow === 3) return false;
-  if (dow === 4 && now.getHours() < VOTING_OPEN_HOUR) return false;
-  return true;
+// Voting for the next session opens at 4:00 AM on the day AFTER a session of
+// that type, and is closed on the session day itself.
+export function isDayVotingOpen(day: Day): boolean {
+  return isVotingWindowOpen(getPlayDay(day), getPacificNow());
 }
 
 export function isCutoffPassed(day: Day): boolean {
-  const now = getNowPacific();
-  return now > getCutoffDate(day);
+  const now = getPacificNow();
+  return now > cutoffAt(getCurrentSessionDate(day), getPlayDay(day));
 }
 
 export function getCutoffInfo(day: Day): { passed: boolean; label: string; deadline: string } {
   const passed = isCutoffPassed(day);
-  const dayName = day === 'saturday' ? 'Thursday' : 'Tuesday';
-  const time = day === 'saturday' ? '6:00 PM' : '5:00 PM';
-  const deadline = `${dayName} ${time}`;
+  const deadline = cutoffLabel(getPlayDay(day));
   const label = passed
     ? `Withdraw cutoff passed (${deadline}) — you can still join!`
     : `Withdraw by ${deadline} · After this you cannot cancel`;
@@ -201,17 +165,20 @@ export function getCutoffLabel(day: Day): string {
   return getCutoffInfo(day).label;
 }
 
-export function minutesSinceSessionEnd(day: Day, satEndHour = 9, wedEndHour = 20): number {
-  const now = getNowPacific();
-  const dow = now.getDay();
-  const targetDow = day === 'saturday' ? 6 : 3;
-  const endHour = day === 'saturday' ? satEndHour : wedEndHour;
-  const daysSince = (dow - targetDow + 7) % 7;
-  const lastSession = new Date(now);
-  lastSession.setDate(now.getDate() - daysSince);
-  lastSession.setHours(endHour, 0, 0, 0);
-  if (lastSession.getTime() > now.getTime()) {
-    lastSession.setDate(lastSession.getDate() - 7);
-  }
-  return Math.floor((now.getTime() - lastSession.getTime()) / 60000);
+export function minutesSinceSessionEnd(day: Day): number {
+  const now = getPacificNow();
+  const pd = getPlayDay(day);
+  const end = sessionEndAt(lastEndedSessionDate(pd, now), pd);
+  return Math.floor((now.getTime() - end.getTime()) / 60000);
+}
+
+/**
+ * Default hours billed per court for a regular session when the admin has
+ * not set them for that week. Clubs that saved their own play days bill the
+ * session length; the original schedule keeps its flat 2 hours.
+ */
+export function defaultSessionHours(day: Day): number {
+  if (!hasSavedSchedule) return 2;
+  const hrs = sessionHours(getPlayDay(day));
+  return hrs > 0 ? Math.round(hrs * 100) / 100 : 2;
 }
