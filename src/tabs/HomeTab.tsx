@@ -1274,7 +1274,7 @@ export default function HomeTab() {
     if (!parsed || parsed <= 0) { showToast('Enter a valid amount'); return; }
     setSubmitting(true);
     await supabase.from('player_transfers').insert({
-      player_name: myName, amount: parsed, recipient: settings.payment_recipient_name || 'Arun', method: 'Interac', status: 'pending',
+      player_name: myName, amount: parsed, recipient: settings.payment_recipient_name || '', method: 'Interac', status: 'pending',
     });
     await loadPlayerTransfers();
     notifyTransferSubmitted(myName, parsed);
@@ -1325,7 +1325,7 @@ export default function HomeTab() {
           {!myPendingTransfer && (
             <div className="border-t border-slate-700/40 pt-3">
               <div className="text-xs text-slate-500 mb-2">
-                Send payment via Interac e-Transfer to {settings.payment_recipient_name || 'Arun'}, then notify below
+                Send payment via Interac e-Transfer to {settings.payment_recipient_name || 'an admin'}, then notify below
               </div>
               <div className="flex items-center gap-2 bg-slate-800/60 border border-slate-700/40 rounded-xl px-3 py-2 mb-2">
                 <div className="w-6 h-6 rounded-full bg-emerald-900/50 border border-emerald-700/40 flex items-center justify-center flex-shrink-0">
@@ -1333,7 +1333,7 @@ export default function HomeTab() {
                 </div>
                 <div className="min-w-0">
                   <div className="text-[10px] text-slate-500 leading-none mb-0.5">Interac e-Transfer</div>
-                  <div className="text-xs font-semibold text-slate-200 truncate">{settings.payment_recipient_email || 'arun.gedela@gmail.com'}</div>
+                  <div className="text-xs font-semibold text-slate-200 truncate">{settings.payment_recipient_email || ''}</div>
                 </div>
               </div>
               <div className="flex gap-2">
@@ -1463,7 +1463,7 @@ export default function HomeTab() {
               <div style={{ fontSize: 36, fontWeight: 800, color: '#7c5cff', marginBottom: 4 }}>
                 ${parseFloat(customAmount).toFixed(2)}
               </div>
-              <div style={{ fontSize: 12, color: '#475569' }}>to {settings.payment_recipient_name || 'Arun'} · {settings.payment_recipient_email || 'arun.gedela@gmail.com'}</div>
+              <div style={{ fontSize: 12, color: '#475569' }}>to {settings.payment_recipient_name || 'an admin'} · {settings.payment_recipient_email || ''}</div>
 
               <div style={{
                 margin: '16px 0',

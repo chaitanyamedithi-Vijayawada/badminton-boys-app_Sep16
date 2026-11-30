@@ -186,7 +186,12 @@ function balanceColor(balance: number): string {
   return "#22c55e";
 }
 
-function sessionEmailHtml(p: SessionEmailPayload): string {
+// Where to send an Interac top-up, from the payment_recipient_email setting.
+function topUpTarget(recipientEmail: string): string {
+  return recipientEmail ? `<strong>${escapeHtml(recipientEmail)}</strong>` : "an admin";
+}
+
+function sessionEmailHtml(p: SessionEmailPayload, recipientEmail: string): string {
   const dayLabel = p.day.charAt(0).toUpperCase() + p.day.slice(1);
   const dateFormatted = new Date(p.sessionDate + "T12:00:00").toLocaleDateString("en-US", {
     weekday: "long", year: "numeric", month: "long", day: "numeric",
@@ -209,7 +214,7 @@ function sessionEmailHtml(p: SessionEmailPayload): string {
   ).join("");
 
   const lowBalWarning = p.newBalance < 15
-  ? `<div style="margin-top:16px;background:#1c0a0a;border:1px solid #7f1d1d;border-radius:10px;padding:12px 14px;font-size:13px;color:#fca5a5;">⚠️ Your balance is low. Please send money via Interac e-Transfer to <strong>arun.gedela@gmail.com</strong> to top up.</div>`
+  ? `<div style="margin-top:16px;background:#1c0a0a;border:1px solid #7f1d1d;border-radius:10px;padding:12px 14px;font-size:13px;color:#fca5a5;">⚠️ Your balance is low. Please send money via Interac e-Transfer to ${topUpTarget(recipientEmail)} to top up.</div>`
     : "";
 
   return `<!DOCTYPE html>
@@ -381,7 +386,7 @@ function topUpEmailHtml(p: TopUpEmailPayload): string {
 </html>`;
 }
 
-function monthlyEmailHtml(p: MonthlyEmailPayload): string {
+function monthlyEmailHtml(p: MonthlyEmailPayload, recipientEmail: string): string {
   const balColor = balanceColor(p.currentBalance);
   const sessionRows = p.sessionDetails.map(s => {
     const dateStr = new Date(s.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
@@ -498,7 +503,7 @@ function monthlyEmailHtml(p: MonthlyEmailPayload): string {
 
     ${p.currentBalance < 15 ? `
     <div style="background:#1c0a0a;border:1px solid #7f1d1d;border-radius:12px;padding:14px 16px;font-size:13px;color:#fca5a5;">
-    ⚠️ Your balance is low ($${p.currentBalance.toFixed(2)}). Please send money via Interac e-Transfer to <strong>arun.gedela@gmail.com</strong> before the next session.
+    ⚠️ Your balance is low ($${p.currentBalance.toFixed(2)}). Please send money via Interac e-Transfer to ${topUpTarget(recipientEmail)} before the next session.
     </div>` : ""}
   </div>
 
@@ -556,23 +561,24 @@ Deno.serve(async (req: Request) => {
 
     let subject = "";
     let html = "";
+    const { data: recipientRow } = await supabase
+      .from("settings").select("value").eq("key", "payment_recipient_email").maybeSingle();
+    const recipientEmail: string = recipientRow?.value ?? "";
 
     if (payload.type === "session") {
       const dayLabel = payload.day.charAt(0).toUpperCase() + payload.day.slice(1);
       subject = `🏸 ${dayLabel} session done — ${payload.totalDeducted.toFixed(2)} deducted · Balance: ${payload.newBalance.toFixed(2)}`;
-      html = sessionEmailHtml(payload);
+      html = sessionEmailHtml(payload, recipientEmail);
     } else if (payload.type === "monthly") {
       subject = `📊 Your ${payload.month} Badminton Summary`;
-      html = monthlyEmailHtml(payload);
+      html = monthlyEmailHtml(payload, recipientEmail);
     } else if (payload.type === "topup") {
       subject = `💸 Top-up confirmed — +$${payload.amount.toFixed(2)} · Balance: $${payload.newBalance.toFixed(2)}`;
       html = topUpEmailHtml(payload);
     } else if (payload.type === "lowbalance") {
-      const { data: r } = await supabase
-        .from("settings").select("value").eq("key", "payment_recipient_email").maybeSingle();
       const bal = payload.balance < 0 ? `-$${Math.abs(payload.balance).toFixed(2)}` : `$${payload.balance.toFixed(2)}`;
       subject = `🏸 Low balance (${bal}) — time to top up`;
-      html = lowBalanceEmailHtml(payload, r?.value ?? "");
+      html = lowBalanceEmailHtml(payload, recipientEmail);
     } else if (payload.type === "courthours") {
       subject = `⏱️ Court hours low: ${Math.round(payload.remaining * 10) / 10} left`;
       html = courtHoursEmailHtml(payload);

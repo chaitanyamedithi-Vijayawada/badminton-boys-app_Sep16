@@ -20,6 +20,8 @@ interface AppContextValue {
   myName: string;
   setMyName: (name: string) => void;
   currentUser: { id?: string; name?: string; role?: string } | null;
+  /** Current admins, from the server's admin list (mirrored in players.role). */
+  adminNames: string[];
 
   // UI
   activeTab: TabId;
@@ -1441,13 +1443,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (dataReady && !myName) setShowNamePicker(true);
   }, [dataReady, myName]);
 
+  // ── Admin list ────────────────────────────────────────────────────────────────
+  // Admins are managed in the Admin tab (set_player_admin), never hardcoded.
+  const adminNames = React.useMemo(
+    () => players.filter(p => p.role === 'admin' && !p.archived).map(p => p.name),
+    [players],
+  );
+  const adminKey = adminNames.join('|');
+
   // ── OneSignal registration ────────────────────────────────────────────────────
   useEffect(() => {
     if (!myName || !dataReady) return;
-    const admin1 = settings.admin1 || 'Eswar';
-    const admin2 = settings.admin2 || 'Arun';
-    registerPlayerForNotifications(myName, [admin1, admin2]);
-  }, [myName, dataReady, settings]);
+    registerPlayerForNotifications(myName, adminNames);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myName, dataReady, adminKey]);
 
   // ── Refresh tab ───────────────────────────────────────────────────────────────
   const refreshTab = useCallback(async () => {
@@ -1465,14 +1474,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const currentUser = React.useMemo(() => {
     if (!myName) return null;
     const player = players.find(p => p.name.toUpperCase() === myName.toUpperCase());
-    const admin1Name = (settings.admin1 || 'Eswar').toUpperCase();
-    const admin2Name = (settings.admin2 || 'Arun').toUpperCase();
     const treasurerName = (settings.treasurer || 'Treasurer').toUpperCase();
     const normalizedName = myName.toUpperCase();
-    // Named admins in settings keep their admin screens; a server-confirmed
-    // admin session (Chaitanya, Eswar, Arun) also counts. Every admin action is
-    // still checked on the server.
-    const isNamedAdmin = [admin1Name, admin2Name].includes(normalizedName)
+    // Anyone on the admin list, or with a server-confirmed admin session, gets
+    // the admin screens. Every admin action is still checked on the server.
+    const isNamedAdmin = player?.role === 'admin'
       || (!!sessionAdminName && sessionAdminName.toUpperCase() === normalizedName);
     return {
       name: myName,
@@ -1482,7 +1488,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [myName, players, settings, sessionAdminName]);
 
   const value: AppContextValue = {
-    myName, setMyName, currentUser,
+    myName, setMyName, currentUser, adminNames,
     activeTab, setActiveTab,
     hiddenTabs, toggleTabVisibility,
     showNamePicker, setShowNamePicker,

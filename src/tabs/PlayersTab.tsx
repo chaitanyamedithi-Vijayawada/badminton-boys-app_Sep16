@@ -26,9 +26,8 @@ export default function PlayersTab() {
   // The club's banker — the person who fronts venue payments from their own
   // pocket. Their negative balance is money the CLUB OWES THEM, not debt, so it
   // is reported separately rather than mixed into the players' pool.
-  // Configurable via the `fund_manager` setting; falls back to admin2 for
-  // backwards-compatibility with the old behaviour.
-  const fundManager = settings.fund_manager || settings.admin2 || '';
+  // Set in the Admin tab (the `fund_manager` setting).
+  const fundManager = settings.fund_manager || '';
 
   const handleAddPlayer = async () => {
     const name = newName.trim();

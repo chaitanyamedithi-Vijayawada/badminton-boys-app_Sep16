@@ -70,7 +70,7 @@ Deno.serve(async (req: Request) => {
     (settingRows ?? []).forEach((r: { key: string; value: string }) => { map[r.key] = r.value; });
     const settings = readSettings(map);
     const courtSettings = readCourtSettings(map);
-    const recipientName = map.payment_recipient_name || "Arun";
+    const recipientName = map.payment_recipient_name || "an admin";
 
     const [players, txs, past, payments, sessions] = await Promise.all([
       supabase.from("players").select("id, name, email, archived, role"),

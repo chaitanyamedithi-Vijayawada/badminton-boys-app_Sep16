@@ -951,26 +951,27 @@ function PlayerFundView({ myBalance, fundBalance, myTransactions }: PlayerFundVi
 // "to receive" = value of the remaining (not-yet-played) court hours, instead
 // of their raw transaction balance which is misleadingly negative. The club
 // reimburses them gradually as hours are used, so the remaining-hours value is
-// exactly what is still owed. See project technical-learnings.
-const FUND_HOLDER_NAME = 'Arun';
+// exactly what is still owed. The fund holder is set in the Admin tab
+// (the `fund_manager` setting).
 
 interface FundManagerCardProps {
   playerBalances: PlayerBalance[];
   remainingHours: number;
   courtRate: number;
+  fundHolder: string;
 }
-function FundManagerCard({ playerBalances, remainingHours, courtRate }: FundManagerCardProps) {
+function FundManagerCard({ playerBalances, remainingHours, courtRate, fundHolder }: FundManagerCardProps) {
   const [collapsed, setCollapsed] = useState(true);
 
   const courtFloat  = remainingHours * courtRate;            // value of unplayed court hours
-  const holderRaw   = playerBalances.find(p => p.name === FUND_HOLDER_NAME);
+  const holderRaw   = (fundHolder ? playerBalances.find(p => p.name === fundHolder) : undefined);
 
-  // Arun is listed like any other player, but his balance is his court float
-  // (value of unplayed hours), not his raw transaction ledger. Everyone —
-  // Arun included — is summed into the Treasurer total.
+  // The fund holder is listed like any other player, but their balance is the
+  // court float (value of unplayed hours), not their raw ledger. Everyone —
+  // the fund holder included — is summed into the Treasurer total.
   type FundRow = { id: string; name: string; balance: number; receivables?: number; payables?: number; cashier?: boolean; raw?: number };
   const rows: FundRow[] = playerBalances
-    .filter(p => p.name !== FUND_HOLDER_NAME)
+    .filter(p => p.name !== holderRaw?.name)
     .map(p => ({ id: p.id, name: p.name, balance: p.balance, receivables: p.receivables, payables: p.payables }));
   if (holderRaw) {
     rows.push({ id: holderRaw.id, name: holderRaw.name, balance: courtFloat, cashier: true, raw: holderRaw.balance });
@@ -1047,7 +1048,7 @@ function FundManagerCard({ playerBalances, remainingHours, courtRate }: FundMana
 }
 
 export default function FeesTab() {
-  const { currentUser, isLoggedIn, setShowNamePicker, verifyAdminPin } = useApp();
+  const { currentUser, isLoggedIn, setShowNamePicker, verifyAdminPin, settings } = useApp();
   const canManageFunds = currentUser?.role === 'admin' || currentUser?.role === 'treasurer';
 
   const funds = useFunds(currentUser);
@@ -1117,6 +1118,7 @@ export default function FeesTab() {
        {canManageFunds ? (
         <>
           <FundManagerCard
+            fundHolder={settings.fund_manager || ''}
             playerBalances={playerBalances}
             remainingHours={courtHours.remaining}
             courtRate={courtRate}

@@ -147,8 +147,6 @@ export interface CompletedSession {
 }
 
 export interface AppSettings {
-  admin1: string;
-  admin2: string;
   court_rate: string;
   courts_saturday: string;
   courts_wednesday: string;

@@ -48,7 +48,7 @@ function PinPad({ pin, onChange }: { pin: string; onChange: (p: string) => void 
 }
 
 export default function Header({ showAdmins = false }: { showAdmins?: boolean }) {
-  const { settings, myName, players, logout, loginWithPin, setupPin, loadPlayers, hiddenTabs, toggleTabVisibility } = useApp();
+  const { myName, players, adminNames, logout, loginWithPin, setupPin, loadPlayers, hiddenTabs, toggleTabVisibility } = useApp();
 
   const currentPlayer = players.find(p => p.name === myName);
   const initials = myName ? makeInitials(myName) : '?';
@@ -93,9 +93,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
     if (!myName) return;
     setEnablingPush(true);
     try {
-      const admin1 = settings.admin1 || 'Eswar';
-      const admin2 = settings.admin2 || 'Arun';
-      setPushStatus(await enablePush(myName, [admin1, admin2]));
+      setPushStatus(await enablePush(myName, adminNames));
     } finally {
       setEnablingPush(false);
     }
@@ -308,7 +306,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
         </button>
       </div>
 
-     {showAdmins && <AdminPills settings={settings} />}
+     {showAdmins && <AdminPills names={adminNames} />}
     </div>
 
       {/* Profile Modal */}
@@ -762,30 +760,29 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
   );
 }
 
-function AdminPills({ settings }: { settings: Record<string, string> }) {
-  const admin1 = settings.admin1 || 'Eswar';
-  const admin2 = settings.admin2 || 'Arun';
-  const av1 = admin1.split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2);
-  const av2 = admin2.split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2);
+const PILL_TONES = [
+  { glow: 'var(--accent)', chip: 'bg-violet-500/10 text-violet-400 border-violet-500/25', label: 'text-violet-400' },
+  { glow: 'var(--accent-from)', chip: 'bg-rose-500/10 text-rose-400 border-rose-500/25', label: 'text-rose-400' },
+];
 
+function AdminPills({ names }: { names: string[] }) {
+  if (names.length === 0) return null;
   return (
-    <div className="flex gap-2">
-      <div className="flex-1 flex items-center gap-2.5 rounded-2xl p-3 border backdrop-blur-md transition-all duration-300 hover:scale-[1.02]"
-        style={{ background: 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, transparent), rgba(255,255,255,0.025) 45%, color-mix(in srgb, var(--accent-2) 6%, transparent))', borderColor: 'color-mix(in srgb, var(--accent) 25%, transparent)', boxShadow: '0 0 10px color-mix(in srgb, var(--accent) 40%, transparent), 0 0 20px color-mix(in srgb, var(--accent) 15%, transparent)' }}>
-        <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-violet-500/10 text-violet-400 text-xs font-black tracking-wider border border-violet-500/25 flex-shrink-0">{av1}</div>
-        <div>
-          <div className="text-xs font-bold text-slate-200 tracking-wide">{admin1}</div>
-          <div className="text-[9px] text-violet-400 font-extrabold tracking-[0.15em] uppercase mt-0.5">Admin</div>
-        </div>
-      </div>
-      <div className="flex-1 flex items-center gap-2.5 rounded-2xl p-3 border backdrop-blur-md transition-all duration-300 hover:scale-[1.02]"
-        style={{ background: 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, transparent), rgba(255,255,255,0.025) 45%, color-mix(in srgb, var(--accent-2) 6%, transparent))', borderColor: 'color-mix(in srgb, var(--accent-from) 25%, transparent)', boxShadow: '0 0 10px color-mix(in srgb, var(--accent-from) 40%, transparent), 0 0 20px color-mix(in srgb, var(--accent-from) 15%, transparent)' }}>
-        <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-rose-500/10 text-rose-400 text-xs font-black tracking-wider border border-rose-500/25 flex-shrink-0">{av2}</div>
-        <div>
-          <div className="text-xs font-bold text-slate-200 tracking-wide">{admin2}</div>
-          <div className="text-[9px] text-rose-400 font-extrabold tracking-[0.15em] uppercase mt-0.5">Admin</div>
-        </div>
-      </div>
+    <div className="flex flex-wrap gap-2">
+      {names.map((name, i) => {
+        const tone = PILL_TONES[i % PILL_TONES.length];
+        const initials = name.split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2);
+        return (
+          <div key={name} className="flex-1 min-w-[8rem] flex items-center gap-2.5 rounded-2xl p-3 border backdrop-blur-md transition-all duration-300 hover:scale-[1.02]"
+            style={{ background: 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, transparent), rgba(255,255,255,0.025) 45%, color-mix(in srgb, var(--accent-2) 6%, transparent))', borderColor: `color-mix(in srgb, ${tone.glow} 25%, transparent)`, boxShadow: `0 0 10px color-mix(in srgb, ${tone.glow} 40%, transparent), 0 0 20px color-mix(in srgb, ${tone.glow} 15%, transparent)` }}>
+            <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-black tracking-wider border flex-shrink-0 ${tone.chip}`}>{initials}</div>
+            <div>
+              <div className="text-xs font-bold text-slate-200 tracking-wide">{name}</div>
+              <div className={`text-[9px] font-extrabold tracking-[0.15em] uppercase mt-0.5 ${tone.label}`}>Admin</div>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

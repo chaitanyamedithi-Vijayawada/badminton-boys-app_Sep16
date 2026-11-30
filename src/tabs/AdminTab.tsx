@@ -519,7 +519,7 @@ function PendingTransfers() {
 }
 
 function AllBalances() {
-  const { players, resetPlayerPin, verifyAdminPin, showToast } = useApp();
+  const { players, settings, resetPlayerPin, verifyAdminPin, showToast } = useApp();
   const sorted = useMemo(() => [...players].sort((a, b) => a.balance - b.balance), [players]);
 
   return (
@@ -528,13 +528,13 @@ function AllBalances() {
       <div className="flex flex-col gap-1.5">
         {sorted.map(p => {
           const isLow = p.balance < 15;
-          const isArun = p.name === 'Arun';
+          const isFundHolder = !!settings.fund_manager && p.name === settings.fund_manager;
           return (
             <div key={p.name} className="flex items-center gap-2">
               <PlayerAvatar player={p} size={28} />
               <div className="flex-1 flex flex-col">
                 <span className="text-sm text-slate-300">{p.name}</span>
-                {isArun && p.balance > 0 && <span className="text-[10px] text-violet-400 font-medium">Reimbursed via Credit</span>}
+                {isFundHolder && p.balance > 0 && <span className="text-[10px] text-violet-400 font-medium">Reimbursed via Credit</span>}
               </div>
               <span className={`text-sm font-bold ${isLow ? 'text-red-400' : 'text-emerald-400'}`}>${p.balance.toFixed(2)}</span>
               {isLow && <AlertCircle size={12} className="text-red-400" />}
@@ -753,11 +753,12 @@ function PinLockScreen() {
 }
 
 export default function AdminTab() {
-  const { myName, settings, showToast, loadSettings, loadPendingPayments, loadPlayerTransfers, pinVerified, changeAdminPin, completedSessions, completeSession, completeExtraSession, extraSessions, players, logout, handleSendSessionEmails, handleSendExtraSessionEmails } = useApp();
-  const [admin1, setAdmin1] = useState(settings.admin1 || 'Eswar');
-  const [admin2, setAdmin2] = useState(settings.admin2 || 'Arun');
-  const [payName, setPayName] = useState(settings.payment_recipient_name || 'Arun');
-  const [payEmail, setPayEmail] = useState(settings.payment_recipient_email || 'arun.gedela@gmail.com');
+  const { myName, settings, adminNames, showToast, loadSettings, loadPlayers, loadPendingPayments, loadPlayerTransfers, pinVerified, changeAdminPin, completedSessions, completeSession, completeExtraSession, extraSessions, players, logout, handleSendSessionEmails, handleSendExtraSessionEmails } = useApp();
+  const [newAdmin, setNewAdmin] = useState('');
+  const [savingAdmin, setSavingAdmin] = useState(false);
+  const [fundHolder, setFundHolder] = useState(settings.fund_manager || '');
+  const [payName, setPayName] = useState(settings.payment_recipient_name || '');
+  const [payEmail, setPayEmail] = useState(settings.payment_recipient_email || '');
   const [wedStart, setTueStart] = useState('6:00 PM');
   const [wedEnd, setTueEnd] = useState('8:00 PM');
   const [broadcastMsg, setBroadcastMsg] = useState('');
@@ -775,25 +776,43 @@ export default function AdminTab() {
       if (t.start) setTueStart(t.start);
       if (t.end) setTueEnd(t.end);
     } catch { /* ignore */ }
-    setAdmin1(settings.admin1 || 'Eswar');
-    setAdmin2(settings.admin2 || 'Arun');
-    setPayName(settings.payment_recipient_name || 'Arun');
-    setPayEmail(settings.payment_recipient_email || 'arun.gedela@gmail.com');
+    setFundHolder(settings.fund_manager || '');
+    setPayName(settings.payment_recipient_name || '');
+    setPayEmail(settings.payment_recipient_email || '');
   }, [settings, pinVerified]);
 
   if (!pinVerified) return <PinLockScreen />;
 
-  const handleSaveAdmins = async () => {
-    if (!admin1 || !admin2) { showToast('Both admin slots must be filled'); return; }
-    if (admin1 === admin2) { showToast('Admin 1 and Admin 2 must be different players'); return; }
-    const removingSelf = myName && ![admin1, admin2].includes(myName);
-    if (removingSelf) {
-      if (!window.confirm(`You are removing yourself as admin. You will lose admin access immediately after saving. Continue?`)) return;
+  // Admins live in the server's admin list. set_player_admin only works for an
+  // unlocked admin and refuses to remove the last one.
+  const setAdmin = async (name: string, makeAdmin: boolean) => {
+    const player = players.find(p => p.name === name);
+    if (!player?.id) { showToast('Player not found'); return; }
+    if (!makeAdmin) {
+      const self = name === myName;
+      const msg = self
+        ? 'Remove yourself as admin? You lose admin access straight away.'
+        : `Remove ${name} as admin? Their admin mode ends straight away.`;
+      if (!window.confirm(msg)) return;
     }
-    await supabase.from('settings').upsert({ key: 'admin1', value: admin1 }, { onConflict: 'key' });
-    await supabase.from('settings').upsert({ key: 'admin2', value: admin2 }, { onConflict: 'key' });
+    setSavingAdmin(true);
+    const { error } = await supabase.rpc('set_player_admin', { p_player_id: player.id, p_admin: makeAdmin });
+    setSavingAdmin(false);
+    if (error) {
+      showToast(error.message.includes('at least one admin') ? 'The club needs at least one admin' : `Could not update admins: ${error.message}`);
+      return;
+    }
+    setNewAdmin('');
+    await loadPlayers();
+    showToast(makeAdmin ? `${name} is now an admin. They get admin mode after their next login.` : `${name} is no longer an admin`);
+    if (!makeAdmin && name === myName) logout();
+  };
+
+  const handleSaveFundHolder = async () => {
+    const { error } = await supabase.from('settings').upsert({ key: 'fund_manager', value: fundHolder }, { onConflict: 'key' });
+    if (error) { showToast(`Save failed: ${error.message}`); return; }
     await loadSettings();
-    showToast('Admins updated!');
+    showToast(fundHolder ? `${fundHolder} is now the fund holder` : 'Fund holder cleared');
   };
 
   const handleSavePaymentRecipient = async () => {
@@ -1089,18 +1108,39 @@ export default function AdminTab() {
         <button onClick={handleSaveTueTime} className="w-full bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save Time</button>
       </div>
       <div className="neon-card card-rose mb-4">
-        <div className="text-sm font-semibold text-slate-200 mb-3">Admin Names</div>
-        <div className="grid grid-cols-2 gap-2 mb-2">
-          <select value={admin1} onChange={e => setAdmin1(e.target.value)} className="w-full bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none">
-            <option value="">Select Admin 1</option>
-            {players.map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
-          </select>
-          <select value={admin2} onChange={e => setAdmin2(e.target.value)} className="w-full bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none">
-            <option value="">Select Admin 2</option>
-            {players.map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
-          </select>
+        <div className="text-sm font-semibold text-slate-200 mb-1">Admins</div>
+        <p className="text-[11px] text-slate-500 mb-3">Admins can unlock admin mode with the admin PIN. A new admin gets it after their next login.</p>
+        <div className="flex flex-col gap-1.5 mb-3">
+          {adminNames.map(name => (
+            <div key={name} className="flex items-center gap-2 bg-slate-800/40 border border-slate-700/40 rounded-xl px-3 py-2">
+              <ShieldCheck size={14} className="text-rose-400 flex-shrink-0" />
+              <span className="flex-1 text-sm text-slate-200">{name}{name === myName ? ' (you)' : ''}</span>
+              <button
+                onClick={() => setAdmin(name, false)}
+                disabled={savingAdmin || adminNames.length <= 1}
+                className="text-xs font-semibold text-rose-300 disabled:opacity-30 px-2 py-1 rounded-lg hover:bg-rose-500/10"
+              >Remove</button>
+            </div>
+          ))}
         </div>
-        <button onClick={handleSaveAdmins} className="w-full bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save Admins</button>
+        <div className="flex gap-2">
+          <select value={newAdmin} onChange={e => setNewAdmin(e.target.value)} className="flex-1 min-w-0 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none">
+            <option value="">Choose a player</option>
+            {players.filter(p => !p.archived && !adminNames.includes(p.name)).map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
+          </select>
+          <button onClick={() => newAdmin && setAdmin(newAdmin, true)} disabled={!newAdmin || savingAdmin} className="px-4 rounded-xl bg-rose-700/60 hover:bg-rose-600/70 disabled:opacity-40 text-rose-100 text-sm font-semibold border border-rose-600/40 transition-colors">Add</button>
+        </div>
+      </div>
+      <div className="neon-card card-rose mb-4">
+        <div className="text-sm font-semibold text-slate-200 mb-1">Fund Holder</div>
+        <p className="text-[11px] text-slate-500 mb-3">The player who fronts the court payments. Their balance counts as money the club owes them, and they get no low-balance reminders.</p>
+        <div className="flex gap-2">
+          <select value={fundHolder} onChange={e => setFundHolder(e.target.value)} className="flex-1 min-w-0 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none">
+            <option value="">No fund holder</option>
+            {players.filter(p => !p.archived).map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
+          </select>
+          <button onClick={handleSaveFundHolder} className="px-4 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 text-sm font-semibold border border-slate-700/40 transition-colors">Save</button>
+        </div>
       </div>
       <div className="neon-card card-rose mb-4">
         <div className="text-sm font-semibold text-slate-200 mb-1 flex items-center gap-2"><Lock size={14} className="text-rose-400" /> Admin PIN</div>
