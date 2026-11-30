@@ -13,8 +13,8 @@ const SKILL_LABELS: Record<string, { label: string; color: string; bg: string }>
   B: { label: 'B', color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/30' },
 };
 
-const AURORA_GLOW = { animation: 'cardGlowPulseRed 4s ease-in-out infinite' };
-const AURORA_CARD_BG = { background: 'linear-gradient(155deg, color-mix(in srgb, var(--accent) 10%, transparent), rgba(255,255,255,0.03) 45%, color-mix(in srgb, var(--accent-2) 6%, transparent))', animation: 'cardGlowPulse 4s ease-in-out infinite' };
+const AURORA_GLOW = { background: 'var(--card-bg)', borderColor: 'rgba(255,107,107,0.45)' };
+const AURORA_CARD_BG = { background: 'var(--card-bg)', borderColor: 'var(--card-border)' };
 
 export default function PlayersTab() {
   const { players, setPlayers, showToast, verifyAdminPin, settings, loadPlayers,
@@ -232,7 +232,7 @@ export default function PlayersTab() {
           style={AURORA_CARD_BG}
           className="backdrop-blur-md border border-violet-400/20 p-3 rounded-2xl flex-1 text-center"
         >
-          <div className="text-2xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-violet-400 to-indigo-400">{players.length}</div>
+          <div className="text-2xl font-black tracking-tight text-slate-100 fl-num">{players.length}</div>
           <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400 mt-0.5">Players</div>
         </div>
         <div
@@ -246,7 +246,7 @@ export default function PlayersTab() {
           style={AURORA_CARD_BG}
           className="backdrop-blur-md border border-violet-400/20 p-3 rounded-2xl flex-1 text-center"
         >
-          <div className="text-xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-teal-400">
+          <div className="text-xl font-black tracking-tight text-emerald-400 fl-num">
             ${totalBalance.toFixed(2)}
           </div>
           <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400 mt-0.5">Players' Pool</div>
@@ -294,7 +294,7 @@ export default function PlayersTab() {
         />
         <button
           onClick={handleAddPlayer}
-          className="bg-gradient-to-r from-violet-600 to-teal-600 hover:from-violet-500 hover:to-teal-500 text-white rounded-xl px-4 py-2.5 flex items-center gap-1.5 text-sm font-bold tracking-wide transition-all active:scale-95 shadow-md shadow-violet-950/20"
+          className="btn-gradient rounded-xl px-4 py-2.5 flex items-center gap-1.5 text-sm font-bold tracking-wide transition-all active:scale-95 shadow-md shadow-violet-950/20"
         >
           <Plus size={16} className="stroke-[2.5]" /> Add
         </button>

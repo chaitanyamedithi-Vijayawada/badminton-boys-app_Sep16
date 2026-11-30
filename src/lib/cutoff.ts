@@ -13,6 +13,8 @@ export async function fetchServerTimeOffset(): Promise<void> {
     if (!res.ok) return;
     const { iso } = await res.json();
     const serverNow = new Date(iso).getTime();
+    // A bad or missing timestamp would make every date NaN and crash Home.
+    if (!Number.isFinite(serverNow)) return;
     const clientNow = Date.now();
     serverOffsetMs = serverNow - clientNow;
     offsetFetched = true;

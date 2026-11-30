@@ -1,5 +1,5 @@
-/* Inter (body) + Barlow Condensed (Nightcourt display) — single request */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&display=swap');
+/* Inter (body) + Barlow Condensed (Nightcourt display) + JetBrains Mono (Floodlight numbers) — single request */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=JetBrains+Mono:wght@500;600&display=swap');
 
 
 :root {
@@ -646,4 +646,118 @@ body.theme-nightcourt .bottom-nav > div.flex::before {
     animation: none;
     opacity: 0;
   }
+}
+
+/* ============================================================
+   FLOODLIGHT THEME (default) — matte graphite, one accent.
+   No glow, no pulsing, no gradients. Surfaces step up in small
+   brightness jumps, borders are hairlines, and the accent only
+   marks the next action. Scoped to body.theme-floodlight so the
+   older themes still work if someone picks one.
+   ============================================================ */
+body.theme-floodlight {
+  font-feature-settings: 'cv11', 'ss01';
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+body.theme-floodlight .neon-card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  box-shadow: none;
+  animation: none;
+  backdrop-filter: none;
+}
+body.theme-floodlight .card-cyan, body.theme-floodlight .card-lime,
+body.theme-floodlight .card-emerald, body.theme-floodlight .card-rose,
+body.theme-floodlight .card-amber, body.theme-floodlight .card-sky,
+body.theme-floodlight .card-pink, body.theme-floodlight .card-purple {
+  border-color: var(--card-border);
+}
+
+/* Glass panels become solid surfaces. */
+body.theme-floodlight .backdrop-blur-sm,
+body.theme-floodlight .backdrop-blur-md,
+body.theme-floodlight .backdrop-blur-xl {
+  backdrop-filter: none;
+}
+
+/* One flat accent button. */
+body.theme-floodlight .btn-gradient,
+body.theme-floodlight .bg-gradient-to-r:not(.bg-clip-text) {
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: none;
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+body.theme-floodlight .btn-gradient:active { transform: scale(0.97); }
+body.theme-floodlight .progress-fill { background: var(--accent); box-shadow: none; }
+
+/* Headings: tight Inter, no italics, no glow. */
+body.theme-floodlight h1, body.theme-floodlight h2, body.theme-floodlight h3,
+body.theme-floodlight .text-xl.font-bold, body.theme-floodlight .text-2xl.font-bold {
+  letter-spacing: -0.015em;
+  text-shadow: none;
+}
+
+/* Numbers: anything already marked tabular or mono gets the data face. */
+body.theme-floodlight .font-mono,
+body.theme-floodlight .tabular-nums,
+body.theme-floodlight .fl-num {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* Small uppercase labels read as data labels. */
+body.theme-floodlight .uppercase.tracking-wider,
+body.theme-floodlight .uppercase.tracking-widest,
+body.theme-floodlight .fl-label {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+
+/* Icons: one outline weight everywhere. */
+body.theme-floodlight svg.lucide { stroke-width: 1.8; }
+
+/* Kill decorative pulsing in this theme. */
+body.theme-floodlight .blink,
+body.theme-floodlight [style*="GlowPulse"] { animation: none !important; }
+body.theme-floodlight .bg-clip-text.text-transparent { color: var(--text-primary); background: none; -webkit-text-fill-color: currentColor; }
+
+/* Segmented sub-tab bar (Play, Club, More). */
+.fl-seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+}
+.fl-seg button {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: rgb(148 163 184);
+  font: 600 13px/1 'Inter', system-ui, sans-serif;
+  padding: 9px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.fl-seg button[aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-primary);
+}
+.fl-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+@keyframes flTabIn {
+  from { opacity: 0.35; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+body.theme-floodlight .fl-tab-in { animation: flTabIn 0.22s ease both; }
+@media (prefers-reduced-motion: reduce) {
+  body.theme-floodlight .fl-tab-in { animation: none; }
 }
