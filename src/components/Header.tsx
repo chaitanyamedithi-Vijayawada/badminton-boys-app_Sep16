@@ -262,8 +262,10 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
 
   return (
     <>
-    <div className="px-4 pt-10 pb-3 sticky top-0 z-50"
+    <div className="px-4 pb-3 sticky top-0 z-50"
       style={{
+        // Clear the real status bar / notch / Dynamic Island instead of a fixed 40px.
+        paddingTop: 'max(12px, calc(env(safe-area-inset-top, 0px) + 8px))',
         // Solid dark bar behind the status bar and header so content scrolling
         // underneath doesn't show through as a hazy band.
         background: 'linear-gradient(to bottom, var(--top-color) 0%, var(--top-color) 85%, transparent)',
@@ -276,15 +278,15 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
           borderColor: 'var(--card-border)',
         }}
       >
-        <div className="app-name-animated flex items-center gap-2">
+        <div className="app-name-animated flex items-center gap-2 min-w-0">
           <img src="/brand/mark.png" alt="CourtCrew" className="h-9 w-auto flex-shrink-0 select-none" draggable={false} />
           {/* Lettering taken straight from the CourtCrew logo so it always matches it. */}
           <img src="/brand/wordmark.png" alt="Court Crew"
-            className="h-6 w-auto flex-shrink-0 select-none" draggable={false} />
+            className="h-6 w-auto min-w-0 shrink object-contain object-left select-none" draggable={false} />
         </div>
         <button
           onClick={() => setShowModal(true)}
-          className="flex items-center gap-1.5 bg-slate-900/40 border border-slate-800/80 rounded-xl px-2.5 py-1 hover:border-violet-500/50 transition-colors backdrop-blur-md"
+          className="flex-shrink-0 flex items-center gap-1.5 bg-slate-900/40 border border-slate-800/80 rounded-xl px-2.5 py-1 hover:border-violet-500/50 transition-colors backdrop-blur-md"
           title="Profile"
         >
 <div

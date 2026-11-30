@@ -38,7 +38,7 @@ const SHOW_LIVE_TOURNAMENT = true;
 
 export default function TournamentTab() {
   const [view, setView] = useState<'live' | 'winners'>('winners');
-  if (!SHOW_LIVE_TOURNAMENT) return <TournamentWinners />;
+  if (!SHOW_LIVE_TOURNAMENT) return <div className="px-4 pt-4"><TournamentWinners /></div>;
 
   const tabBtn = (on: boolean) => ({
     background: on ? '#facc15' : 'rgba(255,255,255,0.05)',
@@ -48,7 +48,7 @@ export default function TournamentTab() {
 
   return (
     <div>
-      <div className="grid grid-cols-2 gap-2 mb-4">
+      <div className="grid grid-cols-2 gap-2 px-4 pt-4">
         <button onClick={() => setView('winners')} className="py-2.5 rounded-xl text-sm font-bold border flex items-center justify-center gap-1.5" style={tabBtn(view === 'winners')}>
           <Trophy size={15} /> Leaderboard
         </button>
@@ -56,7 +56,7 @@ export default function TournamentTab() {
           Tournament
         </button>
       </div>
-      {view === 'live' ? <LiveTournamentView /> : <TournamentWinners />}
+      {view === 'live' ? <LiveTournamentView /> : <div className="px-4 pt-4"><TournamentWinners /></div>}
     </div>
   );
 }

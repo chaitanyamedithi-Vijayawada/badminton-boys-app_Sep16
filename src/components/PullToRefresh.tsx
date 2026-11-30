@@ -77,7 +77,7 @@ export default function PullToRefresh({ onRefresh, children }: PullToRefreshProp
   const showIndicator = pullDistance > 5 || refreshing;
 
   return (
-    <div ref={containerRef} className="flex-1 overflow-y-auto min-h-0 relative">
+    <div ref={containerRef} className="app-scroll flex-1 overflow-y-auto overflow-x-hidden min-h-0 relative">
       <div
         className="ptr-indicator"
         style={{

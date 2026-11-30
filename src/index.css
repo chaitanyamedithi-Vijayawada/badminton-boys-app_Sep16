@@ -7,11 +7,22 @@
   --bottom-nav-extra-padding: 12px;
 }
 
+/* The app frame is pinned to the screen edges instead of using 100dvh: it works
+   on browsers without dvh, the page itself can never scroll (so iOS can't drag
+   the frame around when the keyboard opens), and it never animates its height. */
+.app-frame {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Plain flex item at the bottom of the frame: no sticky position and no
+   backdrop blur, both of which flicker on iPhones while the keyboard moves. */
 .bottom-nav {
-  position: sticky;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  position: relative;
   z-index: 50;
   width: 100%;
   flex-shrink: 0;
@@ -26,10 +37,17 @@
   backdrop-filter: none !important;
 }
 
+.app-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
 .app-content {
   /* Reserve room for the nav (base height) + system inset + a small buffer so
      the last items aren't hidden behind the bar. */
-  padding-bottom: calc(var(--bottom-nav-base-height) + env(safe-area-inset-bottom, 0px) + 24px);
+  /* The nav sits below the scroll area (it doesn't cover it), so only a small
+     buffer is needed after the last item. */
+  padding-bottom: 24px;
 }
 
 
