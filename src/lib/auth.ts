@@ -2,7 +2,7 @@
 // passkey-auth functions after a correct PIN or Face ID. It lives in the main
 // client (./supabase), so database calls and function calls both carry it.
 import type { Session } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { supabase, DEMO_MODE } from './supabase';
 
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
@@ -19,6 +19,7 @@ export async function adoptSession(s: IssuedSession | undefined | null): Promise
 
 /** Quick, synchronous guess used for the first render (verified right after). */
 export function hasStoredSession(): boolean {
+  if (DEMO_MODE) return true;
   try { return !!localStorage.getItem('cc-auth'); } catch { return false; }
 }
 

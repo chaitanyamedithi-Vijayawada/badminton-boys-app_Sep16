@@ -1,7 +1,8 @@
 // @refresh reset
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { loginWithPasskey, type PreparedPasskey } from '../lib/passkeys';
-import { supabase } from '../lib/supabase';
+import { supabase, DEMO_MODE } from '../lib/supabase';
+import { exitDemo } from '../lib/demo/mode';
 import type { Session } from '@supabase/supabase-js';
 import { adoptSession, authClient, currentSession, hasStoredSession, invokeFunction, signOut } from '../lib/auth';
 import { COLORS, makeInitials, getUpcomingSessionWeekKey, getCompletedWeekKey, parseCourtSplit } from '../lib/constants';
@@ -349,6 +350,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [showToast]);
 
   const logout = useCallback(() => {
+    if (DEMO_MODE) { exitDemo(); return; }
     setMyName('');
     setIsLoggedIn(false);
     setPinVerified(false);
@@ -457,6 +459,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // background, and the admin taps the button again once it's unlocked.
   const verifyAdminPin = useCallback((): boolean => {
     if (pinVerified) return true;
+    if (DEMO_MODE) { showToast('Admin tools are switched off in the demo.'); return false; }
     const pin = window.prompt('Enter admin PIN:');
     if (pin) {
       void submitPin(pin.trim()).then(ok => {
