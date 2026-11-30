@@ -20,7 +20,7 @@ export function isRetiredTab(tab: TabId): boolean {
 
 export const NAV_GROUPS: NavGroup[] = [
   { id: 'home',   label: 'Home',   tabs: ['sessions'] },
-  { id: 'play',   label: 'Play',   tabs: ['match', 'tournament'] },
+  { id: 'play',   label: 'Play',   tabs: ['tournament', 'match'] },
   { id: 'wallet', label: 'Wallet', tabs: ['fees'] },
   { id: 'club',    label: 'Players', tabs: ['players'] },
   { id: 'history', label: 'History', tabs: ['history'] },

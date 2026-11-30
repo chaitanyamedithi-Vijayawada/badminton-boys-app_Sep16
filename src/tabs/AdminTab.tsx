@@ -44,7 +44,6 @@ const TRANSFER_ALERT_STYLES = `
   }
 `;
 
-const EMERALD_GLOW = { background: 'var(--card-bg)' };
 
 
 function SplitCourtConfig({ day }: { day: Day }) {
@@ -724,50 +723,82 @@ function PinLockScreen() {
     }
   };
 
+  // Typing on a keyboard works too (desktop / tablets with a keyboard).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) handleDigit(e.key);
+      else if (e.key === 'Backspace') handleDelete();
+      else if (e.key === 'Enter') void handleSubmit();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   const PAD = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
+  const dots = Math.max(4, pin.length);
+  const keyStyle: React.CSSProperties = { background: 'rgba(255,255,255,0.04)', border: '1px solid var(--card-border)' };
 
   return (
-    <div className="px-4 pt-10 pb-6 flex flex-col items-center justify-center min-h-[70vh]">
-      <div className="flex justify-center mb-5">
-        <div className="w-16 h-16 rounded-2xl bg-white/[0.04] border border-slate-700/60 flex items-center justify-center">
-          <Lock size={28} className="text-violet-400" />
+    <div className="px-4 pt-6 pb-6 flex justify-center">
+      <div className="neon-card w-full max-w-[340px] flex flex-col items-center" style={{ padding: '28px 22px 22px' }}>
+        <div
+          className="w-14 h-14 rounded-full flex items-center justify-center mb-4"
+          style={{ background: 'color-mix(in srgb, var(--accent) 16%, transparent)', border: '1px solid color-mix(in srgb, var(--accent) 40%, transparent)' }}
+        >
+          <ShieldCheck size={26} style={{ color: 'var(--accent)' }} />
         </div>
-      </div>
-      <h2 className="text-lg font-bold text-slate-100 mb-1">Admin Access</h2>
-      <p className="text-sm text-slate-500 mb-6">Enter your PIN</p>
-      <div className={`flex gap-3 mb-8 transition-all duration-150 ${shake ? 'translate-x-2' : ''}`}>
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className={`w-4 h-4 rounded-full border-2 transition-all duration-150 ${i < pin.length ? 'bg-violet-400 border-violet-400' : 'bg-transparent border-slate-600'}`} />
-        ))}
-      </div>
-      <div className="grid grid-cols-3 gap-3 w-full max-w-[260px]">
-        {PAD.map((key, i) => {
-          if (key === '') return <div key={i} />;
-          if (key === '⌫') return (
-            <button
+        <div className="fl-label text-[10px] uppercase text-slate-500 mb-1">Admins only</div>
+        <h2 className="text-lg font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Admin access</h2>
+        <p className="text-xs text-slate-500 mb-6 text-center">Enter the admin PIN to manage sessions, money and players.</p>
+
+        <div className={`flex gap-3 mb-7 transition-transform duration-150 ${shake ? 'translate-x-2' : ''}`} aria-label={`${pin.length} digits entered`}>
+          {Array.from({ length: dots }).map((_, i) => (
+            <div
               key={i}
-              onClick={handleDelete}
-              style={EMERALD_GLOW}
-              className="h-14 rounded-2xl bg-slate-800/60 border border-slate-700/40 text-slate-400 flex items-center justify-center active:scale-95 transition-transform"
-            >
-              <Delete size={18} />
-            </button>
-          );
-          return (
-            <button
-              key={i}
-              onClick={() => handleDigit(key)}
-              style={EMERALD_GLOW}
-              className="h-14 rounded-2xl bg-slate-800/60 border border-slate-700/40 text-slate-100 text-xl font-semibold active:scale-95 active:bg-slate-700/80 transition-all"
-            >
-              {key}
-            </button>
-          );
-        })}
+              className="w-3.5 h-3.5 rounded-full transition-all duration-150"
+              style={i < pin.length
+                ? { background: 'var(--accent)', boxShadow: '0 0 10px color-mix(in srgb, var(--accent) 55%, transparent)' }
+                : { background: 'transparent', border: '1.5px solid rgba(148,163,184,0.45)' }}
+            />
+          ))}
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5 w-full">
+          {PAD.map((key, i) => {
+            if (key === '') return <div key={i} />;
+            if (key === '⌫') return (
+              <button
+                key={i}
+                onClick={handleDelete}
+                aria-label="Delete"
+                style={keyStyle}
+                className="h-14 rounded-2xl text-slate-400 flex items-center justify-center active:scale-95 transition-transform"
+              >
+                <Delete size={18} />
+              </button>
+            );
+            return (
+              <button
+                key={i}
+                onClick={() => handleDigit(key)}
+                style={{ ...keyStyle, color: 'var(--text-primary)' }}
+                className="fl-num h-14 rounded-2xl text-xl font-semibold active:scale-95 transition-transform"
+              >
+                {key}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          onClick={handleSubmit}
+          disabled={pin.length === 0 || checking}
+          className="mt-5 w-full flex items-center justify-center gap-2 font-semibold py-3 rounded-xl transition-opacity disabled:opacity-40"
+          style={{ background: 'var(--accent)', color: 'var(--accent-text, #fff)' }}
+        >
+          <Unlock size={17} />{checking ? 'Checking…' : 'Unlock'}
+        </button>
       </div>
-      <button onClick={handleSubmit} disabled={pin.length === 0 || checking} className="mt-6 w-full max-w-[260px] flex items-center justify-center gap-2 btn-gradient disabled:opacity-40 text-white font-semibold py-3 rounded-xl transition-colors ">
-        <ShieldCheck size={18} />{checking ? 'Checking…' : 'Unlock'}
-      </button>
     </div>
   );
 }
