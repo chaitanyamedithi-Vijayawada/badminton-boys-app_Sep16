@@ -22,9 +22,9 @@ function PinPad({ pin, onChange }: { pin: string; onChange: (p: string) => void 
         {Array.from({ length: 4 }).map((_, i) => (
           <div key={i} style={{
             width: 14, height: 14, borderRadius: '50%',
-            background: i < pin.length ? '#7c5cff' : 'transparent',
-            border: `2px solid ${i < pin.length ? '#7c5cff' : 'rgba(124,92,255,0.2)'}`,
-            boxShadow: i < pin.length ? '0 0 10px rgba(124,92,255,0.6)' : 'none',
+            background: i < pin.length ? 'var(--accent)' : 'transparent',
+            border: `2px solid ${i < pin.length ? 'var(--accent)' : 'var(--card-border)'}`,
+            boxShadow: 'none',
             transition: 'all 0.15s',
           }} />
         ))}
@@ -36,7 +36,7 @@ function PinPad({ pin, onChange }: { pin: string; onChange: (p: string) => void 
           if (key === '⌫') return (
             <button key={i} onClick={handleDelete} style={{
               height: 52, borderRadius: 14,
-              background: 'rgba(26,19,56,0.85)', border: '1px solid rgba(124,92,255,0.18)',
+              background: 'var(--card-bg)', border: '1px solid var(--card-border)',
               color: '#94a3b8', fontSize: 16, cursor: 'pointer',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               transition: 'all 0.15s',
@@ -47,7 +47,7 @@ function PinPad({ pin, onChange }: { pin: string; onChange: (p: string) => void 
           return (
             <button key={i} onClick={() => handleDigit(key)} style={{
               height: 52, borderRadius: 14,
-              background: 'rgba(26,19,56,0.85)', border: '1px solid rgba(124,92,255,0.18)',
+              background: 'var(--card-bg)', border: '1px solid var(--card-border)',
               color: '#f1f5f9', fontSize: 20, fontWeight: 600, cursor: 'pointer',
               transition: 'all 0.15s',
             }}>
@@ -244,7 +244,7 @@ export default function NamePicker() {
   return (
     <div style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-      zIndex: 9999, background: 'rgba(12,8,28,0.98)',
+      zIndex: 9999, background: 'var(--top-color)',
       display: 'flex', flexDirection: 'column', alignItems: 'center',
       justifyContent: 'flex-start', overflowY: 'auto', padding: '0 0 40px 0',
     }}>
@@ -311,8 +311,8 @@ export default function NamePicker() {
                 padding: '14px 16px', background: 'var(--card-bg)', border: '1px solid var(--card-border)',
                 borderRadius: 14, cursor: 'pointer', textAlign: 'left', transition: 'all 0.15s',
               }}
-                onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.border = '1px solid rgba(124,92,255,0.6)'; }}
-                onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.border = '1px solid rgba(124,92,255,0.18)'; }}
+                onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.border = '1px solid var(--accent)'; }}
+                onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.border = '1px solid var(--card-border)'; }}
               >
                 <div style={{ flexShrink: 0 }} onClick={e => e.stopPropagation()}>
                   <PlayerAvatar player={p} size={44} enlargeable />
@@ -357,8 +357,8 @@ export default function NamePicker() {
                 <Mail size={15} color="#55556a" style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)' }} />
                 <input type="email" value={email} onChange={e => setEmail(e.target.value)}
                   placeholder="you@example.com" style={{
-                    width: '100%', background: 'rgba(26,19,56,0.85)',
-                    border: `1px solid ${!emailValid ? '#7f1d1d' : 'rgba(124,92,255,0.25)'}`,
+                    width: '100%', background: 'var(--card-bg)',
+                    border: `1px solid ${!emailValid ? '#7f1d1d' : 'var(--card-border)'}`,
                     borderRadius: 12, padding: '12px 14px 12px 40px',
                     fontSize: 14, color: '#f0f0f5', outline: 'none', boxSizing: 'border-box',
                   }} />
@@ -367,7 +367,7 @@ export default function NamePicker() {
             </div>
             <button onClick={handleConfirmEmail} disabled={saving || !emailValid} style={{
               width: '100%', padding: 14,
-              background: saving || !emailValid ? 'rgba(26,19,56,0.85)' : '#7c5cff',
+              background: saving || !emailValid ? 'var(--card-bg)' : 'var(--accent)',
               border: 'none', borderRadius: 14,
               color: saving || !emailValid ? '#55556a' : '#fff',
               fontSize: 15, fontWeight: 700, cursor: 'pointer',
@@ -400,7 +400,7 @@ export default function NamePicker() {
             {bioAvailable && hasPasskeyOnDevice(selectedName) && (
               <>
                 <button onClick={handleFaceIdLogin} disabled={faceIdBusy || !prepared} style={{
-                  width: '100%', maxWidth: 260, padding: 14, background: '#7c5cff',
+                  width: '100%', maxWidth: 260, padding: 14, background: 'var(--accent)',
                   border: 'none', borderRadius: 14, color: '#fff', fontSize: 15, fontWeight: 700,
                   cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
                   opacity: faceIdBusy || !prepared ? 0.6 : 1,
@@ -433,7 +433,7 @@ export default function NamePicker() {
               disabled={pin.length < 4}
               style={{
                 width: '100%', maxWidth: 260, padding: 14,
-                background: pin.length < 4 ? 'rgba(26,19,56,0.85)' : '#7c5cff',
+                background: pin.length < 4 ? 'var(--card-bg)' : 'var(--accent)',
                 border: 'none', borderRadius: 14,
                 color: pin.length < 4 ? '#55556a' : '#fff',
                 fontSize: 15, fontWeight: 700, cursor: pin.length < 4 ? 'not-allowed' : 'pointer',
@@ -476,7 +476,7 @@ export default function NamePicker() {
               }}>{pinError}</div>
             )}
             <button onClick={handleEnableFaceId} disabled={faceIdBusy || !prepared} style={{
-              width: '100%', maxWidth: 260, padding: 14, background: '#7c5cff',
+              width: '100%', maxWidth: 260, padding: 14, background: 'var(--accent)',
               border: 'none', borderRadius: 14, color: '#fff', fontSize: 15, fontWeight: 700,
               cursor: 'pointer', opacity: faceIdBusy || !prepared ? 0.6 : 1,
             }}>

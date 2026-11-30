@@ -212,7 +212,7 @@ function TopUpModal({ player, onConfirm, onClose }: TopUpModalProps) {
 
   return (
     <div className="fixed inset-0 bg-black/75 flex items-center justify-center z-50 p-4">
-      <div className="backdrop-blur-sm border border-violet-400/20 rounded-xl p-6 w-full max-w-sm flex flex-col gap-4" style={{background:"linear-gradient(155deg,rgba(124,92,255,0.12),rgba(255,255,255,0.03) 45%,rgba(196,77,219,0.07))"}}>
+      <div className="backdrop-blur-sm border border-violet-400/20 rounded-xl p-6 w-full max-w-sm flex flex-col gap-4" style={{background:"linear-gradient(155deg,var(--card-border),rgba(255,255,255,0.03) 45%,rgba(196,77,219,0.07))"}}>
         <div>
           <h2 className="text-white font-semibold text-lg">Top Up</h2>
           <p className="text-gray-400 text-sm">{player.name}</p>
@@ -724,7 +724,7 @@ const ADMIN_DESC: React.CSSProperties = { display: 'flex', gap: 6, alignItems: '
 const ADMIN_DOT: React.CSSProperties = { width: 7, height: 7, borderRadius: '50%', flex: '0 0 auto', position: 'relative', top: 1 };
 
 const MONTH_SELECT_STYLE: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(124,92,255,0.25)',
+  background: 'rgba(255,255,255,0.05)', border: '1px solid var(--card-border)',
   color: '#cbd5e1', fontSize: 11, fontWeight: 600, borderRadius: 8, padding: '4px 8px',
 };
 
@@ -842,7 +842,7 @@ function LedgerTable({ transactions }: { transactions: Transaction[] }) {
           onChange={e => setMonth(e.target.value)}
           aria-label="Filter by month"
           style={{
-            background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(124,92,255,0.25)',
+            background: 'rgba(255,255,255,0.05)', border: '1px solid var(--card-border)',
             color: '#cbd5e1', fontSize: 11, fontWeight: 600, borderRadius: 8, padding: '4px 8px',
           }}
         >
