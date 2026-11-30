@@ -7,7 +7,7 @@ import {
   type TournamentTeam,
   type KnockoutSize,
 } from '../lib/tournament';
-import { GROUP_SCHEDULE_2x6, KNOCKOUT_LAYOUT, COURTS as GK_COURTS, type Group, type TestFill } from '../lib/groupsKnockout';
+import { GROUP_SCHEDULE_2x6, KNOCKOUT_LAYOUT, COURTS as GK_COURTS, type Group, type KoPoints, type TestFill } from '../lib/groupsKnockout';
 
 export interface TournamentRow {
   id: string;
@@ -20,6 +20,7 @@ export interface TournamentRow {
   semi_best_of?: number;
   final_best_of?: number;
   third_best_of?: number;
+  knockout_points?: Partial<KoPoints> | null; // points per game by stage; null = 21 everywhere
 }
 export interface TeamRow { id: string; tournament_id: string; name: string; seed: number | null; group_name?: string | null; }
 export interface MatchRow {
@@ -127,13 +128,18 @@ export function useTournament() {
     finalBestOf: number;
     thirdPlace: boolean;
     thirdBestOf: number;
+    points: KoPoints;
   }) => {
+    // Only send knockout_points when a stage is played to something other
+    // than 21, so creating an all-21 tournament never depends on the column.
+    const custom = Object.values(opts.points).some(p => p !== 21);
     const { data: tRows, error: tErr } = await supabase
       .from('tournaments')
       .insert({
         name: opts.name, format: 'groups_knockout', court_count: GK_COURTS,
         knockout_size: 8, third_place: opts.thirdPlace, status: 'active',
         semi_best_of: opts.semiBestOf, final_best_of: opts.finalBestOf, third_best_of: opts.thirdBestOf,
+        ...(custom ? { knockout_points: opts.points } : {}),
       })
       .select();
     if (tErr || !tRows?.[0]) throw tErr ?? new Error('Create failed');
