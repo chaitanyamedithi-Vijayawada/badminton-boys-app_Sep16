@@ -32,8 +32,8 @@ const STAGE_COLORS: Record<string, { bg: string; border: string; text: string }>
   third_place: { bg: 'rgba(148,163,184,0.08)', border: 'rgba(148,163,184,0.30)', text: '#94a3b8' },
 };
 
-// Cup tab: Tournament / Winners switch. Set SHOW_LIVE_TOURNAMENT to false to
-// show only the Winners board.
+// Cup tab: Tournament / Leaderboard switch. Set SHOW_LIVE_TOURNAMENT to false to
+// show only the Leaderboard (yearly points + every tournament's winners).
 const SHOW_LIVE_TOURNAMENT = true;
 
 export default function TournamentTab() {
@@ -53,7 +53,7 @@ export default function TournamentTab() {
           Tournament
         </button>
         <button onClick={() => setView('winners')} className="py-2.5 rounded-xl text-sm font-bold border flex items-center justify-center gap-1.5" style={tabBtn(view === 'winners')}>
-          <Trophy size={15} /> Winners
+          <Trophy size={15} /> Leaderboard
         </button>
       </div>
       {view === 'live' ? <LiveTournamentView /> : <TournamentWinners />}

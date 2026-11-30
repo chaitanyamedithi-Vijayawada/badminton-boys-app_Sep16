@@ -172,7 +172,7 @@ export default function TournamentWinners() {
             <div className="rounded-xl p-3 border border-red-500/60 text-sm">
               <p className="text-slate-200 mb-3">
                 {testRows.length
-                  ? `Remove ${testRows.length} test ${testRows.length === 1 ? 'entry' : 'entries'} from the Winners board? Real entries stay.`
+                  ? `Remove ${testRows.length} test ${testRows.length === 1 ? 'entry' : 'entries'} from the Leaderboard? Real entries stay.`
                   : 'There are no test entries right now.'}
               </p>
               <div className="flex gap-2">
