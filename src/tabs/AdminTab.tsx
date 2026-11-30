@@ -1,5 +1,6 @@
 import { useState, useEffect,useMemo} from 'react';
 import { DollarSign, ToggleLeft, ToggleRight, Send, AlertCircle, Lock, ShieldCheck, X, CheckCircle, Delete, Pencil, ChevronDown } from 'lucide-react';
+import { hiddenAdmins, HIDDEN_ADMINS_KEY } from '../lib/homeAdmins';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { getWeekKey, getCompletedWeekKey, parseCourtSplit, courtSplitCourtHours, DEFAULT_COURT_SPLIT } from '../lib/constants';
@@ -812,6 +813,17 @@ export default function AdminTab() {
     if (!makeAdmin && name === myName) logout();
   };
 
+  // Show or hide an admin on the Home screen (they stay an admin either way).
+  const toggleHomeAdmin = async (name: string) => {
+    const hidden = new Set(hiddenAdmins(settings));
+    if (hidden.has(name)) hidden.delete(name); else hidden.add(name);
+    const { error } = await supabase.from('settings').upsert(
+      { key: HIDDEN_ADMINS_KEY, value: JSON.stringify([...hidden]) }, { onConflict: 'key' });
+    if (error) { showToast(`Save failed: ${error.message}`); return; }
+    await loadSettings();
+    showToast(hidden.has(name) ? `${name} is hidden on Home` : `${name} is shown on Home`);
+  };
+
   const handleSaveClub = async () => {
     if (!club.club_name.trim()) { showToast('Club name required'); return; }
     if (club.app_url.trim() && !/^https:\/\/[^/\s]+$/.test(club.app_url.trim().replace(/\/+$/, ''))) {
@@ -1150,12 +1162,17 @@ export default function AdminTab() {
       </div>
       <div className="neon-card card-rose mb-4">
         <div className="text-sm font-semibold text-slate-200 mb-1">Admins</div>
-        <p className="text-[11px] text-slate-500 mb-3">Admins can unlock admin mode with the admin PIN. A new admin gets it after their next login.</p>
+        <p className="text-[11px] text-slate-500 mb-3">Admins can unlock admin mode with the admin PIN. A new admin gets it after their next login. Tap "On Home" to hide an admin from the Home screen; they stay an admin.</p>
         <div className="flex flex-col gap-1.5 mb-3">
           {adminNames.map(name => (
             <div key={name} className="flex items-center gap-2 bg-slate-800/40 border border-slate-700/40 rounded-xl px-3 py-2">
               <ShieldCheck size={14} className="text-rose-400 flex-shrink-0" />
               <span className="flex-1 text-sm text-slate-200">{name}{name === myName ? ' (you)' : ''}</span>
+              <button
+                onClick={() => toggleHomeAdmin(name)}
+                title="Show this admin on the Home screen"
+                className={`text-xs font-semibold px-2 py-1 rounded-lg hover:bg-slate-700/40 ${hiddenAdmins(settings).includes(name) ? 'text-slate-500' : 'text-emerald-300'}`}
+              >{hiddenAdmins(settings).includes(name) ? 'Hidden on Home' : 'On Home'}</button>
               <button
                 onClick={() => setAdmin(name, false)}
                 disabled={savingAdmin || adminNames.length <= 1}
