@@ -8,11 +8,11 @@ import type { CourtSplit, CourtSplitSegment } from '../lib/constants';
 import { getCurrentWeekRange, isExtraSessionEnded, getPacificNow, getSessionLabel, getPlayDay, getLastEndedSessionDate } from '../lib/cutoff';
 import { sessionEndAt, weekKeyForDate, ymd } from '../lib/schedule';
 import PlayDaysConfig from '../components/admin/PlayDaysConfig';
-import type { Day, Player, PlayerTransfer } from '../types';
+import type { Day, Player } from '../types';
 import PlayerAvatar from '../components/PlayerAvatar';
 import LowBalanceReminders from '../components/admin/LowBalanceReminders';
 import CourtHoursAlert from '../components/admin/CourtHoursAlert';
-import MoneySentLog from '../components/admin/MoneySentLog';
+import { useAdminTopUps } from '../hooks/useAdminTopUps';
 
 import { notifyBroadcast, notifyTopUpConfirmed } from '../lib/notifications';
 
@@ -339,9 +339,18 @@ function PendingPayments() {
   );
 }
 
-function TransferHistory({ transfers, players }: { transfers: PlayerTransfer[]; players: Player[] }) {
+// One row in Transfer History: a player transfer, or a top-up an admin added.
+interface HistoryRow {
+  key: string;
+  player_name: string;
+  amount: number;
+  status: 'confirmed' | 'rejected' | 'top-up';
+  created_at: string;
+}
+
+function TransferHistory({ transfers, players }: { transfers: HistoryRow[]; players: Player[] }) {
   const grouped = useMemo(() => {
-    const map = new Map<string, PlayerTransfer[]>();
+    const map = new Map<string, HistoryRow[]>();
     transfers.forEach(t => {
       const d = new Date(t.created_at);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -349,6 +358,7 @@ function TransferHistory({ transfers, players }: { transfers: PlayerTransfer[]; 
       arr.push(t);
       map.set(key, arr);
     });
+    map.forEach(arr => arr.sort((a, b) => b.created_at.localeCompare(a.created_at)));
     return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [transfers]);
 
@@ -365,10 +375,10 @@ function TransferHistory({ transfers, players }: { transfers: PlayerTransfer[]; 
           const date = new Date(Number(yr), Number(mo) - 1, 1);
           const label = date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
           const isOpen = openMonth === key;
-          // Only CONFIRMED transfers actually added money — rejected ones must
-          // not count toward the month's total.
+          // Only confirmed transfers and admin top-ups actually added money —
+          // rejected ones must not count toward the month's total.
           const monthTotal = items
-            .filter(t => t.status === 'confirmed')
+            .filter(t => t.status !== 'rejected')
             .reduce((s, t) => s + Number(t.amount), 0);
 
           return (
@@ -391,19 +401,19 @@ function TransferHistory({ transfers, players }: { transfers: PlayerTransfer[]; 
                   {items.map(t => {
                     const tplayer = players.find(p => p.name === t.player_name);
                     return (
-                      <div key={t.id} className="flex items-center gap-2 px-3 py-1.5 border-t border-white/[0.04]" style={{ fontSize: 11 }}>
+                      <div key={t.key} className="flex items-center gap-2 px-3 py-1.5 border-t border-white/[0.04]" style={{ fontSize: 11 }}>
                         <PlayerAvatar player={tplayer} size={20} />
                         <span className="text-slate-300 flex-1">{t.player_name}</span>
                         <span
-                          className={t.status === 'confirmed' ? 'text-slate-400' : 'text-slate-600 line-through'}
-                          title={t.status === 'confirmed' ? undefined : 'Not added to balance'}
+                          className={t.status !== 'rejected' ? 'text-slate-400' : 'text-slate-600 line-through'}
+                          title={t.status !== 'rejected' ? undefined : 'Not added to balance'}
                         >${Number(t.amount).toFixed(2)}</span>
                         <span
                           className="font-medium px-1.5 py-0.5 rounded"
                           style={{
                             fontSize: 10,
-                            background: t.status === 'confirmed' ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)',
-                            color: t.status === 'confirmed' ? '#34d399' : '#f87171',
+                            background: t.status === 'confirmed' ? 'rgba(16,185,129,0.2)' : t.status === 'top-up' ? 'rgba(56,189,248,0.2)' : 'rgba(239,68,68,0.2)',
+                            color: t.status === 'confirmed' ? '#34d399' : t.status === 'top-up' ? '#7dd3fc' : '#f87171',
                           }}
                         >
                           {t.status}
@@ -428,7 +438,13 @@ function PendingTransfers() {
   const { playerTransfers, loadPlayerTransfers, myName, showToast, players, loadWallets } = useApp();
 
   const pendingTransfers = playerTransfers.filter(t => t.status === 'pending');
-  const recentTransfers = playerTransfers.filter(t => t.status !== 'pending');
+  const adminTopUps = useAdminTopUps(players);
+  const recentTransfers = useMemo<HistoryRow[]>(() => [
+    ...playerTransfers
+      .filter(t => t.status !== 'pending')
+      .map(t => ({ key: `t-${t.id}`, player_name: t.player_name, amount: Number(t.amount), status: t.status as 'confirmed' | 'rejected', created_at: t.created_at })),
+    ...adminTopUps.map(u => ({ key: `u-${u.id}`, player_name: u.player_name, amount: u.amount, status: 'top-up' as const, created_at: u.created_at })),
+  ], [playerTransfers, adminTopUps]);
   const hasAlert = pendingTransfers.length > 0;
 
   const handleConfirmTransfer = async (id: number, playerName: string, amount: number) => {
@@ -508,7 +524,6 @@ function PendingTransfers() {
         {recentTransfers.length > 0 && (
           <TransferHistory transfers={recentTransfers} players={players} />
         )}
-        <MoneySentLog embedded />
       </div>
     </div>
   );
