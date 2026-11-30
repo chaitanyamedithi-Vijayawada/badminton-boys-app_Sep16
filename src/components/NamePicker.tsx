@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { makeInitials } from '../lib/constants';
 import PlayerAvatar from './PlayerAvatar';
 import { supabase } from '../lib/supabase';
+import { enterDemo } from '../lib/demo/mode';
 import { canUseBiometrics, biometricLabel, hasPasskeyOnDevice, enablePasskey, prepareEnablePasskey, prepareLoginPasskey, passkeyOfferDismissed, dismissPasskeyOffer, type PreparedPasskey } from '../lib/passkeys';
 
 const PAD = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
@@ -360,6 +361,13 @@ export default function NamePicker() {
           <>
             <div style={{ fontSize: 24, fontWeight: 700, color: '#f0f0f5', marginBottom: 8 }}>Welcome to CourtCrew!</div>
             <div style={{ fontSize: 13, color: '#55556a' }}>Who are you? Pick your name to get started.</div>
+            <button onClick={enterDemo} style={{
+              marginTop: 14, padding: '9px 16px', borderRadius: 12, cursor: 'pointer',
+              background: 'transparent', border: '1px solid var(--card-border)',
+              color: '#cbd5e1', fontSize: 13, fontWeight: 600,
+            }}>
+              Not a member? <span style={{ color: 'var(--accent)' }}>Try the demo</span>
+            </button>
           </>
         )}
         {step === 'email' && (

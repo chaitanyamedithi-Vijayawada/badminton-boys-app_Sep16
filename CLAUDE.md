@@ -115,6 +115,12 @@ npm test           # vitest, 38 tests, all must pass
   with no PIN but an email on file must use a code for their first PIN too
   (`setup-start`). PINs are 4 or 6 digits; `players.pin_length` tells the
   keypad which (null = 4).
+- **Guest demo mode.** "Try the demo" on the welcome screen sets
+  `localStorage['cc-demo']`; `src/lib/supabase.ts` then builds a stand-in
+  client (`src/lib/demo/client.ts`) over fictional in-memory data
+  (`src/lib/demo/seed.ts`). No real client, no fetches to Supabase, no
+  OneSignal (index.html). New query-builder methods used by the app must be
+  added to the stand-in client too (tests in `__tests__/demo.test.ts`).
 - **Function-to-function calls** use the service role key; send-notification
   and send-email refuse the anon key.
 - **Still open until phase B runs:** the anon key can read/write most tables

@@ -5,6 +5,7 @@ import BottomNav from './components/BottomNav';
 import SubTabBar from './components/SubTabBar';
 import Toast from './components/Toast';
 import NamePicker from './components/NamePicker';
+import DemoBanner from './components/DemoBanner';
 import ContentSkeleton from './components/ContentSkeleton';
 import PullToRefresh from './components/PullToRefresh';
 import SplashScreen from './components/SplashScreen';
@@ -86,6 +87,7 @@ function AppInner() {
           }}
         >
           <Header showAdmins={activeTab === 'sessions' || activeTab === 'match'} />
+          <DemoBanner />
           <PullToRefresh onRefresh={refreshTab}>
   <div className="app-content">
     <TabContent />

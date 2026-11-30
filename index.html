@@ -32,16 +32,27 @@
 </head>
   <body>
     <div id="root"></div>
-    <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+    <script>
+      // Guest demo mode (see src/lib/demo/mode.ts) never sets up push, so a
+      // visitor's device is never tagged as a club member.
+      var CC_DEMO = false;
+      try { CC_DEMO = localStorage.getItem("cc-demo") === "1"; } catch (e) {}
+      if (!CC_DEMO) {
+        var os = document.createElement("script");
+        os.src = "https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js";
+        os.defer = true;
+        document.head.appendChild(os);
+      }
+    </script>
     <script>
       // OneSignal (push notifications) is strictly optional. It must NEVER be
       // able to break the app — if init fails (e.g. a domain mismatch in the
       // OneSignal dashboard, or the SDK not loading), we swallow the error and
       // carry on. Login and every other feature work without it.
-      window.OneSignalDeferred = window.OneSignalDeferred || [];
+      if (!CC_DEMO) window.OneSignalDeferred = window.OneSignalDeferred || [];
       // The OneSignal app id comes from VITE_ONESIGNAL_APP_ID at build time.
       var ONESIGNAL_APP_ID = "%VITE_ONESIGNAL_APP_ID%";
-      OneSignalDeferred.push(async function(OneSignal) {
+      if (!CC_DEMO) OneSignalDeferred.push(async function(OneSignal) {
         if (!ONESIGNAL_APP_ID || ONESIGNAL_APP_ID.charAt(0) === "%") return; // push not set up
         try {
           await OneSignal.init({
