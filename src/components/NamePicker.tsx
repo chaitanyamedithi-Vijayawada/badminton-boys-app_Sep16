@@ -251,7 +251,7 @@ export default function NamePicker() {
       {/* Header */}
       <div style={{
         width: '100%', padding: '60px 24px 24px', textAlign: 'center',
-        background: 'linear-gradient(180deg, #120d26 0%, transparent 100%)',
+        background: 'linear-gradient(180deg, var(--top-color) 0%, transparent 100%)',
         position: 'sticky', top: 0, zIndex: 1,
       }}>
         <div style={{ fontSize: 42, marginBottom: 12 }}>🏸</div>
@@ -308,7 +308,7 @@ export default function NamePicker() {
             {players.map((p) => (
               <button key={p.name} onClick={() => handleSelect(p.name)} style={{
                 width: '100%', display: 'flex', alignItems: 'center', gap: 14,
-                padding: '14px 16px', background: 'linear-gradient(135deg,rgba(124,92,255,0.10),rgba(196,77,219,0.05))', border: '1px solid rgba(124,92,255,0.18)',
+                padding: '14px 16px', background: 'var(--card-bg)', border: '1px solid var(--card-border)',
                 borderRadius: 14, cursor: 'pointer', textAlign: 'left', transition: 'all 0.15s',
               }}
                 onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.border = '1px solid rgba(124,92,255,0.6)'; }}
@@ -335,7 +335,7 @@ export default function NamePicker() {
             {selectedPlayer && (
               <div style={{
                 display: 'flex', alignItems: 'center', gap: 14, padding: '14px 16px',
-                background: 'linear-gradient(135deg,rgba(124,92,255,0.15),rgba(196,77,219,0.08))', border: '1px solid rgba(124,92,255,0.35)', borderRadius: 14,
+                background: 'var(--card-bg)', border: '1px solid var(--accent)', borderRadius: 14,
               }}>
                 <div style={{
                   width: 44, height: 44, borderRadius: 12,

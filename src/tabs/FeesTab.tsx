@@ -89,7 +89,7 @@ function Card({ children, className = '' }: CardProps) {
   return (
     <div
       className={`backdrop-blur-sm border border-violet-400/15 rounded-xl p-4 ${className}`}
-      style={{ background:'linear-gradient(155deg,rgba(124,92,255,0.09),rgba(255,255,255,0.02) 45%,rgba(196,77,219,0.05))', animation: 'cardGlowPulse 4s ease-in-out infinite' }}
+      style={{ background: 'var(--card-bg)' }}
     >
       {children}
     </div>

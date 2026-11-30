@@ -172,7 +172,7 @@ export function formatDate(d: Date): string {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-export type ThemeId = 'aurora' | 'tideglow' | 'verdant' | 'emberlight' | 'nightcourt';
+export type ThemeId = 'floodlight' | 'aurora' | 'tideglow' | 'verdant' | 'emberlight' | 'nightcourt';
 
 export interface ThemeConfig {
   id: ThemeId;
@@ -216,6 +216,42 @@ export interface ThemeConfig {
 // — switching theme genuinely changes the feel of the UI, not just the
 // wallpaper.
 export const THEMES: ThemeConfig[] = [
+  {
+    id: 'floodlight',
+    label: 'Floodlight',
+    emoji: '',
+    // Matte graphite with a single accent. No glow, no gradients: surfaces
+    // step up in small brightness jumps and the accent only marks the next
+    // action. The accent is the one value a club would rebrand.
+    bgGradient: '#0d0f12',
+    cardBorder: '#22272e',
+    accent: '#ff8a3d',
+    navBorder: '#1d2127',
+    navBg: 'rgba(13,15,18,0.96)',
+    swatchGradient: 'linear-gradient(135deg, #22272e 0%, #0d0f12 100%)',
+    topColor: '#0d0f12',
+    textPrimary: '#e9ecef',
+    cardBg: '#15181d',
+    vars: {
+      bgGradient: '#0d0f12',
+      topColor: '#0d0f12',
+      navBg: 'rgba(13,15,18,0.96)',
+      navBorder: '#1d2127',
+      textPrimary: '#e9ecef',
+      accent: '#ff8a3d',
+      accent2: '#ff8a3d',
+      accentFrom: '#ff8a3d',
+      accentTo: '#ff8a3d',
+      accentText: '#160b03',
+      cardBg: '#15181d',
+      cardBorder: '#22272e',
+      cardTint1: 'transparent',
+      cardTint2: 'transparent',
+      cardShadow: 'transparent',
+      cardAccent1: '#2d333c',
+      cardAccent2: '#2d333c',
+    },
+  },
   {
     id: 'aurora',
     label: 'Aurora',
@@ -435,8 +471,9 @@ export function getSavedTheme(): ThemeId {
   // v3 → cleaned-up 4-theme set (Aurora, Tideglow, Verdant, Emberlight).
   // NOTE: version intentionally NOT bumped when Nightcourt became the default —
   // new users get Nightcourt, but anyone who already picked a theme keeps it.
-  const CURRENT_VERSION = '3';
-  const DEFAULT_THEME: ThemeId = 'nightcourt';
+  // v4 → Floodlight redesign becomes the default for everyone (once).
+  const CURRENT_VERSION = '4';
+  const DEFAULT_THEME: ThemeId = 'floodlight';
   if (localStorage.getItem('bb-theme-version') !== CURRENT_VERSION) {
     localStorage.setItem('bb-theme-version', CURRENT_VERSION);
     localStorage.setItem('bb-theme', DEFAULT_THEME);
@@ -450,7 +487,7 @@ export function applyTheme(id: ThemeId) {
   // Fall back to the default theme (Nightcourt) rather than THEMES[0] so an
   // unknown/stale id lands on the same theme new users see.
   const theme = THEMES.find(t => t.id === id)
-    ?? THEMES.find(t => t.id === 'nightcourt')
+    ?? THEMES.find(t => t.id === 'floodlight')
     ?? THEMES[0];
   const root = document.documentElement;
   const v = theme.vars;

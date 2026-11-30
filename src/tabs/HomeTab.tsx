@@ -508,7 +508,7 @@ function SessionCard({ day }: { day: Day }) {
       {/* Review window — session ended, admin must manually finalize */}
       {isInReviewWindow && (
         <div className="rounded-xl px-4 py-3 mb-3 border border-violet-400/30"
-          style={{ background: 'linear-gradient(135deg, rgba(124,92,255,0.13), rgba(196,77,219,0.08))' }}>
+          style={{ background: 'var(--card-bg)' }}>
           <div className="flex items-center gap-2 mb-2">
             <Clock size={14} className="text-violet-400 flex-shrink-0" />
             <span className="text-xs font-semibold text-violet-300">Session ended — review before finalizing</span>
@@ -571,11 +571,11 @@ function SessionCard({ day }: { day: Day }) {
         return (
           <div
             className="relative overflow-hidden rounded-2xl mb-3 border border-violet-400/20"
-            style={{ background: 'linear-gradient(135deg, rgba(124,92,255,0.18), rgba(196,77,219,0.10) 55%, rgba(255,111,145,0.10))' }}
+            style={{ background: 'var(--card-bg)' }}
           >
             <div className="flex items-center gap-2 px-4 pt-3 pb-2">
               <span className="text-base leading-none">🏸</span>
-              <span className="text-xs font-bold tracking-[0.15em] uppercase bg-gradient-to-r from-violet-300 to-[#ff9ab0] bg-clip-text text-transparent">
+              <span className="text-xs font-bold tracking-[0.15em] uppercase text-slate-400">
                 Session wrapped
               </span>
               <CheckCircle size={13} className="text-emerald-400 flex-shrink-0 ml-auto" />
@@ -1409,7 +1409,7 @@ export default function HomeTab() {
               onClick={() => setActiveExtraSession(s.id)}
               className="min-w-0 px-3 py-2 rounded-xl border transition-all text-center leading-tight"
               style={activeExtraSession === s.id
-                ? { background: '#1fb5c4', borderColor: '#1fb5c4', color: '#04191c', boxShadow: '0 0 14px rgba(31,181,196,0.5)' }
+                ? { background: '#1fb5c4', borderColor: '#1fb5c4', color: '#04191c' }
                 : { background: 'rgba(31,181,196,0.12)', borderColor: 'rgba(45,212,226,0.55)', color: '#67e8f9' }}
             >
               {/* Two lines so it always fits: name, then date. */}
@@ -1437,13 +1437,13 @@ export default function HomeTab() {
           style={{ background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)' }}>
           <div className="w-full max-w-sm rounded-2xl overflow-hidden"
             style={{
-              background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+              background: 'var(--card-bg)',
               border: '1px solid rgba(124,92,255,0.3)',
-              boxShadow: '0 0 40px rgba(124,92,255,0.2), 0 0 80px rgba(124,92,255,0.05)',
+              boxShadow: '0 24px 60px -20px rgba(0,0,0,0.7)',
             }}>
             {/* Header */}
             <div style={{
-              background: 'linear-gradient(135deg, rgba(124,92,255,0.15), rgba(255,111,145,0.1))',
+              background: 'rgba(255,255,255,0.04)',
               borderBottom: '1px solid rgba(124,92,255,0.2)',
               padding: '20px 24px 16px',
               textAlign: 'center',
@@ -1493,10 +1493,10 @@ export default function HomeTab() {
                   onClick={() => { setShowPayConfirm(false); handleSubmitTransfer(); }}
                   style={{
                     flex: 1, padding: '12px', borderRadius: 12,
-                    background: 'linear-gradient(135deg, #5b6cff, #7c5cff)',
+                    background: 'var(--accent)',
                     border: 'none', color: '#fff',
                     fontSize: 14, fontWeight: 700, cursor: 'pointer',
-                    boxShadow: '0 0 20px rgba(124,92,255,0.3)',
+                    
                   }}
                 >
                   ✅ Yes, I sent it!

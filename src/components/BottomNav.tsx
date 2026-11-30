@@ -1,120 +1,64 @@
-import { Home, Swords, Users, DollarSign, Clock, ShieldCheck ,Trophy, Dumbbell} from 'lucide-react';
+import { useRef } from 'react';
+import { Home, Swords, Wallet, Users, MoreHorizontal } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { TabId } from '../types';
+import { groupOfTab, tabForGroup, visibleGroups, type NavGroupId } from '../lib/navGroups';
 
-
-interface NavItemConfig {
-  id: TabId;
-  label: string;
-  icon: LucideIcon;
-  
-}
-
-const NAV_ITEMS: NavItemConfig[] = [
-  {
-    id: 'sessions',
-    label: 'Home',
-    icon: Home,
-  },
-  {
-    id: 'match',
-    label: 'Match',
-    icon: Swords,
-  },
-  {
-    id: 'players',
-    label: 'Players',
-    icon: Users,
-  },
-  {
-    id: 'fees',
-    label: 'Fees',
-    icon: DollarSign,
-  },
-  {
-    id: 'history',
-    label: 'History',
-    icon: Clock,
-  },
-  {
-    id: 'admin',
-    label: 'Admin',
-    icon: ShieldCheck,
-  },
-  {
-    id: 'tournament',
-    label: 'Cup',
-    icon: Trophy,
-  },
-  {
-    id: 'exercises',
-    label: 'Stretch',
-    icon: Dumbbell,
-  },
-];
+const ICONS: Record<NavGroupId, LucideIcon> = {
+  home: Home,
+  play: Swords,
+  wallet: Wallet,
+  club: Users,
+  more: MoreHorizontal,
+};
 
 export default function BottomNav() {
   const { activeTab, setActiveTab, hiddenTabs } = useApp();
+  // Remember the last screen opened in each group so tapping the group
+  // again returns there (e.g. Club → History stays on History).
+  const lastOpen = useRef<Partial<Record<NavGroupId, TabId>>>({});
+  const activeGroup = groupOfTab(activeTab);
+  lastOpen.current[activeGroup.id] = activeTab;
 
-  const visibleItems = NAV_ITEMS.filter(item => !hiddenTabs.includes(item.id));
+  const groups = visibleGroups(hiddenTabs);
 
   return (
-    <div className="bottom-nav" style={{
-      background: "var(--nav-bg)",
-      backdropFilter: 'blur(16px)',
-      borderTop: '1px solid var(--nav-border)',
-      boxShadow: '0 -4px 24px rgba(0,0,0,0.5)',
-    }}>
+    <nav
+      className="bottom-nav"
+      aria-label="Main"
+      style={{
+        background: 'var(--nav-bg)',
+        backdropFilter: 'blur(16px)',
+        borderTop: '1px solid var(--nav-border)',
+      }}
+    >
       <div className="flex">
-        {visibleItems.map((item) => {
-          const isActive = activeTab === item.id;
-          const Icon = item.icon;
-
+        {groups.map(group => {
+          const isActive = activeGroup.id === group.id;
+          const Icon = ICONS[group.id];
           return (
             <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`flex-1 flex flex-col items-center gap-1 py-3 px-0.5 border-none bg-transparent cursor-pointer transition-all duration-300 relative ${
+              key={group.id}
+              onClick={() => {
+                if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+                  try { navigator.vibrate(8); } catch { /* not supported */ }
+                }
+                setActiveTab(tabForGroup(group, hiddenTabs, lastOpen.current[group.id]));
+              }}
+              aria-current={isActive ? 'page' : undefined}
+              className={`flex-1 flex flex-col items-center gap-1 pt-2.5 pb-3 px-0.5 border-none bg-transparent cursor-pointer transition-colors duration-200 ${
                 isActive ? '' : 'text-slate-500 hover:text-slate-300'
               }`}
               style={isActive ? { color: 'var(--accent)' } : undefined}
             >
-              {isActive && (
-                <span
-                  className="absolute top-0 left-1/2 -translate-x-1/2 w-10 h-[3px] rounded-full bg-current"
-                  style={{ boxShadow: '0 0 8px currentColor' }}
-                />
-              )}
-              <span
-                className={`relative rounded-xl p-1.5 transition-all duration-300 ${
-                  isActive ? 'bg-white/[0.06]' : ''
-                }`}
-                style={isActive ? { boxShadow: '0 0 12px color-mix(in srgb, var(--accent) 40%, transparent)' } : undefined}
-              >
-                <Icon
-                  size={26}
-                  strokeWidth={isActive ? 2.4 : 1.8}
-                  className="transition-all duration-300"
-                />
-                {isActive && (
-                  <Icon
-                    size={26}
-                    strokeWidth={1}
-                    className="absolute inset-1.5 opacity-60 blur-[3px] transition-all duration-300"
-                    style={{ color: 'var(--accent)' }}
-                  />
-                )}
-              </span>
-              <span className={`font-display text-[11px] font-semibold leading-tight tracking-[0.12em] uppercase transition-all duration-300 ${
-                isActive ? 'opacity-100' : 'opacity-50'
-              }`}>
-                {item.label}
-              </span>
+              <Icon size={23} strokeWidth={isActive ? 2.2 : 1.8} />
+              <span className="text-[11px] font-semibold leading-tight">{group.label}</span>
             </button>
           );
         })}
       </div>
-    </div>
+    </nav>
   );
 }
+
