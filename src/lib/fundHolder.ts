@@ -58,3 +58,16 @@ export function fundHolderStatement(payments: CourtPaymentRow[], remainingHours:
   const totalOwed = r2(lines.reduce((s, l) => s + l.owed, 0));
   return { lines, totalPaid, totalOwed, totalRecovered: r2(totalPaid - totalOwed) };
 }
+
+/**
+ * Only the recent payment(s): those not yet fully recovered, or the latest one
+ * when everything has been recovered. Totals cover just those payments.
+ */
+export function recentStatement(payments: CourtPaymentRow[], remainingHours: number): Statement {
+  const all = fundHolderStatement(payments, remainingHours);
+  const open = all.lines.filter(l => l.owed > 0);
+  const lines = open.length ? open : all.lines.slice(0, 1);
+  const totalPaid = r2(lines.reduce((s, l) => s + l.amount, 0));
+  const totalOwed = r2(lines.reduce((s, l) => s + l.owed, 0));
+  return { lines, totalPaid, totalOwed, totalRecovered: r2(totalPaid - totalOwed) };
+}

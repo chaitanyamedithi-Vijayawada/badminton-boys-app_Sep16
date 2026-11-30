@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 // FeesTab.tsx and HomeTab.tsx — change back to:
 import { useFunds } from '../hooks/useFunds';
-import { fundHolderStatement } from '../lib/fundHolder';
+import { recentStatement } from '../lib/fundHolder';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -1057,14 +1057,14 @@ interface FundHolderStatementCardProps {
 }
 function FundHolderStatementCard({ courtPayments, remainingHours, fundHolder }: FundHolderStatementCardProps) {
   const [open, setOpen] = useState(false);
-  const s = fundHolderStatement(courtPayments, remainingHours);
+  const s = recentStatement(courtPayments, remainingHours);
   const who = fundHolder || 'Fund holder';
   if (s.lines.length === 0) return null;
 
   return (
     <Card>
       <div className="flex items-center justify-between mb-3">
-        <SectionTitle title={`${who} · Court money`} />
+        <SectionTitle title={`${who} · Latest court payment`} />
         <button
           onClick={() => setOpen(v => !v)}
           className="text-xs text-gray-400 hover:text-violet-400 transition-colors border border-gray-700 hover:border-violet-700 px-2 py-1 rounded-lg"
@@ -1077,12 +1077,12 @@ function FundHolderStatementCard({ courtPayments, remainingHours, fundHolder }: 
         <div className="bg-white/[0.05] border border-violet-400/10 rounded-lg p-3 text-center">
           <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Paid</p>
           <p className="text-lg font-bold text-white">{fmtAmt(s.totalPaid)}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">for courts</p>
+          <p className="text-[10px] text-gray-500 mt-0.5">{s.lines.length === 1 ? fmtDate(s.lines[0].paidAt) : `${s.lines.length} payments`}</p>
         </div>
         <div className="bg-white/[0.05] border border-emerald-400/10 rounded-lg p-3 text-center">
           <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Recovered</p>
           <p className="text-lg font-bold text-emerald-400">{fmtAmt(s.totalRecovered)}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">hours played</p>
+          <p className="text-[10px] text-gray-500 mt-0.5">{s.lines.reduce((n, l) => n + l.hours - l.hoursUnplayed, 0).toFixed(1)} of {s.lines.reduce((n, l) => n + l.hours, 0)} hrs played</p>
         </div>
         <div className="bg-white/[0.05] border border-amber-400/10 rounded-lg p-3 text-center">
           <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Still owed</p>
@@ -1115,7 +1115,7 @@ function FundHolderStatementCard({ courtPayments, remainingHours, fundHolder }: 
             </div>
           ))}
           <p className="text-[10px] text-gray-500 mt-2 leading-relaxed">
-            Recovered = court hours already played and charged to players' wallets. Unplayed hours count against the newest payments first.
+            Recovered = hours from this payment already played and charged to players' wallets. Older payments are fully paid back.
           </p>
         </div>
       )}

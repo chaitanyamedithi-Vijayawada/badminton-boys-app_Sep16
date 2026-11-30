@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fundHolderStatement } from '../fundHolder';
+import { fundHolderStatement, recentStatement } from '../fundHolder';
 
 const pay = (id: string, paid_at: string, amount: number, hours: number) =>
   ({ id, paid_at, amount, hours_purchased: hours });
@@ -36,5 +36,17 @@ describe('fundHolderStatement', () => {
     const s = fundHolderStatement([pay('a', '2026-01-01', 100, 10)], 50);
     expect(s.totalOwed).toBe(100);
     expect(s.totalRecovered).toBe(0);
+  });
+
+  it('recent view keeps only the payment still being paid back', () => {
+    const s = recentStatement([pay('a', '2026-10-31', 840, 37), pay('b', '2026-11-27', 840, 37)], 29.5);
+    expect(s.lines.map(l => l.id)).toEqual(['b']);
+    expect(s).toMatchObject({ totalPaid: 840, totalRecovered: 170.27, totalOwed: 669.73 });
+  });
+
+  it('recent view shows the latest payment once everything is recovered', () => {
+    const s = recentStatement([pay('a', '2026-10-31', 840, 37), pay('b', '2026-11-27', 840, 37)], 0);
+    expect(s.lines.map(l => l.id)).toEqual(['b']);
+    expect(s.totalOwed).toBe(0);
   });
 });
