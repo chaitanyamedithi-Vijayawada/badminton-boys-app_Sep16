@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Trophy, Plus, Trash2, X, FlaskConical, RotateCcw } from 'lucide-react';
+import { Trophy, Plus, Trash2, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../context/AppContext';
 import { notifyTournamentWinners } from '../lib/notifications';
-import { cupResult, cupResultOrSimulated, playersOf, type CupResult, type CupTournament, type CupTeam, type CupMatch } from '../lib/cupResult';
-import { TEST_PREFIX, formatOf } from '../lib/leaderboard';
+import { cupResult, playersOf, type CupResult, type CupTournament, type CupTeam, type CupMatch } from '../lib/cupResult';
+import { formatOf } from '../lib/leaderboard';
 import TournamentLeaderboard from './TournamentLeaderboard';
 
 interface CupData { t: CupTournament & { id: string }; teams: CupTeam[]; matches: CupMatch[] }
@@ -22,7 +22,7 @@ async function loadLatestCup(): Promise<CupData | null> {
   return { t, teams: (teams as CupTeam[]) ?? [], matches: (matches as CupMatch[]) ?? [] };
 }
 
-interface FormStart { test: boolean; name: string; result: CupResult | null; note: string | null; participants: string[] }
+interface FormStart { name: string; result: CupResult | null; note: string | null; participants: string[] }
 
 /** Every player on a Cup team, once each. */
 function cupPlayers(teams: CupTeam[]): string[] {
@@ -63,9 +63,7 @@ function fmtMonth(m: string | null) {
 }
 
 // Tournament winners board. "Add winners from Cup" fills in the names and final
-// score from the Cup tournament; the admin checks them and saves. "Test" does
-// the same with a test entry (random results if the Cup isn't finished) that
-// "Reset test entries" removes. Newest first.
+// score from the Cup tournament; the admin checks them and saves. Newest first.
 export default function TournamentWinners() {
   const { players, currentUser, pinVerified, showToast } = useApp();
   const isAdmin = currentUser?.role === 'admin' || pinVerified;
@@ -75,9 +73,7 @@ export default function TournamentWinners() {
   const [opening, setOpening] = useState(false);
   // In-app confirms (installed apps can block window.confirm).
   const [confirmRemove, setConfirmRemove] = useState<WinnerRow | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
   const [busy, setBusy] = useState(false);
-  const testRows = rows.filter(r => r.tournament_name.startsWith(TEST_PREFIX));
 
   const load = useCallback(async () => {
     const { data } = await supabase
@@ -108,42 +104,21 @@ export default function TournamentWinners() {
     load();
   };
 
-  const resetTests = async () => {
-    setBusy(true);
-    const { error } = await supabase.from('tournament_winners').delete().like('tournament_name', `${TEST_PREFIX}%`);
-    setBusy(false);
-    setConfirmReset(false);
-    if (error) { showToast("Couldn't remove the test entries. Try again."); return; }
-    showToast('Test entries removed');
-    load();
-  };
-
   // Open the form filled in from the Cup tournament.
-  const openForm = async (test: boolean) => {
+  const openForm = async () => {
     setOpening(true);
-    setConfirmReset(false);
     try {
       const cup = await loadLatestCup();
-      if (!cup) { setForm({ test, name: '', result: null, participants: [], note: 'No Cup tournament found. Fill in the names yourself.' }); return; }
+      if (!cup) { setForm({ name: '', result: null, participants: [], note: 'No Cup tournament found. Fill in the names yourself.' }); return; }
       const participants = cupPlayers(cup.teams);
-      if (test) {
-        const { result, simulated } = cupResultOrSimulated(cup.t, cup.teams, cup.matches);
-        setForm({
-          test, name: cup.t.name, result, participants,
-          note: !result ? 'The Cup has no results to test with. Fill in names yourself.'
-            : simulated ? "Test entry: the Cup isn't finished, so these winners come from random test scores."
-              : 'Test entry: winners taken from the Cup results.',
-        });
-      } else {
-        const result = cupResult(cup.t, cup.teams, cup.matches);
-        setForm({
-          test, name: cup.t.name, result, participants,
-          note: result ? 'Filled in from the Cup results. Check them and save.'
-            : "The Cup final hasn't been played yet, so names are empty. Fill them in or come back after the final.",
-        });
-      }
+      const result = cupResult(cup.t, cup.teams, cup.matches);
+      setForm({
+        name: cup.t.name, result, participants,
+        note: result ? 'Filled in from the Cup results. Check them and save.'
+          : "The Cup final hasn't been played yet, so names are empty. Fill them in or come back after the final.",
+      });
     } catch {
-      setForm({ test, name: '', result: null, participants: [], note: "Couldn't load the Cup results. Fill in the names yourself." });
+      setForm({ name: '', result: null, participants: [], note: "Couldn't load the Cup results. Fill in the names yourself." });
     } finally {
       setOpening(false);
     }
@@ -153,40 +128,11 @@ export default function TournamentWinners() {
     <div>
       {isAdmin && !form && (
         <div className="mb-4 flex flex-col gap-2">
-          <button onClick={() => openForm(false)} disabled={opening}
+          <button onClick={openForm} disabled={opening}
             className="w-full py-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-60"
             style={{ background: GOLD, color: '#1a1300' }}>
             <Plus size={16} /> {opening ? 'Loading Cup results…' : 'Add winners from Cup'}
           </button>
-          <div className="flex gap-2">
-            <button onClick={() => openForm(true)} disabled={opening}
-              className="flex-1 py-2.5 rounded-xl border border-amber-400/50 text-amber-300 text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60">
-              <FlaskConical size={14} /> Test
-            </button>
-            <button onClick={() => setConfirmReset(true)}
-              className="flex-1 py-2.5 rounded-xl border border-red-500/50 text-red-300 text-sm font-semibold flex items-center justify-center gap-1.5">
-              <RotateCcw size={14} /> Reset tests{testRows.length ? ` (${testRows.length})` : ''}
-            </button>
-          </div>
-          {confirmReset && (
-            <div className="rounded-xl p-3 border border-red-500/60 text-sm">
-              <p className="text-slate-200 mb-3">
-                {testRows.length
-                  ? `Remove ${testRows.length} test ${testRows.length === 1 ? 'entry' : 'entries'} from the Leaderboard? Real entries stay.`
-                  : 'There are no test entries right now.'}
-              </p>
-              <div className="flex gap-2">
-                <button onClick={() => setConfirmReset(false)} className="flex-1 py-2 rounded-lg bg-white/[0.06] text-slate-300">
-                  {testRows.length ? 'Cancel' : 'OK'}
-                </button>
-                {testRows.length > 0 && (
-                  <button onClick={resetTests} disabled={busy} className="flex-1 py-2 rounded-lg bg-red-500/80 text-white font-semibold">
-                    {busy ? 'Removing…' : 'Yes, remove'}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -195,7 +141,7 @@ export default function TournamentWinners() {
           start={form}
           clubPlayers={players.filter(p => !p.archived).map(p => p.name).sort((a, b) => a.localeCompare(b))}
           onCancel={() => setForm(null)}
-          onSaved={() => { const t = form.test; setForm(null); showToast(t ? 'Test entry added' : 'Winners added 🏆'); load(); }}
+          onSaved={() => { setForm(null); showToast('Winners added 🏆'); load(); }}
           onError={msg => showToast(msg)}
         />
       )}
@@ -348,7 +294,7 @@ function AddWinnerForm({ start, clubPlayers, onCancel, onSaved, onError }: {
     if (!canSave) return;
     setSaving(true);
     try {
-      const title = start.test ? `${TEST_PREFIX}${name.trim().replace(TEST_PREFIX, '')}` : name.trim();
+      const title = name.trim();
       const { error } = await supabase.from('tournament_winners').insert({
         tournament_name: title,
         played_month: month,
@@ -361,8 +307,7 @@ function AddWinnerForm({ start, clubPlayers, onCancel, onSaved, onError }: {
       });
       if (error) throw error;
       // Let the whole club know (fire-and-forget; a push failure never blocks saving).
-      // Test entries never notify anyone.
-      if (!start.test) notifyTournamentWinners(name.trim(), champions);
+      notifyTournamentWinners(title, champions);
       onSaved();
     } catch (e) {
       onError("Couldn't save. Try again.");
@@ -374,12 +319,12 @@ function AddWinnerForm({ start, clubPlayers, onCancel, onSaved, onError }: {
   return (
     <div className="rounded-2xl p-4 mb-4 border" style={{ background: 'rgba(15,18,20,0.97)', borderColor: 'rgba(250,204,21,0.4)' }}>
       <div className="flex items-center justify-between mb-3">
-        <div className="text-base font-bold text-white">{start.test ? 'Test winners entry' : 'Add tournament winners'}</div>
+        <div className="text-base font-bold text-white">Add tournament winners</div>
         <button onClick={onCancel} aria-label="Close" className="text-slate-400"><X size={18} /></button>
       </div>
       {start.note && (
-        <p className={`text-xs mb-3 rounded-lg px-3 py-2 ${start.test ? 'bg-amber-400/10 text-amber-200' : 'bg-white/[0.05] text-slate-300'}`}>
-          {start.note}{start.test ? " It won't notify anyone. Remove it with Reset tests." : ''}
+        <p className="text-xs mb-3 rounded-lg px-3 py-2 bg-white/[0.05] text-slate-300">
+          {start.note}
         </p>
       )}
 
@@ -420,7 +365,7 @@ function AddWinnerForm({ start, clubPlayers, onCancel, onSaved, onError }: {
       <button onClick={save} disabled={!canSave}
         className="w-full py-3 rounded-xl text-sm font-bold disabled:opacity-40 mt-1"
         style={{ background: GOLD, color: '#1a1300' }}>
-        {saving ? 'Saving…' : start.test ? 'Save test entry' : 'Save'}
+        {saving ? 'Saving…' : 'Save'}
       </button>
     </div>
   );
