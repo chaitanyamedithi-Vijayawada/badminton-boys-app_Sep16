@@ -75,12 +75,12 @@ export async function notifyRsvp(playerName: string, day: string, status: 'going
   }
 }
 
-// Tell everyone a tournament's winners (and photos) are up on the Cup tab.
-export async function notifyTournamentWinners(tournamentName: string, winners: string[], hasPhotos: boolean) {
+// Tell everyone a tournament's winners are up on the Cup tab.
+export async function notifyTournamentWinners(tournamentName: string, winners: string[]) {
   const names = winners.join(' & ');
   await sendPush(
     `🏆 ${tournamentName} winners`,
-    `Congrats ${names}!${hasPhotos ? ' Photos are up' : ' See the results'} in the Cup tab.`,
+    `Congrats ${names}! See the results and the leaderboard in the Cup tab.`,
   );
 }
 
