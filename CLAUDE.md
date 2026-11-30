@@ -74,10 +74,18 @@ npm test           # vitest, 38 tests, all must pass
   table, server-only). The relying party is `badmintonboys.net`; changing the
   domain would orphan everyone's passkeys.
 - **Login sessions.** pin-auth / passkey-auth return a real Supabase Auth
-  session (one auth user per player, linked in `player_auth`). The app keeps it
-  in `authClient` (`src/lib/auth.ts`) and sends it to edge functions. Database
-  calls still use the anon client until per-player RLS lands, because today's
-  table policies are written `to anon`.
+  session (one auth user per player, linked in `player_auth`). The single
+  client in `src/lib/supabase.ts` (storage key `cc-auth`) carries it on every
+  database, storage and function call; logged out it falls back to anon.
+- **Table rules (RLS).** Logged-in players (`authenticated`) read club data
+  and write only their own RSVPs/attendance/guests/sign-ups, profile fields
+  (trigger `players_limit_self_update`) and pending payment/transfer requests.
+  Unlocked admins (`is_unlocked_admin()`) manage everything. Phase A
+  (migration `20261130000000`) adds these next to the old anon rules; phase B
+  (`supabase/rls/phase_b_switch.sql`, undo `phase_b_undo.sql`) removes anon
+  access. Test changes with `supabase/rls/tests/run.sh` on a local Postgres.
+- **Scheduled jobs** send `x-cron-secret` from Vault (`cron_secret`); the
+  functions check it with `is_cron_secret()` via `refuseUnlessTrusted`.
 - **Admins** are listed server-side in `admin_players` (Chaitanya, Eswar,
   Arun). Admin mode needs an admin login AND the admin PIN; unlocking writes
   `admin_unlocks` (12 h). `_shared/security.ts` has `getCaller` /
@@ -86,8 +94,8 @@ npm test           # vitest, 38 tests, all must pass
   and are upgraded on the next login. PIN checks are rate-limited everywhere.
 - **Function-to-function calls** use the service role key; send-notification
   and send-email refuse the anon key.
-- **Still open:** the anon key can read/write most tables (including
-  `transactions`) until per-player RLS lands. Don't make it worse.
+- **Still open until phase B runs:** the anon key can read/write most tables
+  (including `transactions`). Don't add new anon rules.
 
 ## Open to-dos
 

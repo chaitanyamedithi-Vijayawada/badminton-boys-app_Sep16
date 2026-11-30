@@ -321,6 +321,7 @@ function SessionCard({ day }: { day: Day }) {
       showToast('Pick a player to add the guest for');
       return;
     }
+    if (onBehalf && !verifyAdminPin()) return;
 
     // Enforce the per-host 2-guest cap on both flows.
     const hostExistingGuests = (guestData[day] ?? []).filter(g => g.brought_by === host);
@@ -373,7 +374,7 @@ function SessionCard({ day }: { day: Day }) {
 
        await loadRSVPs();
 
-  }, [myName, guestHost, guestName, guestLevel, guestData, day, targetDayRsvps, setGuestData, loadRSVPs, showToast]);
+  }, [myName, guestHost, guestName, guestLevel, guestData, day, targetDayRsvps, setGuestData, loadRSVPs, showToast, verifyAdminPin]);
   const handleRemoveGuest = useCallback(async (index: number) => {
     if (!myName) return;
     if (cutoffPassed) { showToast('Cannot remove guests after cutoff'); return; }
@@ -416,6 +417,7 @@ function SessionCard({ day }: { day: Day }) {
   }, [day, showToast, loadRSVPs, verifyAdminPin]);
 
   const handleAdminAddPlayer = useCallback(async (playerName: string) => {
+    if (!verifyAdminPin()) return;
     const week = getUpcomingSessionWeekKey(day);
     await supabase.from('rsvps').upsert(
       { week, day, player_name: playerName, status: 'going', voted_at: new Date().toISOString() },
@@ -427,7 +429,7 @@ function SessionCard({ day }: { day: Day }) {
     );
         await loadRSVPs();
     showToast(`${playerName} added ✓`);
-  }, [day, showToast, loadRSVPs]);
+  }, [day, showToast, loadRSVPs, verifyAdminPin]);
 
   const handleAdminRemoveGuest = useCallback(async (broughtBy: string, index: number) => {
     if (!verifyAdminPin()) return;

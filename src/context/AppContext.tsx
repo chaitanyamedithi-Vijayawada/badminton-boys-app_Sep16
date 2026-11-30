@@ -233,6 +233,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // localStorage flag on its own no longer counts, so everyone signs in once
   // after this update.
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => hasStoredSession());
+  // Set by the bootstrap effect below; reloads every table the app shows.
+  const reloadAllRef = useRef<(() => Promise<void>) | null>(null);
   // Admin status comes from the server (admin_players), carried in the session.
   const [sessionAdminName, setSessionAdminName] = useState<string | null>(null);
   useEffect(() => {
@@ -243,7 +245,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSessionAdminName(meta?.is_admin === true ? String(meta.player_name ?? '') : null);
     };
     void currentSession().then(apply);
-    const { data } = authClient.auth.onAuthStateChange((_event, session) => apply(session));
+    const { data } = authClient.auth.onAuthStateChange((event, session) => {
+      apply(session);
+      // Logged-out visitors can only read the name list, so load everything
+      // once a player signs in (or out). Deferred: auth callbacks must not
+      // await other Supabase calls.
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+        setTimeout(() => { void reloadAllRef.current?.(); }, 0);
+      }
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 
@@ -324,10 +334,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loadPlayers = useCallback(async () => {
-    const { data: playerRows } = await supabase
-  .from('players')
-  .select('id, name, skill, email, role, has_pin, emoji, archived, shirt_size, avatar_url')
-  .order('name');
+    type PlayerRow = typeof playerRowsRef.current[number];
+    const full = await supabase
+      .from('players')
+      .select('id, name, skill, email, role, has_pin, emoji, archived, shirt_size, avatar_url')
+      .order('name');
+    let playerRows = full.data as PlayerRow[] | null;
+    if (full.error) {
+      // Logged out: only the login-screen columns are readable.
+      const basic = await supabase
+        .from('players')
+        .select('id, name, has_pin, emoji, archived, avatar_url')
+        .order('name');
+      playerRows = (basic.data ?? []).map(r => ({ ...r, skill: null })) as PlayerRow[];
+    }
     const { data: txns } = await supabase.from('transactions').select('player_id, amount');
     const balanceMap: Record<string, number> = {};
     (txns ?? []).forEach((t: { player_id: string; amount: number }) => {
@@ -1364,7 +1384,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (bootstrapped.current) return;
     bootstrapped.current = true;
 
-    const init = async () => {
+    const loadAll = async () => {
       await Promise.all([
         loadPlayers(),
         loadSettings(),
@@ -1380,9 +1400,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loadExtraSessionRsvps(),
         loadExtraSessionGuests(),
       ]);
-      setDataReady(true);
     };
-    init();
+    reloadAllRef.current = loadAll;
+    void loadAll().then(() => setDataReady(true));
   }, [
     loadPlayers, loadSettings, loadRSVPs, loadAttendance, loadCompletedSessions,
     loadPendingPayments, loadPlayerTransfers, loadCourtPayments, loadMiscExpenses,

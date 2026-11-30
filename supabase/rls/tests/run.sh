@@ -1,0 +1,21 @@
+#!/bin/bash
+# usage: run.sh — builds fresh DB and runs all phases
+set -e
+T=$(dirname "$0"); P="psql -v ON_ERROR_STOP=1 -q -d postgres"   # connection from PGHOST/PGPORT/PGUSER
+R=$T/../..
+$P -c 'drop database if exists cc' -c 'create database cc'
+P="psql -v ON_ERROR_STOP=1 -q -d cc"
+$P -f $T/00_platform.sql -f $T/01_schema.sql -f $T/02_prod_policies.sql -f $T/03_seed.sql -f $T/cron_seed.sql -f $T/04_harness.sql -f $T/05_cases.sql
+run_phase() { $P -c "do \$\$ declare c record; begin for c in select * from public._cases order by n loop call public._t('$1', c.n||' '||c.label, c.who, c.$2, c.q); end loop; end \$\$;"; }
+# is_cron_secret doesn't exist before phase A: make case 44 meaningful anyway
+run_phase now e_now
+$P -f $R/migrations/20261130000000_rls_phase_a_player_rules.sql -f $R/migrations/20261130000100_cron_secret.sql
+$P -f $R/migrations/20261130000000_rls_phase_a_player_rules.sql   # re-runnable
+run_phase A e_a
+$P -f $R/rls/phase_b_switch.sql
+run_phase B e_b
+$P -f $R/rls/phase_b_undo.sql
+run_phase undo e_a
+$P -c "select phase, count(*) filter (where pass) as pass, count(*) filter (where not pass) as fail from public._results group by phase order by min(ctid)" -c "select phase, label, who, expect, got from public._results where not pass"
+$P -tAc "select jobname, command like '%x-cron-secret%' as has_secret, command like '%Bearer eyJabc.def.ghi%' as kept_auth from cron.job order by jobid"
+$P -tAc "select (select count(*) from vault.secrets where name='cron_secret'), public.is_cron_secret((select decrypted_secret from vault.decrypted_secrets where name='cron_secret')), public.is_cron_secret('wrong'), public.is_cron_secret('')"

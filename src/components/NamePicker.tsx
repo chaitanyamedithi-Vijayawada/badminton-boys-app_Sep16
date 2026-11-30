@@ -162,11 +162,8 @@ export default function NamePicker() {
   const handleConfirmEmail = async () => {
     if (!selectedName) return;
     setSaving(true);
-    const trimmed = email.trim().toLowerCase();
-    if (trimmed) {
-      await supabase.from('players').update({ email: trimmed }).eq('name', selectedName);
-      await loadPlayers();
-    }
+    // The email is saved right after the PIN is set (see handlePinConfirm):
+    // only a logged-in player may change their own row.
     setSaving(false);
     // Go to PIN setup
     setPin('');
@@ -194,6 +191,11 @@ export default function NamePicker() {
     setSaving(true);
     try {
       await setupPin(selectedName, pin);
+      const trimmed = email.trim().toLowerCase();
+      if (trimmed) {
+        await supabase.from('players').update({ email: trimmed }).eq('name', selectedName);
+        await loadPlayers();
+      }
     } catch {
       setPinError('Could not set PIN. Please try again.');
       setConfirmPin('');

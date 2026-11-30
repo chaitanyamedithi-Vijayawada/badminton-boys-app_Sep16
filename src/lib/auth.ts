@@ -1,19 +1,12 @@
 // The player's real login session (Supabase Auth), issued by the pin-auth and
-// passkey-auth functions after a correct PIN or Face ID.
-//
-// It lives in its own client for now: database reads and writes still go
-// through the anon client in ./supabase, because the current table rules are
-// written for the anon role. The session is sent to the edge functions, which
-// use it to check who is calling. When the per-player table rules land, the
-// main client switches to this session too.
-import { createClient, type Session } from '@supabase/supabase-js';
+// passkey-auth functions after a correct PIN or Face ID. It lives in the main
+// client (./supabase), so database calls and function calls both carry it.
+import type { Session } from '@supabase/supabase-js';
+import { supabase } from './supabase';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
-export const authClient = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: { storageKey: 'cc-auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
-});
+export const authClient = supabase;
 
 export type IssuedSession = { access_token: string; refresh_token: string };
 

@@ -1047,17 +1047,30 @@ function FundManagerCard({ playerBalances, remainingHours, courtRate }: FundMana
 }
 
 export default function FeesTab() {
-  const { currentUser, isLoggedIn, setShowNamePicker } = useApp();
+  const { currentUser, isLoggedIn, setShowNamePicker, verifyAdminPin } = useApp();
   const canManageFunds = currentUser?.role === 'admin' || currentUser?.role === 'treasurer';
 
+  const funds = useFunds(currentUser);
   const {
     fundBalance, playerBalances,
     myBalance, myTransactions,
     courtPayments, miscCharges, pendingSessions, allAdjustments,
     courtHours, courtRate, courtHoursAlertThreshold,
     loading, error, fundTrend,
-    addTopUp, addMiscCharge, applyMatchCharges, addCourtPayment, deleteMiscCharge,
-  } = useFunds(currentUser);
+  } = funds;
+
+  // Money changes need admin mode unlocked (the database checks this too), so
+  // ask for the admin PIN first instead of failing part-way.
+  const adminOnly = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      if (!verifyAdminPin()) throw new Error('Unlock admin mode first, then try again.');
+      return fn(...args);
+    };
+  const addTopUp = adminOnly(funds.addTopUp);
+  const addMiscCharge = adminOnly(funds.addMiscCharge);
+  const applyMatchCharges = adminOnly(funds.applyMatchCharges);
+  const addCourtPayment = adminOnly(funds.addCourtPayment);
+  const deleteMiscCharge = adminOnly(funds.deleteMiscCharge);
 
   const [topUpTarget, setTopUpTarget] = useState<PlayerBalance | null>(null);
 
