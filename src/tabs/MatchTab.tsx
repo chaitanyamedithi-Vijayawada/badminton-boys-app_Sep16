@@ -10,9 +10,10 @@ import RoundCard from '../components/match/RoundCard';
 import FairnessSummary from '../components/match/FairnessSummary';
 import ExportMenu from '../components/match/ExportMenu';
 import DownloadPDF from '../components/match/DownloadPDF';
+import { gameWinner, isGameOver, playMascot } from '../lib/mascot';
 
 export default function MatchTab() {
-  const { guestData, courtData, pinVerified, showToast, players, currentUser, settings, playDays } = useApp();
+  const { guestData, courtData, pinVerified, showToast, players, currentUser, settings, playDays, myName } = useApp();
 
   const [pickedDay, setActiveDay] = useState<Day | null>(null);
   const activeDay: Day = playDays.some(p => p.id === pickedDay) ? pickedDay! : (playDays[0]?.id ?? 'saturday');
@@ -283,19 +284,34 @@ export default function MatchTab() {
     showToast(`Swapped ${playerA} ↔ ${playerB}`);
   }, [showToast]);
 
+  // Play the mascot's victory dance when a game you're in just finished and
+  // your team won. Only fires on the score change that ends the game.
+  const celebrateIfMyWin = useCallback((list: MatchRound[], roundNumber: number, court: number, score1: number, score2: number) => {
+    const me = myName;
+    if (!me) return;
+    const a = list.find(r => r.roundNumber === roundNumber)?.assignments.find(x => x.court === court);
+    if (!a || isGameOver(a.score1 ?? 0, a.score2 ?? 0)) return;
+    const winner = gameWinner(score1, score2);
+    if (!winner) return;
+    const team = winner === 1 ? a.team1 : a.team2;
+    if (team.includes(me)) playMascot('win');
+  }, [myName]);
+
   const handleScoreChange = useCallback((roundNumber: number, court: number, score1: number, score2: number) => {
+    celebrateIfMyWin(rounds, roundNumber, court, score1, score2);
     setRounds(prev => prev.map(r => {
       if (r.roundNumber !== roundNumber) return r;
       return { ...r, assignments: r.assignments.map(a => a.court === court ? { ...a, score1, score2 } : a) };
     }));
-  }, []);
+  }, [rounds, celebrateIfMyWin]);
 
   const handleScoreChangeSkill = useCallback((roundNumber: number, court: number, score1: number, score2: number) => {
+    celebrateIfMyWin(skillRounds, roundNumber, court, score1, score2);
     setSkillRounds(prev => prev.map(r => {
       if (r.roundNumber !== roundNumber) return r;
       return { ...r, assignments: r.assignments.map(a => a.court === court ? { ...a, score1, score2 } : a) };
     }));
-  }, []);
+  }, [skillRounds, celebrateIfMyWin]);
 
   const currentRoundIndex = rounds.length - 1;
 

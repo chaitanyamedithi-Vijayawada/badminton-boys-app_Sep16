@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="m" data-state="" aria-hidden="true" focusable="false">
+  <defs>
+    <style>
+      .m .ink { stroke: #23242A; stroke-width: 9; stroke-linejoin: round; stroke-linecap: round; }
+    </style>
+
+  </defs>
+
+  
+
+  <g id="shadow">
+    <ellipse cx="256" cy="488" rx="90" ry="11" fill="#000" opacity="0.28"/>
+  </g>
+
+  <g id="calendar" class="prop">
+    <rect stroke="#23242A" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" x="404" y="330" width="96" height="104" rx="10" fill="#F4F1EA"/>
+    <rect x="407" y="333" width="90" height="22" rx="7" fill="#FF7A1A"/>
+    <path stroke="#23242A" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M426 322 v18 M478 322 v18"/>
+    <g fill="#C9C6BE"><rect x="416" y="366" width="14" height="12" rx="2"/><rect x="438" y="366" width="14" height="12" rx="2"/><rect x="460" y="366" width="14" height="12" rx="2"/><rect x="416" y="388" width="14" height="12" rx="2"/><rect x="460" y="388" width="14" height="12" rx="2"/><rect x="482" y="388" width="10" height="12" rx="2"/><rect x="416" y="410" width="14" height="12" rx="2"/><rect x="438" y="410" width="14" height="12" rx="2"/></g>
+    <circle stroke="#FF7A1A" stroke-width="5" cx="445" cy="394" r="11" fill="#FFB08A"/>
+  </g>
+  <g id="clock" class="prop">
+    <circle stroke="#23242A" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" cx="470" cy="292" r="30" fill="#F4F1EA"/>
+    <circle cx="470" cy="292" r="22" fill="none" stroke="#FF7A1A" stroke-width="4"/>
+    <path stroke="#23242A" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M470 292 v-14 M470 292 h10"/>
+    <path stroke="#23242A" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" fill="#FF7A1A" d="M446 262 a12 12 0 0 1 14 -6 Z M494 262 a12 12 0 0 0 -14 -6 Z"/>
+    <path stroke="#FF7A1A" stroke-width="4" stroke-linecap="round" d="M432 270 l-10 -6 M508 270 l10 -6 M430 292 h-12 M510 292 h12"/>
+  </g>
+  <g id="rig">
+  <g id="feathers">
+    <path id="feather-1" class="ink" fill="#F4F1EA" d="M176.0 270 L106 112 Q131.0 86 156 112 L202.7 270 Z"/>
+    <path id="feather-2" class="ink" fill="#F4F1EA" d="M202.7 270 L156 112 Q181.0 86 206 112 L229.3 270 Z"/>
+    <path id="feather-3" class="ink" fill="#F4F1EA" d="M229.3 270 L206 112 Q231.0 86 256 112 L256.0 270 Z"/>
+    <path id="feather-4" class="ink" fill="#F4F1EA" d="M256.0 270 L256 112 Q281.0 86 306 112 L282.7 270 Z"/>
+    <path id="feather-5" class="ink" fill="#F4F1EA" d="M282.7 270 L306 112 Q331.0 86 356 112 L309.3 270 Z"/>
+    <path id="feather-6" class="ink" fill="#F4F1EA" d="M309.3 270 L356 112 Q381.0 86 406 112 L336.0 270 Z"/>
+    <path id="feather-stripe" class="ink" fill="#FF7A1A" d="M138 180 L374 180 L367 200 L145 200 Z"/>
+  </g>
+
+  <g id="arm-left">
+    <path stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="18" fill="none" d="M156 350 Q126 350 112 370"/>
+    <path stroke="#F4F1EA" stroke-width="8" stroke-linecap="round" fill="none" d="M156 350 Q126 350 112 370"/>
+    <g id="glove-left">
+      <circle stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="6" cx="104" cy="382" r="21" fill="#F4F1EA"/>
+      <ellipse stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="5" cx="120" cy="366" rx="8" ry="11" fill="#F4F1EA"/>
+      <path stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" fill="none" d="M96 384 h16 M96 377 h16"/>
+    </g>
+  </g>
+  <g id="arm-right">
+    <path stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="18" fill="none" d="M356 350 Q386 350 400 370"/>
+    <path stroke="#F4F1EA" stroke-width="8" stroke-linecap="round" fill="none" d="M356 350 Q386 350 400 370"/>
+    <g id="racket" class="prop">
+      <path stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="14" d="M410 380 L462 394"/>
+      <path stroke="#FF7A1A" stroke-width="7" stroke-linecap="round" d="M414 381 L438 387"/>
+      <path stroke="#F4F1EA" stroke-width="5" stroke-linecap="round" d="M440 388 L462 394"/>
+      <g transform="rotate(15 496 403)">
+        <ellipse stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="7" cx="496" cy="403" rx="32" ry="22" fill="none"/>
+        <ellipse stroke="#FF7A1A" stroke-width="4" cx="496" cy="403" rx="32" ry="22" fill="none"/>
+        <path stroke="#ECEAE4" stroke-width="1.6" opacity=".85" d="M474 391 h44 M468 398 h56 M466 404 h60 M468 410 h56 M474 416 h44 M482 383 v40 M496 381 v44 M510 383 v40"/>
+      </g>
+    </g>
+    <g id="glove-right">
+      <g id="finger" class="prop">
+        <path stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="6" fill="#F4F1EA" d="M420 375 L446 375 C452 375 452 387 446 387 L420 387 Z"/>
+      </g>
+      <circle stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="6" cx="408" cy="382" r="21" fill="#F4F1EA"/>
+      <ellipse stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="5" cx="392" cy="366" rx="8" ry="11" fill="#F4F1EA"/>
+      <path stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" fill="none" d="M400 384 h16 M400 377 h16"/>
+    </g>
+  </g>
+
+  <g id="legs">
+    <g id="leg-left">
+      <path stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="18" fill="none" d="M232 440 L228 470"/>
+      <path stroke="#F4F1EA" stroke-width="8" stroke-linecap="round" fill="none" d="M232 440 L228 470"/>
+      <path stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="6" fill="#F4F1EA" d="M200 484 C200 466 216 464 230 466 C244 468 250 474 250 484 Z"/>
+      <path fill="#FF7A1A" d="M203 479 h44 v3 h-44 Z"/>
+    </g>
+    <g id="leg-right">
+      <path stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="18" fill="none" d="M280 440 L284 470"/>
+      <path stroke="#F4F1EA" stroke-width="8" stroke-linecap="round" fill="none" d="M280 440 L284 470"/>
+      <path stroke="#23242A" stroke-linecap="round" stroke-linejoin="round" stroke-width="6" fill="#F4F1EA" d="M262 484 C262 474 268 468 282 466 C296 464 312 466 312 484 Z"/>
+      <path fill="#FF7A1A" d="M265 479 h44 v3 h-44 Z"/>
+    </g>
+  </g>
+
+  <g id="body">
+    <path class="ink" fill="#FF7A1A" d="M256 252 C330 252 362 300 362 356 C362 418 316 452 256 452 C196 452 150 418 150 356 C150 300 182 252 256 252 Z"/>
+    <!-- soft belly highlight (flat, no gradient) -->
+    <path fill="#FF9A4D" d="M196 300 C214 280 236 274 256 274 C236 284 218 300 208 324 Z"/>
+  </g>
+
+  <g id="sweatband">
+    <path class="ink" fill="#F4F1EA" d="M168 286 C196 262 316 262 344 286 L350 306 C318 284 194 284 162 306 Z"/>
+    <path fill="#FF7A1A" d="M176 292 C206 276 306 276 336 292 L338 298 C306 284 206 284 174 298 Z"/>
+  </g>
+
+  <g id="face">
+    <g id="cheeks">
+      <ellipse cx="198" cy="362" rx="18" ry="11" fill="#FFB08A"/>
+      <ellipse cx="314" cy="362" rx="18" ry="11" fill="#FFB08A"/>
+    </g>
+
+    <g id="eye-left">
+      <ellipse cx="216" cy="328" rx="13" ry="17" fill="#23242A"/>
+      <circle cx="221" cy="321" r="4.5" fill="#FFFFFF"/>
+    </g>
+    <g id="eye-right">
+      <ellipse cx="296" cy="328" rx="13" ry="17" fill="#23242A"/>
+      <circle cx="301" cy="321" r="4.5" fill="#FFFFFF"/>
+    </g>
+
+    <!-- alternates for states (hidden) -->
+    <g id="eyes-happy" opacity="0">
+      <path class="ink" fill="none" d="M202 332 Q216 314 230 332"/>
+      <path class="ink" fill="none" d="M282 332 Q296 314 310 332"/>
+    </g>
+    <g id="eyes-sleepy" opacity="0">
+      <path class="ink" fill="none" d="M202 330 Q216 340 230 330"/>
+      <path class="ink" fill="none" d="M282 330 Q296 340 310 330"/>
+    </g>
+    <g id="eyes-sad" opacity="0">
+      <ellipse cx="216" cy="332" rx="11" ry="14" fill="#23242A"/>
+      <ellipse cx="296" cy="332" rx="11" ry="14" fill="#23242A"/>
+      <path class="ink" fill="none" d="M200 314 L226 304"/>
+      <path class="ink" fill="none" d="M312 314 L286 304"/>
+      <path id="tear" fill="#8FD3FF" d="M226 350 C222 358 222 364 228 366 C234 364 234 358 226 350 Z"/>
+    </g>
+
+    <g id="mouth-smile">
+      <path class="ink" fill="#23242A" d="M226 350 Q256 384 286 350 Q256 362 226 350 Z"/>
+    </g>
+    <g id="mouth-open" opacity="0">
+      <path class="ink" fill="#23242A" d="M222 346 Q256 400 290 346 Z"/>
+      <path fill="#FF5A4E" d="M240 372 Q256 362 272 372 Q256 388 240 372 Z"/>
+    </g>
+    <g id="mouth-sad" opacity="0">
+      <path class="ink" fill="none" d="M232 368 Q256 350 280 368"/>
+    </g>
+    <g id="mouth-yawn" opacity="0">
+      <ellipse class="ink" cx="256" cy="362" rx="14" ry="18" fill="#23242A"/>
+    </g>
+  </g>
+  </g>
+  <g id="trophy" class="prop"><g transform="translate(118 306) scale(1.5) translate(-118 -279)">
+      <path stroke="#23242A" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" fill="none" d="M100 228 C82 228 82 250 104 252 M136 228 C154 228 154 250 132 252"/>
+      <path stroke="#23242A" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" fill="#F5B82E" d="M98 220 L138 220 C138 248 130 262 118 264 C106 262 98 248 98 220 Z"/>
+      <rect stroke="#23242A" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" x="112" y="262" width="12" height="10" fill="#F5B82E"/>
+      <rect stroke="#23242A" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" x="102" y="270" width="32" height="9" rx="3" fill="#F5B82E"/>
+    </g></g>
+  <g id="going" class="prop">
+    <path stroke="#FF7A1A" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M50 150 L68 170 L108 124"/>
+    <text x="18" y="216" font-family="system-ui" font-weight="900" font-size="30" fill="#ECEAE4" transform="rotate(-8 70 205)">GOING!</text>
+  </g>
+  <g id="stars" class="prop" fill="#FF7A1A">
+    <path d="M60 170 l6 14 15 2 -11 10 3 15 -13 -8 -13 8 3 -15 -11 -10 15 -2 Z"/>
+    <path d="M440 150 l5 11 12 2 -9 8 2 12 -10 -6 -10 6 2 -12 -9 -8 12 -2 Z"/>
+    <path d="M462 236 l4 9 10 1 -7 7 2 10 -9 -5 -9 5 2 -10 -7 -7 10 -1 Z" fill="#F4F1EA"/>
+  </g>
+  <g id="canceled" class="prop">
+    <path stroke="#9C9A94" stroke-width="5" stroke-linecap="round" fill="none" d="M420 156 c-30 -2 -40 -30 -14 -40 c28 -10 52 12 36 34 c-12 16 -42 10 -38 -10 c4 -14 24 -14 26 -2"/>
+    <path fill="#FF7A1A" d="M392 200 L404 180 L416 200 Z"/>
+    <text x="404" y="198" text-anchor="middle" font-family="system-ui" font-weight="900" font-size="13" fill="#1E1F22">!</text>
+    <text x="422" y="200" font-family="system-ui" font-weight="800" font-size="20" fill="#ECEAE4">Canceled</text>
+  </g>
+  <g id="confetti">
+    <rect x="80" y="60" width="12" height="20" rx="3" fill="#FF7A1A"/><rect x="140" y="30" width="10" height="16" rx="3" fill="#F4F1EA"/>
+    <rect x="390" y="50" width="12" height="20" rx="3" fill="#FFB08A"/><rect x="430" y="90" width="10" height="16" rx="3" fill="#FF7A1A"/>
+    <rect x="60" y="120" width="10" height="16" rx="3" fill="#8FD3FF"/><rect x="330" y="20" width="12" height="18" rx="3" fill="#F4F1EA"/>
+  </g>
+</svg>

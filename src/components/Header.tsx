@@ -8,6 +8,7 @@ import { Delete, Pencil, Mail } from 'lucide-react';
 import { canUseBiometrics, biometricLabel, hasPasskeyOnDevice, disablePasskeyOnDevice } from '../lib/passkeys';
 import type { TabId } from '../types';
 import { isRetiredTab } from '../lib/navGroups';
+import { isMascotEnabled, setMascotEnabled, playMascot } from '../lib/mascot';
 
 const PAD = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
 
@@ -75,6 +76,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
   // stay folded behind a summary row to keep the menu short.
   const [shirtOpen, setShirtOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
+  const [mascotOn, setMascotOn] = useState(isMascotEnabled);
   const [tabsOpen, setTabsOpen] = useState(false);
 
   // Per-device push notification status, shown in the profile modal so players
@@ -640,6 +642,26 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                   </div>
                 )}
               </div>
+            )}
+
+            {/* Mascot on/off — saved per device */}
+            {changePinStep === null && (
+              <button
+                onClick={() => {
+                  const next = !mascotOn;
+                  setMascotEnabled(next);
+                  setMascotOn(next);
+                  if (next) playMascot('cheer');
+                }}
+                style={settingRowStyle}
+                role="switch"
+                aria-checked={mascotOn}
+              >
+                <span style={settingLabelStyle}>Mascot animations</span>
+                <span style={{ ...settingValueStyle, color: mascotOn ? 'var(--accent)' : '#8b93a7' }}>
+                  {mascotOn ? 'On' : 'Off'}
+                </span>
+              </button>
             )}
 
             {/* Manage tabs — show/hide tabs from the bottom nav */}
