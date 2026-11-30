@@ -55,15 +55,25 @@ describe('googleCalendarUrl', () => {
 });
 
 describe('buildIcs', () => {
-  it('builds a valid event in the club time zone', () => {
+  it('writes exact UTC times that match the club wall time', () => {
     const ics = buildIcs(ev, new Date('2026-11-26T20:00:00Z'))!;
     expect(ics).toContain('BEGIN:VCALENDAR');
-    expect(ics).toContain('DTSTART;TZID=America/Vancouver:20261128T070000');
-    expect(ics).toContain('DTEND;TZID=America/Vancouver:20261128T090000');
+    // Whatever offset Vancouver has on that date (from the zone data), the
+    // UTC stamps must convert back to 7:00 and 9:00 AM club time.
+    const utc = (k: string) => ics.match(new RegExp(`${k}:(\\d{8}T\\d{6}Z)`))![1];
+    const back = (s: string) => new Date(s.replace(/(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/, '$1-$2-$3T$4:$5:$6Z'))
+      .toLocaleString('en-CA', { timeZone: 'America/Vancouver', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    expect(back(utc('DTSTART'))).toBe('2026-11-28, 07:00');
+    expect(back(utc('DTEND'))).toBe('2026-11-28, 09:00');
     expect(ics).toMatch(/UID:regular-saturday-2026-11-28@\S+/);
     expect(ics).toContain('DTSTAMP:20261126T200000Z');
-    expect(ics).toContain('BEGIN:VTIMEZONE');
+    expect(ics).not.toContain('VTIMEZONE');
+    expect(ics).not.toContain('TZID=');
     expect(ics.split('\r\n').every(l => !l.includes('\n'))).toBe(true);
+  });
+  it('is right in summer too', () => {
+    const ics = buildIcs({ ...ev, date: '2026-07-04' })!;
+    expect(ics).toContain('DTSTART:20260704T140000Z');
   });
   it('escapes commas and semicolons in text', () => {
     const ics = buildIcs({ ...ev, title: 'Doubles, mixed; fun' })!;
