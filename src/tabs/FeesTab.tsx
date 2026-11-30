@@ -330,7 +330,7 @@ function PlayerBalancesList({ playerBalances, onTopUp }: PlayerBalancesListProps
   return (
     <Card>
       <div className="flex items-center justify-between mb-3">
-        <SectionTitle title="Player Balances" />
+        <SectionTitle title="TOPUP Balances" />
         <button
           onClick={() => setCollapsed(v => !v)}
           className="text-xs text-gray-400 hover:text-violet-400 transition-colors border border-gray-700 hover:border-violet-700 px-2 py-1 rounded-lg"
