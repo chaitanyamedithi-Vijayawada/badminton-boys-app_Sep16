@@ -254,7 +254,7 @@ export default function NamePicker() {
         background: 'linear-gradient(180deg, var(--top-color) 0%, transparent 100%)',
         position: 'sticky', top: 0, zIndex: 1,
       }}>
-        <div style={{ fontSize: 42, marginBottom: 12 }}>🏸</div>
+        <img src="/brand/mark.png" alt="" style={{ height: 44, width: 'auto', margin: '0 auto 12px', display: 'block' }} />
 
         {step === 'pick' && (
           <>
@@ -320,7 +320,7 @@ export default function NamePicker() {
                 <div style={{ flex: 1 }}>
                   <div style={{ fontSize: 15, fontWeight: 600, color: '#f0f0f5' }}>{p.name}</div>
                   <div style={{ fontSize: 11, color: '#55556a', marginTop: 2 }}>
-                    {p.pin ? '🔒 PIN set' : 'Tap to continue'}
+                    {p.pin ? 'PIN set' : 'Tap to continue'}
                   </div>
                 </div>
                 <ChevronRight size={16} color="#33334a" />

@@ -692,6 +692,7 @@ body.theme-floodlight .bg-gradient-to-r:not(.bg-clip-text) {
   transition: transform 0.12s ease, opacity 0.15s ease;
 }
 body.theme-floodlight .btn-gradient:active { transform: scale(0.97); }
+body.theme-floodlight .btn-gradient.text-white { color: var(--accent-text); }
 body.theme-floodlight .progress-fill { background: var(--accent); box-shadow: none; }
 
 /* Headings: tight Inter, no italics, no glow. */

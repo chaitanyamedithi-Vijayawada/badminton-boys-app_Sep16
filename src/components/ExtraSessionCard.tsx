@@ -222,7 +222,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
             ? 'bg-slate-700 text-slate-400'
             : 'bg-amber-900/40 text-amber-400'
         }`}>
-          {session.cancelled ? 'Cancelled' : isLocked ? '🔒 Locked' : cutoffPassed ? 'Cutoff passed' : 'Open'}
+          {session.cancelled ? 'Cancelled' : isLocked ? 'Locked' : cutoffPassed ? 'Cutoff passed' : 'Open'}
         </span>
       </div>
 
@@ -306,7 +306,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
         <div className="rounded-xl px-4 py-3 mb-3 border border-violet-400/20"
           style={{ background: 'rgba(255,255,255,0.03)' }}>
           <div className="flex items-center gap-2 mb-1">
-            <span className="text-xs font-semibold text-violet-300">✅ Fees Deducted</span>
+            <span className="text-xs font-semibold text-violet-300">Fees deducted</span>
           </div>
           <div className="text-xs text-slate-400 mb-2">
             {session.players_count ?? 0} players · {session.courts.length} court{session.courts.length !== 1 ? 's' : ''} · {session.per_person ? `$${Number(session.per_person).toFixed(2)}/person` : '—'}
@@ -318,7 +318,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
               }}
               className="w-full py-2 rounded-xl bg-white/[0.06] border border-violet-400/20 hover:border-violet-400/40 text-violet-300 text-xs font-semibold transition-all flex items-center justify-center gap-1.5"
             >
-              📧 Send session emails
+              Send session emails
             </button>
           )}
         </div>

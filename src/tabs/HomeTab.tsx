@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, UserPlus, X, Send, CheckCircle, Clock, AlertCircle } from 'lucide-react';
+import { ChevronRight, UserPlus, X, Send, CheckCircle, Clock, AlertCircle, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { notifyTransferSubmitted } from '../lib/notifications';
@@ -574,7 +574,6 @@ function SessionCard({ day }: { day: Day }) {
             style={{ background: 'var(--card-bg)' }}
           >
             <div className="flex items-center gap-2 px-4 pt-3 pb-2">
-              <span className="text-base leading-none">🏸</span>
               <span className="text-xs font-bold tracking-[0.15em] uppercase text-slate-400">
                 Session wrapped
               </span>
@@ -633,7 +632,7 @@ function SessionCard({ day }: { day: Day }) {
                   }}
                   className="mt-3 w-full py-2 rounded-xl bg-white/[0.06] border border-violet-400/20 hover:border-violet-400/40 text-violet-300 text-xs font-semibold transition-all flex items-center justify-center gap-1.5"
                 >
-                  📧 Send session emails
+                  Send session emails
                 </button>
               )}
             </div>
@@ -720,7 +719,6 @@ function SessionCard({ day }: { day: Day }) {
               pointerEvents: 'none',
               lineHeight: 1,
               zIndex: 10,
-              filter: 'drop-shadow(0 0 4px rgba(124,92,255,0.5))',
               transform: 'scaleX(-1)',
             }}>
               🏸
@@ -760,7 +758,7 @@ function SessionCard({ day }: { day: Day }) {
               onClick={() => setShowNamePicker(true)}
               className="w-full mb-3 py-3 px-4 bg-violet-400/6 border border-violet-400/20 hover:border-violet-400/50 rounded-xl text-violet-400 text-sm font-semibold transition-all text-center"
             >
-              🔒 Login to vote
+              <Lock size={14} className="inline-block align-[-2px] mr-1.5" />Login to vote
             </button>
           ) : ((votingLocked || votingClosed) && !isAdmin) ? (
             <div className={`rounded-xl px-4 py-3 mb-3 flex items-center gap-2 border ${
@@ -1178,7 +1176,7 @@ function SessionCard({ day }: { day: Day }) {
                   </select>
                   {guestHost && targetDayRsvps[guestHost] !== 'going' && targetDayRsvps[guestHost] !== 'skip' && (
                     <div className="mt-1.5 text-[11px] text-amber-400/90">
-                      ⚠️ {guestHost} hasn't RSVP'd — they'll be auto-marked Going (charged for their seat + the guest).
+                      <AlertCircle size={14} className="inline-block align-[-2px] mr-1.5" />{guestHost} hasn't RSVP'd — they'll be auto-marked Going (charged for their seat + the guest).
                     </div>
                   )}
                 </div>
@@ -1448,7 +1446,7 @@ export default function HomeTab() {
               padding: '20px 24px 16px',
               textAlign: 'center',
             }}>
-              <div style={{ fontSize: 40, marginBottom: 8 }}>💸</div>
+              <div style={{ marginBottom: 10, display: 'flex', justifyContent: 'center', color: 'var(--accent)' }}><Send size={34} /></div>
               <div style={{ fontSize: 18, fontWeight: 700, color: '#f1f5f9', marginBottom: 4 }}>
                 Confirm Payment
               </div>
@@ -1475,7 +1473,7 @@ export default function HomeTab() {
                 color: '#fbbf24',
                 lineHeight: 1.5,
               }}>
-                ⚠️ Only tap confirm if you have <strong>already sent</strong> the money via Interac. Admin will verify and update your balance.
+                <AlertCircle size={14} className="inline-block align-[-2px] mr-1.5" />Only tap confirm if you have <strong>already sent</strong> the money via Interac. Admin will verify and update your balance.
               </div>
 
               <div className="flex gap-3 mt-4">
@@ -1499,7 +1497,7 @@ export default function HomeTab() {
                     
                   }}
                 >
-                  ✅ Yes, I sent it!
+                  Yes, I sent it
                 </button>
               </div>
             </div>

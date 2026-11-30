@@ -4,7 +4,7 @@ import { homeAdmins } from '../lib/homeAdmins';
 import { uploadAvatarFor, removeAvatarFor } from '../lib/avatar';
 import { getPushStatus, enablePush, onPushStatusChange, type PushStatus } from '../lib/notifications';
 import { makeInitials, THEMES, getSavedTheme, applyTheme, type ThemeId } from '../lib/constants';
-import { Delete } from 'lucide-react';
+import { Delete, Pencil, Mail } from 'lucide-react';
 import { canUseBiometrics, biometricLabel, hasPasskeyOnDevice, disablePasskeyOnDevice } from '../lib/passkeys';
 import type { TabId } from '../types';
 
@@ -101,14 +101,14 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
   };
 
   const TAB_MANAGEMENT: { id: TabId; label: string; icon: string }[] = [
-    { id: 'sessions',   label: 'Sessions',   icon: '🏠' },
-    { id: 'players',    label: 'Players',     icon: '👥' },
-    { id: 'fees',       label: 'Fees',        icon: '💰' },
-    { id: 'match',      label: 'Match',       icon: '🏸' },
-    { id: 'tournament', label: 'Tournament',  icon: '🏆' },
-    { id: 'history',    label: 'History',     icon: '📜' },
-    { id: 'exercises',  label: 'Stretch',     icon: '🧘' },
-    { id: 'admin',      label: 'Admin',       icon: '⚙️' },
+    { id: 'sessions',   label: 'Home',        icon: '' },
+    { id: 'match',      label: 'Matches',     icon: '' },
+    { id: 'tournament', label: 'Cup',         icon: '' },
+    { id: 'fees',       label: 'Wallet',      icon: '' },
+    { id: 'players',    label: 'Players',     icon: '' },
+    { id: 'history',    label: 'History',     icon: '' },
+    { id: 'exercises',  label: 'Stretch',     icon: '' },
+    { id: 'admin',      label: 'Admin',       icon: '' },
   ];
 
   // Shared styling for a collapsed settings row: label left, current value right.
@@ -366,7 +366,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                       width: 18, height: 18, fontSize: 10,
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
                       border: '1px solid #334155',
-                    }}>✏️</span>
+                    }}><Pencil size={10} /></span>
                   </button>
                   <div>
                     <div style={{ fontSize: 16, fontWeight: 700, color: '#f1f5f9' }}>{myName}</div>
@@ -384,8 +384,8 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                                               currentPlayer.skill === 'I' ? 'rgba(45,212,191,0.3)' :
                                               'rgba(251,191,36,0.3)'}`,
                       }}>
-                        {currentPlayer.skill === 'E' ? '⭐ Experienced' :
-                         currentPlayer.skill === 'I' ? '🏸 Intermediate' : '🌱 Beginner'}
+                        {currentPlayer.skill === 'E' ? 'Experienced' :
+                         currentPlayer.skill === 'I' ? 'Intermediate' : 'Beginner'}
                       </span>
                     )}
                   </div>
@@ -434,7 +434,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                     >
                       {uploadingAvatar
                         ? '⏳ Uploading…'
-                        : currentPlayer.avatar_url ? '📷 Change photo' : '📷 Upload photo'}
+                        : currentPlayer.avatar_url ? 'Change photo' : 'Upload photo'}
                       <input
                         type="file"
                         accept="image/*"
@@ -461,7 +461,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                   </div>
                   {avatarError && (
                     <div style={{ marginTop: 6, fontSize: 11, color: '#f87171' }}>
-                      ⚠️ {avatarError}
+                      {avatarError}
                     </div>
                   )}
                 </div>
@@ -516,7 +516,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                     or never-granted subscription on their device). */}
                 <div style={{ marginTop: 12 }}>
                   <div style={{ ...settingRowStyle, cursor: 'default' }}>
-                    <span style={settingLabelStyle}>🔔 Notifications</span>
+                    <span style={settingLabelStyle}>Notifications</span>
                     {pushStatus === 'loading' ? (
                       <span style={settingValueStyle}>…</span>
                     ) : pushStatus === 'on' ? (
@@ -591,7 +591,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                         display: 'flex', alignItems: 'center', gap: 6, padding: 0,
                       }}
                     >
-                      <span style={{ fontSize: 13 }}>📧</span>
+                      <Mail size={13} color="#94a3b8" />
                       <span style={{
                         fontSize: 12, color: currentPlayer.email ? '#94a3b8' : '#475569',
                         textDecoration: 'underline', textDecorationStyle: 'dotted',
@@ -629,10 +629,9 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                           border: activeTheme === theme.id ? '2px solid var(--accent)' : '1px solid rgba(255,255,255,0.08)',
                           cursor: 'pointer', display: 'flex', alignItems: 'center',
                           justifyContent: 'center', padding: 0,
-                          boxShadow: activeTheme === theme.id ? '0 0 10px color-mix(in srgb, var(--accent) 45%, transparent)' : 'none',
+                          boxShadow: activeTheme === theme.id ? '0 0 0 2px var(--accent)' : 'none',
                         }}
                       >
-                        <span style={{ fontSize: 17, lineHeight: 1 }}>{theme.emoji}</span>
                       </button>
                     ))}
                   </div>
@@ -667,7 +666,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                           }}
                         >
                           <span style={{ fontSize: 12, color: visible ? '#cbd5e1' : '#475569', fontWeight: 500 }}>
-                            {tab.icon} {tab.label}
+                            {tab.label}
                           </span>
                           <span style={{
                             width: 36, height: 20, borderRadius: 10,
