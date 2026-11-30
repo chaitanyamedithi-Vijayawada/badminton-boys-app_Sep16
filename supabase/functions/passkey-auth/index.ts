@@ -7,7 +7,9 @@ import {
   verifyRegistrationResponse,
 } from "npm:@simplewebauthn/server@14";
 import { isoBase64URL } from "npm:@simplewebauthn/server@14/helpers";
-import { issueSession, verifyPlayerPin } from "../_shared/security.ts";
+import {
+  ADMIN_UNLOCK_HOURS, checkAdminPin, getCaller, issueSession, verifyPlayerPin,
+} from "../_shared/security.ts";
 import { getClub } from "../_shared/club.ts";
 
 // Face ID / fingerprint login via passkeys (WebAuthn).
@@ -21,6 +23,18 @@ import { getClub } from "../_shared/club.ts";
 //
 // Registering requires the player's PIN, so nobody can attach their own Face ID
 // to someone else's name. Nothing secret is stored: only public keys.
+//
+// Face ID admin unlock (caller must be logged in, and an admin right now):
+//   admin-enable-options  (admin PIN) -> challenge for the caller's passkeys
+//   admin-enable-verify   (resp)      -> mark the passkey that signed as
+//                                        allowed to unlock admin mode
+//   admin-unlock-options              -> challenge for those marked passkeys
+//   admin-unlock-verify   (resp)      -> verify, then unlock admin mode for
+//                                        ADMIN_UNLOCK_HOURS (same as the PIN)
+//   admin-disable                     -> unmark all of the caller's passkeys
+// Changing the admin PIN unmarks every passkey (see pin-auth set-admin), and
+// removing an admin stops it at once because admin status is checked on
+// every call.
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -71,7 +85,9 @@ async function pinMatches(name: string, pin: string): Promise<boolean> {
   return (await verifyPlayerPin(name, pin)).ok;
 }
 
-async function saveChallenge(name: string, kind: "register" | "login", challenge: string) {
+type ChallengeKind = "register" | "login" | "admin_enable" | "admin_unlock";
+
+async function saveChallenge(name: string, kind: ChallengeKind, challenge: string) {
   await supabase.from("passkey_challenges").upsert(
     { player_name: name, kind, challenge, created_at: new Date().toISOString() },
     { onConflict: "player_name,kind" },
@@ -79,7 +95,7 @@ async function saveChallenge(name: string, kind: "register" | "login", challenge
 }
 
 // One-time use: read and delete in the same step, and reject stale ones.
-async function takeChallenge(name: string, kind: "register" | "login"): Promise<string | null> {
+async function takeChallenge(name: string, kind: ChallengeKind): Promise<string | null> {
   const { data } = await supabase
     .from("passkey_challenges")
     .delete()
@@ -91,12 +107,110 @@ async function takeChallenge(name: string, kind: "register" | "login"): Promise<
   return data.challenge;
 }
 
-async function passkeysFor(name: string) {
-  const { data } = await supabase
+type StoredPasskey = { id: string; public_key: string; counter: number | string; transports: string[] | null };
+
+async function passkeysFor(name: string, adminOnly = false): Promise<StoredPasskey[]> {
+  let q = supabase
     .from("player_passkeys")
     .select("id, public_key, counter, transports")
     .eq("player_name", name);
-  return data ?? [];
+  if (adminOnly) q = q.eq("admin_unlock", true);
+  const { data } = await q;
+  return (data ?? []) as StoredPasskey[];
+}
+
+// Checks a signed Face ID response against one of `creds`, using the one-time
+// challenge saved under `kind`. Returns the passkey that signed, or an error.
+async function checkAssertion(
+  name: string, kind: ChallengeKind, creds: StoredPasskey[],
+  rp: { rpID: string; origin: string }, response: unknown,
+): Promise<{ ok: true; credId: string } | { ok: false; error: string; status: number }> {
+  const expectedChallenge = await takeChallenge(name, kind);
+  if (!expectedChallenge) return { ok: false, error: "challenge_expired", status: 400 };
+  // deno-lint-ignore no-explicit-any
+  const resp = response as any;
+  const cred = creds.find((c) => c.id === resp?.id);
+  if (!cred) return { ok: false, error: "unknown_passkey", status: 400 };
+  const verification = await verifyAuthenticationResponse({
+    response: resp,
+    expectedChallenge,
+    expectedOrigin: rp.origin,
+    expectedRPID: rp.rpID,
+    requireUserVerification: true,
+    credential: {
+      id: cred.id,
+      publicKey: isoBase64URL.toBuffer(cred.public_key),
+      counter: Number(cred.counter),
+      // deno-lint-ignore no-explicit-any
+      transports: (cred.transports ?? undefined) as any,
+    },
+  });
+  if (!verification.verified) return { ok: false, error: "verification_failed", status: 401 };
+  await supabase.from("player_passkeys").update({
+    counter: verification.authenticationInfo.newCounter,
+    last_used_at: new Date().toISOString(),
+  }).eq("id", cred.id);
+  return { ok: true, credId: cred.id };
+}
+
+async function assertionOptions(rpID: string, creds: StoredPasskey[]) {
+  return await generateAuthenticationOptions({
+    rpID,
+    userVerification: "required",
+    // deno-lint-ignore no-explicit-any
+    allowCredentials: creds.map((c) => ({ id: c.id, transports: (c.transports ?? undefined) as any })),
+  });
+}
+
+// ── Face ID admin unlock ─────────────────────────────────────────────────────
+// Identity comes from the caller's login session, never from the request body.
+async function handleAdmin(
+  req: Request, action: string, body: Record<string, unknown>, rp: { rpID: string; origin: string },
+): Promise<Response> {
+  const caller = await getCaller(req);
+  if (caller.kind !== "player") return json({ ok: false, error: "login_required" }, 401);
+  if (!caller.isAdmin) return json({ ok: false, error: "not_admin" }, 403);
+  const name = caller.playerName;
+
+  if (action === "admin-enable-options") {
+    const check = await checkAdminPin(caller, String(body.adminPin ?? ""));
+    if (!check.ok) return json({ ...check, error: check.error ?? "admin_pin_wrong" }, 403);
+    const creds = await passkeysFor(name);
+    if (!creds.length) return json({ ok: false, error: "no_passkeys" });
+    const options = await assertionOptions(rp.rpID, creds);
+    await saveChallenge(name, "admin_enable", options.challenge);
+    return json({ ok: true, options });
+  }
+
+  if (action === "admin-enable-verify") {
+    const res = await checkAssertion(name, "admin_enable", await passkeysFor(name), rp, body.response);
+    if (!res.ok) return json({ ok: false, error: res.error }, res.status);
+    await supabase.from("player_passkeys").update({ admin_unlock: true }).eq("id", res.credId);
+    return json({ ok: true });
+  }
+
+  if (action === "admin-unlock-options") {
+    const creds = await passkeysFor(name, true);
+    if (!creds.length) return json({ ok: false, error: "no_passkeys" });
+    const options = await assertionOptions(rp.rpID, creds);
+    await saveChallenge(name, "admin_unlock", options.challenge);
+    return json({ ok: true, options });
+  }
+
+  if (action === "admin-unlock-verify") {
+    const res = await checkAssertion(name, "admin_unlock", await passkeysFor(name, true), rp, body.response);
+    if (!res.ok) return json({ ok: false, error: res.error }, res.status);
+    const expires_at = new Date(Date.now() + ADMIN_UNLOCK_HOURS * 3600_000).toISOString();
+    await supabase.from("admin_unlocks").upsert({ user_id: caller.userId, expires_at }, { onConflict: "user_id" });
+    return json({ ok: true });
+  }
+
+  if (action === "admin-disable") {
+    await supabase.from("player_passkeys").update({ admin_unlock: false }).eq("player_name", name);
+    return json({ ok: true });
+  }
+
+  return json({ ok: false, error: "unknown_action" }, 400);
 }
 
 Deno.serve(async (req: Request) => {
@@ -108,6 +222,8 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json().catch(() => ({})) as Record<string, unknown>;
     const action = String(body.action ?? "");
+    if (action.startsWith("admin-")) return await handleAdmin(req, action, body, rp);
+
     const name = String(body.name ?? "").trim();
     if (!name) return json({ ok: false, error: "invalid_input" }, 400);
 
@@ -128,7 +244,8 @@ Deno.serve(async (req: Request) => {
         userDisplayName: name,
         userID: new TextEncoder().encode(player.id),
         attestationType: "none",
-        excludeCredentials: existing.map((c) => ({ id: c.id, transports: c.transports ?? undefined })),
+        // deno-lint-ignore no-explicit-any
+        excludeCredentials: existing.map((c) => ({ id: c.id, transports: (c.transports ?? undefined) as any })),
         authenticatorSelection: {
           residentKey: "preferred",
           userVerification: "required",          // forces Face ID / fingerprint
@@ -170,41 +287,14 @@ Deno.serve(async (req: Request) => {
     if (action === "login-options") {
       const creds = await passkeysFor(name);
       if (!creds.length) return json({ ok: false, error: "no_passkeys" });
-      const options = await generateAuthenticationOptions({
-        rpID: rp.rpID,
-        userVerification: "required",
-        allowCredentials: creds.map((c) => ({ id: c.id, transports: c.transports ?? undefined })),
-      });
+      const options = await assertionOptions(rp.rpID, creds);
       await saveChallenge(name, "login", options.challenge);
       return json({ ok: true, options });
     }
 
     if (action === "login-verify") {
-      const expectedChallenge = await takeChallenge(name, "login");
-      if (!expectedChallenge) return json({ ok: false, error: "challenge_expired" }, 400);
-      // deno-lint-ignore no-explicit-any
-      const response = body.response as any;
-      const creds = await passkeysFor(name);
-      const cred = creds.find((c) => c.id === response?.id);
-      if (!cred) return json({ ok: false, error: "unknown_passkey" }, 400);
-      const verification = await verifyAuthenticationResponse({
-        response,
-        expectedChallenge,
-        expectedOrigin: rp.origin,
-        expectedRPID: rp.rpID,
-        requireUserVerification: true,
-        credential: {
-          id: cred.id,
-          publicKey: isoBase64URL.toBuffer(cred.public_key),
-          counter: Number(cred.counter),
-          transports: cred.transports ?? undefined,
-        },
-      });
-      if (!verification.verified) return json({ ok: false, error: "verification_failed" }, 401);
-      await supabase.from("player_passkeys").update({
-        counter: verification.authenticationInfo.newCounter,
-        last_used_at: new Date().toISOString(),
-      }).eq("id", cred.id);
+      const res = await checkAssertion(name, "login", await passkeysFor(name), rp, body.response);
+      if (!res.ok) return json({ ok: false, error: res.error }, res.status);
       const issued = await issueSession(player.id);
       return json({ ok: true, ...issued });
     }

@@ -1,6 +1,6 @@
 // @refresh reset
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { loginWithPasskey, type PreparedPasskey } from '../lib/passkeys';
+import { loginWithPasskey, prepareEnableAdminPasskey, unlockAdminWithPasskey, type PreparedPasskey } from '../lib/passkeys';
 import { supabase } from '../lib/supabase';
 import type { Session } from '@supabase/supabase-js';
 import { adoptSession, authClient, currentSession, hasStoredSession, invokeFunction, signOut } from '../lib/auth';
@@ -42,6 +42,12 @@ interface AppContextValue {
   verifyAdminPin: () => boolean;
   submitPin: (pin: string) => Promise<boolean>;
   changeAdminPin: (newPin: string) => Promise<boolean>;
+  /** Unlock admin mode with Face ID (call from a tap, after prepareAdminUnlock). */
+  unlockAdminWithFaceId: (prep: PreparedPasskey) => Promise<'ok' | 'cancelled' | 'failed' | 'none'>;
+  /** True when the admin PIN was typed in this app session (needed to turn on Face ID unlock). */
+  adminPinKnown: () => boolean;
+  /** Challenge to turn on Face ID admin unlock, using the admin PIN typed this session. */
+  prepareAdminFaceIdSetup: () => Promise<PreparedPasskey | null>;
 
   // Player PIN login
   isLoggedIn: boolean;
@@ -337,9 +343,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resetPlayerPin = useCallback(async (playerId: string): Promise<void> => {
-    if (!adminPinRef.current) { showToast('Unlock admin mode first.'); return; }
+    // The server accepts an admin who already unlocked admin mode (PIN or
+    // Face ID); the PIN is sent too when it was typed this session.
     const { data, error } = await invokeFunction<{ ok?: boolean }>('pin-auth', {
-      action: 'reset', playerId, adminPin: adminPinRef.current,
+      action: 'reset', playerId, adminPin: adminPinRef.current || undefined,
     });
     if (error || !data?.ok) {
       showToast('Could not reset PIN. Please try again.');
@@ -467,9 +474,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [pinVerified, submitPin, showToast]);
 
   const changeAdminPin = useCallback(async (newPin: string): Promise<boolean> => {
-    if (!adminPinRef.current) { showToast('Unlock admin mode first.'); return false; }
+    // Unlocked with Face ID: the current PIN is still needed to change it.
+    const currentPin = adminPinRef.current || (window.prompt('Enter the current admin PIN:') ?? '').trim();
+    if (!currentPin) return false;
     const { data, error } = await invokeFunction<{ ok?: boolean; locked?: boolean }>('pin-auth', {
-      action: 'set-admin', currentPin: adminPinRef.current, newPin,
+      action: 'set-admin', currentPin, newPin,
     });
     if (error || !data?.ok) {
       showToast(data?.locked ? 'Too many wrong PINs. Try again later.' : 'Could not change the admin PIN.');
@@ -478,6 +487,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     adminPinRef.current = newPin;
     return true;
   }, [showToast]);
+
+  const unlockAdminWithFaceId = useCallback(async (prep: PreparedPasskey) => {
+    const res = await unlockAdminWithPasskey(prep);
+    if (res.ok) {
+      setPinVerified(true);
+      return 'ok' as const;
+    }
+    return res.reason;
+  }, []);
+
+  const adminPinKnown = useCallback(() => !!adminPinRef.current, []);
+
+  const prepareAdminFaceIdSetup = useCallback(async () => {
+    if (!adminPinRef.current) return null;
+    return prepareEnableAdminPasskey(myName, adminPinRef.current);
+  }, [myName]);
 
   // ── RSVPs / Guests ───────────────────────────────────────────────────────────
   const [rsvpData, setRsvpData] = useState<RsvpData>({});
@@ -1512,6 +1537,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNamePicker, setShowNamePicker,
     dataReady, fontSize, toast, showToast, refreshTab,
     pinVerified, verifyAdminPin, submitPin, changeAdminPin,
+    unlockAdminWithFaceId, adminPinKnown, prepareAdminFaceIdSetup,
     isLoggedIn, loginWithPin, loginWithFaceId, setupPin, resetPlayerPin, requestPinReset, startPinSetup, confirmPinReset, logout,
     players, setPlayers, loadPlayers, loadWallets,
     handleSettleAndArchive, handleUnarchivePlayer,

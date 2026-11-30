@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {
-  admin as supabase, ADMIN_UNLOCK_HOURS, checkPin, clearFailures, getCaller, hashPin,
-  issueSession, lockedFor, recordFailure, verifyPlayerPin, type Caller,
+  admin as supabase, ADMIN_HASH_KEY, ADMIN_UNLOCK_HOURS, checkAdminPin, checkPin, clearFailures,
+  getCaller, hashPin, isTrustedAdmin, issueSession, lockedFor, recordFailure, verifyPlayerPin,
 } from "../_shared/security.ts";
 import { escapeHtml, inBackground, looksLikeEmail, sendAccountEmail } from "../_shared/mail.ts";
 import { getClub } from "../_shared/club.ts";
@@ -20,33 +20,8 @@ const corsHeaders = {
 };
 
 // ── Admin PIN ────────────────────────────────────────────────────────────────
-// Stored hashed under settings.admin_pin_hash (not readable by the browser).
-// Attempts are rate-limited per admin, so one person can't lock the others out.
-const ADMIN_HASH_KEY = "admin_pin_hash";
-const ADMIN_LIMIT = { maxFails: 10, lockMinutes: 10, windowMinutes: 15 };
-
-type AdminCheck = { ok: boolean; locked?: boolean; retryAfterSeconds?: number; error?: string };
-
-async function checkAdminPin(caller: Caller, pin: string): Promise<AdminCheck> {
-  if (caller.kind !== "player") return { ok: false, error: "login_required" };
-  if (!caller.isAdmin) return { ok: false, error: "not_admin" };
-  const bucket = `__admin__:${caller.playerId}`;
-  const locked = await lockedFor(bucket);
-  if (locked) return { ok: false, locked: true, retryAfterSeconds: locked };
-  if (!/^\d{4,8}$/.test(pin)) return { ok: false };
-
-  const { data: row } = await supabase.from("settings").select("value").eq("key", ADMIN_HASH_KEY).maybeSingle();
-  const res = await checkPin(pin, row?.value);
-  if (res.ok) {
-    await clearFailures(bucket);
-    if (res.legacy) {
-      await supabase.from("settings").update({ value: await hashPin(pin) }).eq("key", ADMIN_HASH_KEY);
-    }
-    return { ok: true };
-  }
-  const lock = await recordFailure(bucket, ADMIN_LIMIT);
-  return lock ? { ok: false, locked: true, retryAfterSeconds: lock } : { ok: false };
-}
+// checkAdminPin / ADMIN_HASH_KEY live in _shared/security.ts, because
+// passkey-auth also needs the admin PIN to turn on Face ID admin unlock.
 
 // ── Player PINs: 4 or 6 digits ───────────────────────────────────────────────
 const PLAYER_PIN = /^(\d{4}|\d{6})$/;
@@ -277,6 +252,9 @@ Deno.serve(async (req: Request) => {
       );
       if (error) return json({ ok: false, error: error.message }, 500);
       await supabase.from("settings").delete().eq("key", "admin_pin");
+      // A new admin PIN turns Face ID admin unlock off on every device; each
+      // admin turns it back on with the new PIN.
+      await supabase.from("player_passkeys").update({ admin_unlock: false }).eq("admin_unlock", true);
       return json({ ok: true });
     }
 
@@ -285,8 +263,12 @@ Deno.serve(async (req: Request) => {
       const playerId = String(body.playerId ?? "");
       if (!playerId) return json({ ok: false, error: "invalid_input" }, 400);
 
-      const check = await checkAdminPin(caller, String(body.adminPin ?? ""));
-      if (!check.ok) return json({ ...check, error: check.error ?? "admin_auth_failed" }, 403);
+      // An admin who already unlocked admin mode (PIN or Face ID) needn't type
+      // the admin PIN again; anyone else must send it.
+      if (!isTrustedAdmin(caller)) {
+        const check = await checkAdminPin(caller, String(body.adminPin ?? ""));
+        if (!check.ok) return json({ ...check, error: check.error ?? "admin_auth_failed" }, 403);
+      }
 
       const { error } = await supabase
         .from("players").update({ pin: null, pin_length: null }).eq("id", playerId);

@@ -82,6 +82,10 @@ npm test           # vitest, 38 tests, all must pass
 - **Face ID login = passkeys** (`passkey-auth` function, `player_passkeys`
   table, server-only). The relying party is `badmintonboys.net`; changing the
   domain would orphan everyone's passkeys.
+  Admins can also unlock admin mode with Face ID (`admin-*` actions in
+  passkey-auth): turned on per device with the admin PIN, which marks that
+  passkey `admin_unlock`; changing the admin PIN clears every mark. The admin
+  PIN check itself lives in `_shared/security.ts` (`checkAdminPin`).
 - **Login sessions.** pin-auth / passkey-auth return a real Supabase Auth
   session (one auth user per player, linked in `player_auth`). The single
   client in `src/lib/supabase.ts` (storage key `cc-auth`) carries it on every
