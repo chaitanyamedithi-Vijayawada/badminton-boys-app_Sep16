@@ -55,6 +55,32 @@ function AppInner() {
     document.documentElement.style.fontSize = `${fontSize}%`;
   }, [fontSize]);
 
+  // iPhones scroll the whole page up to show a focused input above the
+  // keyboard, and often leave it there after the keyboard closes, so the
+  // bottom bar ends up floating too high until the user drags it down.
+  // Snap the page back once the keyboard is gone.
+  useEffect(() => {
+    const isTyping = () => {
+      const el = document.activeElement;
+      return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'
+        || (el as HTMLElement).isContentEditable);
+    };
+    const resetScroll = () => {
+      if (isTyping()) return;
+      if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+    };
+    const onFocusOut = () => setTimeout(resetScroll, 120);
+    const vv = window.visualViewport;
+    window.addEventListener('focusout', onFocusOut);
+    window.addEventListener('orientationchange', onFocusOut);
+    vv?.addEventListener('resize', resetScroll);
+    return () => {
+      window.removeEventListener('focusout', onFocusOut);
+      window.removeEventListener('orientationchange', onFocusOut);
+      vv?.removeEventListener('resize', resetScroll);
+    };
+  }, []);
+
   useEffect(() => {
     const savedTheme = getSavedTheme();
     applyTheme(savedTheme);
