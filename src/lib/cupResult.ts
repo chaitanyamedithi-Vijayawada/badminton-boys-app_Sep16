@@ -32,7 +32,7 @@ export interface CupResult {
   finalScore: string | null; // e.g. "21–18, 19–21, 21–15", winner's points first
 }
 
-/** "Subash + Bharath" → ["Subash", "Bharath"]. Also splits on &, /, "and". */
+/** "Alex + Ben" → ["Alex", "Ben"]. Also splits on &, /, "and". */
 export function playersOf(teamName: string): string[] {
   return teamName.split(/\s*(?:\+|&|\/|,|\band\b)\s*/i).map(s => s.trim()).filter(Boolean);
 }

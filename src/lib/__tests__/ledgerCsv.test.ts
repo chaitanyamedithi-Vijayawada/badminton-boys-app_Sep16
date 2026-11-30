@@ -10,7 +10,7 @@ import {
 
 describe('csvCell escaping', () => {
   it('leaves plain values untouched', () => {
-    expect(csvCell('Arun')).toBe('Arun');
+    expect(csvCell('Jo')).toBe('Jo');
     expect(csvCell(12.5)).toBe('12.5');
     expect(csvCell(null)).toBe('');
   });

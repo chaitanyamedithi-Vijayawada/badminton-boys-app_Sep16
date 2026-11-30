@@ -1,6 +1,5 @@
 import { functionHeaders } from './auth';
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
-const OS_APP_ID = 'd4b596d7-2437-46e4-b883-cf06b43bc590';
 
 async function postNotification(body: Record<string, unknown>) {
   try {
@@ -16,10 +15,8 @@ async function postNotification(body: Record<string, unknown>) {
 
 async function sendPush(title: string, message: string, adminOnly = false) {
   const body: Record<string, unknown> = {
-    app_id: OS_APP_ID,
     headings: { en: title },
     contents: { en: message },
-    url: 'https://badmintonboys.net',
   };
   if (adminOnly) {
     body.filters = [{ field: 'tag', key: 'is_admin', relation: '=', value: 'true' }];
@@ -33,10 +30,8 @@ async function sendPush(title: string, message: string, adminOnly = false) {
 // registerPlayerForNotifications sets on each device.
 async function sendPushToPlayer(playerName: string, title: string, message: string) {
   await postNotification({
-    app_id: OS_APP_ID,
     headings: { en: title },
     contents: { en: message },
-    url: 'https://badmintonboys.net',
     filters: [{ field: 'tag', key: 'player_name', relation: '=', value: playerName }],
   });
 }

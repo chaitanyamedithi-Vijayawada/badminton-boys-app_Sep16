@@ -139,17 +139,26 @@ export async function isAdminPlayer(playerId: string): Promise<boolean> {
   return !!data;
 }
 
+// The club's web address host (settings.app_url), without "www.". Read here
+// directly rather than via club.ts, which imports this module.
+async function clubHost(): Promise<string> {
+  const { data } = await admin.from("settings").select("value").eq("key", "app_url").maybeSingle();
+  try { return data?.value ? new URL(data.value).hostname.replace(/^www\./, "") : ""; } catch { return ""; }
+}
+
 // Each player gets one Supabase Auth user, linked in player_auth. The email is
 // synthetic and never receives mail; players keep logging in by name + PIN.
+// Existing users keep the email they were created with.
 async function ensureAuthUser(playerId: string, playerName: string, isAdmin: boolean): Promise<{ id: string; email: string }> {
-  const email = `player-${playerId}@players.badmintonboys.net`;
   const app_metadata = { player_id: playerId, player_name: playerName, is_admin: isAdmin };
 
   const { data: link } = await admin.from("player_auth").select("user_id").eq("player_id", playerId).maybeSingle();
   if (link?.user_id) {
-    await admin.auth.admin.updateUserById(link.user_id, { app_metadata });
-    return { id: link.user_id, email };
+    const { data: upd, error: updErr } = await admin.auth.admin.updateUserById(link.user_id, { app_metadata });
+    if (updErr || !upd.user?.email) throw new Error(`load user failed: ${updErr?.message ?? "no email"}`);
+    return { id: link.user_id, email: upd.user.email };
   }
+  const email = `player-${playerId}@players.${(await clubHost()) || "invalid"}`;
   const { data, error } = await admin.auth.admin.createUser({ email, email_confirm: true, app_metadata });
   if (error || !data.user) throw new Error(`create user failed: ${error?.message}`);
   const { error: linkErr } = await admin.from("player_auth").insert({ player_id: playerId, user_id: data.user.id });

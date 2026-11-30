@@ -29,7 +29,6 @@ revoke all on public.player_auth from anon, authenticated;
 revoke all on public.admin_players from anon, authenticated;
 revoke all on public.admin_unlocks from anon, authenticated;
 
--- The club's admins: Chaitanya, Eswar and Arun.
-insert into public.admin_players (player_id)
-select id from public.players where lower(name) in ('chaitanya', 'eswar', 'arun')
-on conflict do nothing;
+-- Admins are not seeded here. A new club makes its first admin once, by hand
+-- (see README, "Set up a new club"); after that admins manage the list in the
+-- Admin tab (set_player_admin).

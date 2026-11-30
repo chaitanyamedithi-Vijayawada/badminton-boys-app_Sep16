@@ -4,7 +4,14 @@
 // America/Vancouver zone so they land correctly on any device.
 
 export const CLUB_TZ = 'America/Vancouver';
-const APP_URL = 'https://badmintonboys.net';
+
+// The club's own web address is wherever the app is running.
+function appOrigin(): string {
+  try { return typeof window !== 'undefined' ? window.location.origin : ''; } catch { return ''; }
+}
+function appHost(): string {
+  try { return typeof window !== 'undefined' ? window.location.hostname : ''; } catch { return ''; }
+}
 
 export interface CalendarEvent {
   uid: string;          // stable per session, so re-adding updates instead of duplicating
@@ -74,7 +81,7 @@ export function googleCalendarUrl(ev: CalendarEvent): string | null {
     text: ev.title,
     dates: `${start}/${end}`,
     ctz: CLUB_TZ,
-    details: `${ev.description ? ev.description + '\n\n' : ''}${APP_URL}`,
+    details: [ev.description, appOrigin()].filter(Boolean).join('\n\n'),
   });
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
@@ -111,22 +118,23 @@ export function buildIcs(ev: CalendarEvent, now: Date = new Date()): string | nu
   const end = endStamp(ev);
   if (!start || !end) return null;
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-  const desc = `${ev.description ? ev.description + '\n\n' : ''}${APP_URL}`;
+  const url = appOrigin();
+  const desc = [ev.description, url].filter(Boolean).join('\n\n');
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//CourtCrew//Badminton Boys//EN',
+    'PRODID:-//CourtCrew//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     ...VTIMEZONE,
     'BEGIN:VEVENT',
-    `UID:${ev.uid}@badmintonboys.net`,
+    `UID:${ev.uid}@${appHost() || 'courtcrew'}`,
     `DTSTAMP:${stamp}`,
     `DTSTART;TZID=${CLUB_TZ}:${start}`,
     `DTEND;TZID=${CLUB_TZ}:${end}`,
     `SUMMARY:${icsText(ev.title)}`,
     `DESCRIPTION:${icsText(desc)}`,
-    `URL:${APP_URL}`,
+    ...(url ? [`URL:${url}`] : []),
     'BEGIN:VALARM',
     'ACTION:DISPLAY',
     `DESCRIPTION:${icsText(ev.title)}`,

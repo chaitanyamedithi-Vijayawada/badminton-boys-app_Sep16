@@ -32,7 +32,7 @@ describe('splitTimeRange', () => {
 
 const ev = {
   uid: 'regular-saturday-2026-11-28',
-  title: 'Badminton Boys, Saturday',
+  title: 'Club session, Saturday',
   date: '2026-11-28',
   start: '7:00 AM',
   end: '9:00 AM',
@@ -60,7 +60,7 @@ describe('buildIcs', () => {
     expect(ics).toContain('BEGIN:VCALENDAR');
     expect(ics).toContain('DTSTART;TZID=America/Vancouver:20261128T070000');
     expect(ics).toContain('DTEND;TZID=America/Vancouver:20261128T090000');
-    expect(ics).toContain('UID:regular-saturday-2026-11-28@badmintonboys.net');
+    expect(ics).toMatch(/UID:regular-saturday-2026-11-28@\S+/);
     expect(ics).toContain('DTSTAMP:20261126T200000Z');
     expect(ics).toContain('BEGIN:VTIMEZONE');
     expect(ics.split('\r\n').every(l => !l.includes('\n'))).toBe(true);

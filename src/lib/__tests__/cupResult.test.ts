@@ -20,9 +20,9 @@ function groupsTournament(): { t: CupTournament; teams: CupTeam[]; matches: CupM
 
 describe('playersOf', () => {
   it('splits team names into players', () => {
-    expect(playersOf('Subash + Bharath')).toEqual(['Subash', 'Bharath']);
-    expect(playersOf('Avi & Chaitu')).toEqual(['Avi', 'Chaitu']);
-    expect(playersOf('Ravi and Nag')).toEqual(['Ravi', 'Nag']);
+    expect(playersOf('Alex + Ben')).toEqual(['Alex', 'Ben']);
+    expect(playersOf('Cam & Dev')).toEqual(['Cam', 'Dev']);
+    expect(playersOf('Eli and Finn')).toEqual(['Eli', 'Finn']);
     expect(playersOf('Solo')).toEqual(['Solo']);
   });
 });

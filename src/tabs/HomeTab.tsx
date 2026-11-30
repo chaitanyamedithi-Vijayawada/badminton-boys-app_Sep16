@@ -611,7 +611,7 @@ function SessionCard({ day }: { day: Day }) {
                   </div>
                   <button
                     onClick={async () => {
-                      const txt = `🏸 Badminton Boys — ${day === 'saturday' ? 'Saturday' : 'Wednesday'} wrapped!\n${completedSession?.players_count ?? goingCount} players · ${completedSession?.courts_count ?? courts.length} courts\nMy share: −$${totalDeducted.toFixed(2)} · Balance: $${newBal.toFixed(2)}`;
+                      const txt = `🏸 ${settings.club_name || 'Session'} — ${day === 'saturday' ? 'Saturday' : 'Wednesday'} wrapped!\n${completedSession?.players_count ?? goingCount} players · ${completedSession?.courts_count ?? courts.length} courts\nMy share: −$${totalDeducted.toFixed(2)} · Balance: $${newBal.toFixed(2)}`;
                       try {
                         if (navigator.share) await navigator.share({ title: 'Session wrapped', text: txt });
                         else { await navigator.clipboard.writeText(txt); showToast('Recap copied'); }

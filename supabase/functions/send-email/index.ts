@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { getCaller, isTrustedAdmin } from "../_shared/security.ts";
+import { clubLine, getClub, type Club } from "../_shared/club.ts";
 
 // Only club players can receive mail from this function, so it can't be used
 // to send email from our domain to arbitrary addresses.
@@ -28,7 +29,11 @@ const corsHeaders = {
 };
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
-const FROM = "Badminton Boys <notifications@badmintonboys.net>";
+// Club name, town, web address and sender come from the club's settings
+// (Admin tab → Club details). Set once per request in the handler below.
+let club: Club = { name: "", location: "", appUrl: "", appHost: "", emailFrom: "", previewHostSuffix: "" };
+const footer = () => escapeHtml(clubLine(club));
+const openLink = () => escapeHtml(club.appUrl || "#");
 
 interface SessionEmailPayload {
   type: "session";
@@ -125,11 +130,11 @@ function courtHoursEmailHtml(p: CourtHoursEmailPayload): string {
       Book more court hours with the venue, then log the payment in CourtCrew (Fees tab) so the count stays right.
     </div>
     <div style="text-align:center;margin-top:22px;">
-      <a href="https://badmintonboys.net" style="display:inline-block;background:#06b6d4;color:#042f2e;font-weight:700;font-size:14px;text-decoration:none;padding:12px 22px;border-radius:12px;">Open CourtCrew</a>
+      <a href="${openLink()}" style="display:inline-block;background:#06b6d4;color:#042f2e;font-weight:700;font-size:14px;text-decoration:none;padding:12px 22px;border-radius:12px;">Open CourtCrew</a>
     </div>
   </div>
   <div style="text-align:center;padding:20px 0 0;font-size:11px;color:#334155;">
-    Badminton Boys · Langley, BC · Sent to club admins only.
+    ${footer()} · Sent to club admins only.
   </div>
 </div>
 </body>
@@ -169,11 +174,11 @@ function lowBalanceEmailHtml(p: LowBalanceEmailPayload, recipientEmail: string):
       Please send an Interac e-Transfer to ${sendTo}, then open the app and tap <strong>"I've sent it"</strong> so an admin can confirm it.
     </div>
     <div style="text-align:center;margin-top:22px;">
-      <a href="https://badmintonboys.net" style="display:inline-block;background:#f59e0b;color:#1c1917;font-weight:700;font-size:14px;text-decoration:none;padding:12px 22px;border-radius:12px;">Open CourtCrew</a>
+      <a href="${openLink()}" style="display:inline-block;background:#f59e0b;color:#1c1917;font-weight:700;font-size:14px;text-decoration:none;padding:12px 22px;border-radius:12px;">Open CourtCrew</a>
     </div>
   </div>
   <div style="text-align:center;padding:20px 0 0;font-size:11px;color:#334155;">
-    Badminton Boys · Langley, BC · You're receiving this because your club balance is low.
+    ${footer()} · You're receiving this because your club balance is low.
   </div>
 </div>
 </body>
@@ -310,7 +315,7 @@ function sessionEmailHtml(p: SessionEmailPayload, recipientEmail: string): strin
 
   <!-- Footer -->
   <div style="text-align:center;padding:20px 0 0;font-size:11px;color:#1e3a5f;">
-    Badminton Boys · Langley, BC · You're receiving this because you played in this session.
+    ${footer()} · You're receiving this because you played in this session.
   </div>
 </div>
 </body>
@@ -379,7 +384,7 @@ function topUpEmailHtml(p: TopUpEmailPayload): string {
   </div>
 
   <div style="text-align:center;padding:20px 12px;color:#334155;font-size:11px;line-height:1.6;">
-    Badminton Boys · Langley, BC · You're receiving this because a payment was confirmed for you.
+    ${footer()} · You're receiving this because a payment was confirmed for you.
   </div>
 </div>
 </body>
@@ -509,7 +514,7 @@ function monthlyEmailHtml(p: MonthlyEmailPayload, recipientEmail: string): strin
 
   <!-- Footer -->
   <div style="text-align:center;padding:20px 0 0;font-size:11px;color:#1e3a5f;">
-    Badminton Boys · Monthly summary · Sent on the 1st of each month.
+    ${footer()} · Monthly summary · Sent on the 1st of each month.
   </div>
 </div>
 </body>
@@ -559,6 +564,14 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    club = await getClub();
+    if (!club.emailFrom) {
+      return new Response(JSON.stringify({ error: "Club email sender not set (Admin tab → Club details)" }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     let subject = "";
     let html = "";
     const { data: recipientRow } = await supabase
@@ -599,14 +612,14 @@ Deno.serve(async (req: Request) => {
         "Authorization": `Bearer ${RESEND_API_KEY}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ from: FROM, to: [payload.to], subject, html }),
+      body: JSON.stringify({ from: club.emailFrom, to: [payload.to], subject, html }),
     });
 
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
       // Resend rejected the send. The message names the exact cause, e.g.
-      // "The badmintonboys.net domain is not verified" or a to-address
+      // "The example.com domain is not verified" or a to-address
       // restriction while the account is in test mode.
       console.error("Resend error:", res.status, data);
       return new Response(

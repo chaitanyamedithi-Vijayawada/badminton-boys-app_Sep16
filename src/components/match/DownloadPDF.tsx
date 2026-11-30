@@ -48,7 +48,7 @@
          doc.setFontSize(22);
          doc.setFont('helvetica', 'bold');
          doc.setTextColor(255, 255, 255);
-         doc.text(sessionName || 'Badminton Boys', pageWidth / 2, y + 4, { align: 'center' });
+         doc.text(sessionName || 'Session', pageWidth / 2, y + 4, { align: 'center' });
          y += 18;
    
          doc.setFontSize(12);

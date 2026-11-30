@@ -8,6 +8,7 @@ import {
 } from "npm:@simplewebauthn/server@14";
 import { isoBase64URL } from "npm:@simplewebauthn/server@14/helpers";
 import { issueSession, verifyPlayerPin } from "../_shared/security.ts";
+import { getClub } from "../_shared/club.ts";
 
 // Face ID / fingerprint login via passkeys (WebAuthn).
 //
@@ -27,7 +28,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 
-const RP_NAME = "CourtCrew";
+const RP_NAME = "CourtCrew";  // the app, shown by the phone when saving a passkey
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
 const supabase = createClient(
@@ -43,17 +44,20 @@ function json(body: unknown, status = 200): Response {
 }
 
 // Which site is asking decides the passkey's "relying party". Passkeys made on
-// badmintonboys.net work on both the bare and www host. Vercel preview hosts
-// get their own (test-only) passkeys because vercel.app is a public suffix.
-function rpFor(origin: string | null): { rpID: string; origin: string } | null {
+// the club's web address (settings.app_url) work on both the bare and www
+// host. Preview builds whose host ends with settings.preview_host_suffix get
+// their own (test-only) passkeys, because vercel.app is a public suffix.
+// Changing app_url later would orphan everyone's passkeys.
+async function rpFor(origin: string | null): Promise<{ rpID: string; origin: string } | null> {
   if (!origin) return null;
   let u: URL;
   try { u = new URL(origin); } catch { return null; }
   const host = u.hostname;
-  if (u.protocol === "https:" && (host === "badmintonboys.net" || host === "www.badmintonboys.net")) {
-    return { rpID: "badmintonboys.net", origin };
+  const club = await getClub();
+  if (u.protocol === "https:" && club.appHost && (host === club.appHost || host === `www.${club.appHost}`)) {
+    return { rpID: club.appHost, origin };
   }
-  if (u.protocol === "https:" && /^badmintonboys-[a-z0-9-]+-chaitanya-badminton-app\.vercel\.app$/.test(host)) {
+  if (u.protocol === "https:" && club.previewHostSuffix && host.endsWith(club.previewHostSuffix)) {
     return { rpID: host, origin };
   }
   if (host === "localhost") return { rpID: "localhost", origin };
@@ -99,7 +103,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
 
   try {
-    const rp = rpFor(req.headers.get("origin"));
+    const rp = await rpFor(req.headers.get("origin"));
     if (!rp) return json({ ok: false, error: "origin_not_allowed" }, 403);
 
     const body = await req.json().catch(() => ({})) as Record<string, unknown>;

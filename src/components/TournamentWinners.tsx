@@ -45,7 +45,7 @@ const SILVER = '#cbd5e1';
 const BRONZE = '#d97706';
 
 /** Players → display text. Four or more players are shown as pairs:
- *  "Ravi & Nag · Gopi & Ganesh" (two teams sharing 3rd). */
+ *  "Eli & Finn · Gus & Hal" (two teams sharing 3rd). */
 function namesText(names: string[]): string {
   if (names.length <= 2) return names.join(' & ');
   const pairs: string[] = [];
