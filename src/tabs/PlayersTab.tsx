@@ -23,10 +23,9 @@ export default function PlayersTab() {
   const [newName, setNewName] = useState('');
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // The club's banker — the person who fronts venue payments from their own
-  // pocket. Their negative balance is money the CLUB OWES THEM, not debt, so it
-  // is reported separately rather than mixed into the players' pool.
-  // Set in the Admin tab (the `fund_manager` setting).
+  // The club's fund holder (the `fund_manager` setting, set in the Admin tab).
+  // Their ledger mixes their own play with money they front for the club, so
+  // they are never flagged as low. Club totals live in Wallet → Club Fund.
   const fundManager = settings.fund_manager || '';
 
   const handleAddPlayer = async () => {
@@ -187,25 +186,6 @@ export default function PlayersTab() {
     p => p.balance < 15 && !isFundManager(p.name)
   ).length;
 
-  // Players' pool — everyone except the banker. This is real money the club holds.
-  const totalBalance = useMemo(() => {
-    return activePlayers
-      .filter(p => !isFundManager(p.name))
-      .reduce((sum, p) => {
-        const balance = Number(p.balance) || 0;
-        return sum + balance;
-      }, 0);
-  }, [players, fundManager]);
-
-  // Owed to the banker — their negative balance, shown as a positive "we owe"
-  // figure. Zero if they're square or the club owes them nothing.
-  const owedToManager = useMemo(() => {
-    const mgr = activePlayers.find(p => isFundManager(p.name));
-    if (!mgr) return 0;
-    const bal = Number(mgr.balance) || 0;
-    return bal < 0 ? Math.abs(bal) : 0;
-  }, [players, fundManager]);
-
   const sorted = [...activePlayers].sort((a, b) => a.name.localeCompare(b.name));
 
   // All-time attendance % — regular sessions only (weekly play days), not extras.
@@ -235,40 +215,18 @@ export default function PlayersTab() {
           <div className="text-2xl font-black tracking-tight text-slate-100 fl-num">{players.length}</div>
           <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400 mt-0.5">Players</div>
         </div>
-        <div
-          style={AURORA_CARD_BG}
-          className="backdrop-blur-md border border-violet-400/20 p-3 rounded-2xl flex-1 text-center"
-        >
-          <div className="text-2xl font-black tracking-tight text-red-400">{lowBalancePlayers}</div>
-          <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400 mt-0.5">Low Balance</div>
-        </div>
-        <div
-          style={AURORA_CARD_BG}
-          className="backdrop-blur-md border border-violet-400/20 p-3 rounded-2xl flex-1 text-center"
-        >
-          <div className="text-xl font-black tracking-tight text-emerald-400 fl-num">
-            ${totalBalance.toFixed(2)}
+        {/* Balances are private: only admins see who is running low. Club
+            totals live in Wallet → Club Fund. */}
+        {isAdmin && (
+          <div
+            style={AURORA_CARD_BG}
+            className="backdrop-blur-md border border-violet-400/20 p-3 rounded-2xl flex-1 text-center"
+          >
+            <div className="text-2xl font-black tracking-tight text-red-400">{lowBalancePlayers}</div>
+            <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400 mt-0.5">Low Balance</div>
           </div>
-          <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400 mt-0.5">Players' Pool</div>
-        </div>
+        )}
       </div>
-
-      {/* OWED TO THE CLUB'S BANKER — shown separately so the pool above isn't
-          misread as "the club is flush" while this debt is outstanding. */}
-      {owedToManager > 0 && (
-        <div
-          style={AURORA_CARD_BG}
-          className="backdrop-blur-md border border-amber-400/25 p-3 rounded-2xl mb-5 flex items-center justify-between"
-        >
-          <div className="text-left">
-            <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Club owes {fundManager}</div>
-            <div className="text-[9px] text-slate-500 mt-0.5">Fronted for court bookings</div>
-          </div>
-          <div className="text-xl font-black tracking-tight text-amber-400">
-            ${owedToManager.toFixed(2)}
-          </div>
-        </div>
-      )}
 
       {/* ADD PLAYER SECTION */}
       {/* Shared hidden file input for admin avatar uploads (one per list, the
@@ -303,7 +261,7 @@ export default function PlayersTab() {
       {/* ROSTER LIST */}
       <div className="flex flex-col gap-2.5">
         {sorted.map(p => {
-          const isLow = p.balance < 15 && !isFundManager(p.name);
+          const isLow = isAdmin && p.balance < 15 && !isFundManager(p.name);
           return (
             <div
               key={p.name}
@@ -391,15 +349,15 @@ export default function PlayersTab() {
                   })}
                 </div>
 
-                {/* BALANCE + ATTENDANCE */}
-                <div className="flex items-center gap-2 ml-1">
+                {/* BALANCE (admins only; members see their own in Wallet) */}
+                {isAdmin && <div className="flex items-center gap-2 ml-1">
                   {isLow && (
                     <span className="text-base animate-pulse" title="Low balance!">💸</span>
                   )}
                   <span className={`text-xs font-black tracking-tight tabular-nums ${isLow ? 'text-red-400' : 'text-teal-400'}`}>
                     ${p.balance.toFixed(2)}
                   </span>
-                </div>
+                </div>}
 
                 <button
                   onClick={e => { e.stopPropagation(); handleDeletePlayer(p.name); }}
@@ -437,15 +395,15 @@ export default function PlayersTab() {
                 </button>
               )}
 
-              {/* Transaction history toggle */}
-              <button
+              {/* Transaction history toggle (admins, or your own) */}
+              {(isAdmin || p.id === currentUser?.id) && <button
                 onClick={e => { e.stopPropagation(); toggleTxns(p.name, p.id); }}
                 className="flex items-center gap-1.5 text-[10px] text-slate-600 hover:text-violet-400 transition-colors mt-0.5"
               >
                 <Receipt size={10} />
                 Transactions
                 <ChevronDown size={10} className={`transition-transform ${txPlayer === p.name ? 'rotate-180' : ''}`} />
-              </button>
+              </button>}
 
               {/* Transaction history list */}
               {txPlayer === p.name && (

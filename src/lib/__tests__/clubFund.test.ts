@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import {
+  summarizeClubFund, isRealTopUp, courtPaymentsToSpend, miscChargesToSpend,
+  categoryOfMisc, myMonthSummary, sessionsCovered,
+} from '../clubFund';
+
+describe('isRealTopUp', () => {
+  it('skips reversals, opening balances and non-positive rows', () => {
+    expect(isRealTopUp({ amount: 50, created_at: '2026-11-01', note: 'Payment Deposit Confirmed by Admin' })).toBe(true);
+    expect(isRealTopUp({ amount: 10.48, created_at: '2026-11-01', note: 'Reversal Credit — Removed from Match' })).toBe(false);
+    expect(isRealTopUp({ amount: 40, created_at: '2026-05-22', note: 'Opening balance' })).toBe(false);
+    expect(isRealTopUp({ amount: -1476.54, created_at: '2026-05-22', note: 'Opening balance — advance' })).toBe(false);
+    expect(isRealTopUp({ amount: 0, created_at: '2026-11-01' })).toBe(false);
+  });
+});
+
+describe('spend rows', () => {
+  it('drops hour-only corrections from court payments', () => {
+    const rows = courtPaymentsToSpend([
+      { amount: 0, hours_purchased: 55.5, paid_at: '2026-05-01' },
+      { amount: 840, hours_purchased: 37, paid_at: '2026-11-27', paid_by: null },
+    ]);
+    expect(rows).toEqual([{ category: 'courts', amount: 840, date: '2026-11-27', paid_by: null, hours: 37, note: null }]);
+  });
+
+  it('reads the category, or guesses birdies from the note', () => {
+    expect(categoryOfMisc('other', 'Birdie purchase')).toBe('other');
+    expect(categoryOfMisc(null, '10 birdie packs')).toBe('birdies');
+    expect(categoryOfMisc(undefined, 'Shuttlecock purchase')).toBe('birdies');
+    expect(categoryOfMisc(null, 'Nets')).toBe('other');
+    expect(miscChargesToSpend([{ total_amount: 160, created_at: '2026-10-31T10:00:00Z', note: 'birdies' }])[0].category).toBe('birdies');
+  });
+});
+
+describe('summarizeClubFund', () => {
+  const base = {
+    topUps: [
+      { amount: 100, created_at: '2026-10-22T10:00:00Z', note: 'Payment Deposit Confirmed by Admin' },
+      { amount: 80, created_at: '2026-11-02T10:00:00Z', note: 'Payment Deposit Confirmed by Admin' },
+      { amount: 9.08, created_at: '2026-11-03T10:00:00Z', note: 'Reversal Credit — Removed from Match' },
+    ],
+    spend: [
+      { category: 'courts' as const, amount: 908, date: '2026-10-17', hours: 40 },
+      { category: 'birdies' as const, amount: 40, date: '2026-11-05T00:00:00Z', paid_by: 'p-siva' },
+      { category: 'birdies' as const, amount: 20, date: '2026-11-06T00:00:00Z', paid_by: 'p-holder' },
+    ],
+    balances: [
+      { id: 'p-holder', name: 'Fund Holder', balance: -500 },
+      { id: 'p-t', name: 'Treasurer', balance: -5.71 },
+      { id: 'p-a', name: 'Ann', balance: 30 },
+      { id: 'p-b', name: 'Bo', balance: 10 },
+    ],
+    holderId: 'p-holder',
+    excludeNames: ['fund holder', 'TREASURER'],
+    lowThreshold: 20,
+    courtHoursRemaining: 30,
+    courtRate: 22.7,
+  };
+
+  it('splits money in, money out and the fund holder position', () => {
+    const s = summarizeClubFund(base);
+    expect(s.moneyIn).toBe(180);
+    expect(s.spent).toEqual({ courts: 908, birdies: 60, other: 0 });
+    expect(s.totalSpent).toBe(968);
+    expect(s.courtHoursBought).toBe(40);
+    expect(s.holderSpent).toBe(928);
+    expect(s.membersSpent).toBe(40);
+    expect(s.holderPosition).toBe(-748);
+  });
+
+  it('leaves the fund holder and treasurer accounts out of members credit', () => {
+    const s = summarizeClubFund(base);
+    expect(s.membersCredit).toBe(40);
+    expect(s.membersCount).toBe(2);
+    expect(s.lowCount).toBe(1);
+    expect(s.unplayedCourtValue).toBe(681);
+  });
+
+  it('groups money in and out by month, newest first', () => {
+    const s = summarizeClubFund(base);
+    expect(s.months).toEqual([
+      { month: '2026-11', moneyIn: 80, moneyOut: 60 },
+      { month: '2026-10', moneyIn: 100, moneyOut: 908 },
+    ]);
+  });
+
+  it('treats spending with no payer as the fund holder’s', () => {
+    const s = summarizeClubFund({ ...base, holderId: null });
+    expect(s.holderSpent).toBe(908);
+    expect(s.membersSpent).toBe(60);
+  });
+});
+
+describe('my wallet helpers', () => {
+  const txns = [
+    { type: 'match_charge', amount: -11.35, created_at: '2026-11-28T17:00:00Z' },
+    { type: 'match_charge', amount: -12.65, created_at: '2026-11-25T03:00:00Z' },
+    { type: 'misc_charge', amount: -5.71, created_at: '2026-11-10T03:00:00Z' },
+    { type: 'top_up', amount: 50, created_at: '2026-11-02T03:00:00Z' },
+    { type: 'top_up', amount: 100, created_at: '2026-10-22T03:00:00Z' },
+  ];
+
+  it('sums one month', () => {
+    expect(myMonthSummary(txns, '2026-11')).toEqual({ toppedUp: 50, sessions: -24, sessionCount: 2, other: -5.71 });
+  });
+
+  it('estimates sessions a balance covers', () => {
+    expect(sessionsCovered(30, txns)).toEqual({ count: 2, typical: 12 });
+    expect(sessionsCovered(-5, txns)).toBeNull();
+    expect(sessionsCovered(30, [])).toBeNull();
+  });
+});

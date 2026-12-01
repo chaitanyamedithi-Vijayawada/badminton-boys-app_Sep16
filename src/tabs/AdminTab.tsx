@@ -1327,7 +1327,7 @@ export default function AdminTab() {
       </div>
       <div className="neon-card card-rose mb-4">
         <div className="text-sm font-semibold text-slate-200 mb-1">Fund Holder</div>
-        <p className="text-[11px] text-slate-500 mb-3">The player who fronts the court payments. Their balance counts as money the club owes them, and they get no low-balance reminders.</p>
+        <p className="text-[11px] text-slate-500 mb-3">The player who collects members' payments and pays for courts and birdies. Wallet → Club Fund shows whether they are owed money. They get no low-balance reminders.</p>
         <div className="flex gap-2">
           <select value={fundHolder} onChange={e => setFundHolder(e.target.value)} className="flex-1 min-w-0 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none">
             <option value="">No fund holder</option>

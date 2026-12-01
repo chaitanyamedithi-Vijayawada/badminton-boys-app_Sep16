@@ -1,0 +1,184 @@
+// Club Fund: where the club's money came from, where it went, and where the
+// fund holder stands. Pure functions so the numbers are easy to test.
+//
+// The app never holds money. Members pay the fund holder directly (recorded
+// as confirmed top-ups); the fund holder, or sometimes another member, pays
+// for courts, birdies and other things (recorded as spending). The fund
+// holder's position is simply: money received minus money they spent.
+
+export type SpendCategory = 'courts' | 'birdies' | 'other';
+
+export interface TopUpRow { amount: number; created_at: string; note?: string | null }
+
+export interface SpendRow {
+  category: SpendCategory;
+  amount: number;
+  /** yyyy-mm-dd or ISO timestamp. */
+  date: string;
+  /** Player id who paid; null/undefined means the fund holder. */
+  paid_by?: string | null;
+  hours?: number;
+  note?: string | null;
+}
+
+export interface MemberBalance { id: string; name: string; balance: number }
+
+export interface MonthRow { month: string; moneyIn: number; moneyOut: number }
+
+export interface ClubFundSummary {
+  moneyIn: number;
+  spent: Record<SpendCategory, number>;
+  totalSpent: number;
+  courtHoursBought: number;
+  /** Spending paid by the fund holder. */
+  holderSpent: number;
+  /** Spending paid by other members (credited to their wallets). */
+  membersSpent: number;
+  /** Money received minus money the fund holder spent. Positive: holding club money. Negative: owed. */
+  holderPosition: number;
+  /** Sum of members' wallet balances (fund holder and treasurer accounts left out). */
+  membersCredit: number;
+  membersCount: number;
+  lowCount: number;
+  /** Value of court hours already paid for but not played yet. */
+  unplayedCourtValue: number;
+  months: MonthRow[];
+}
+
+/**
+ * Top-up rows that are not real money: a reversal credit stored as a top-up,
+ * or an opening balance carried over when the app started.
+ */
+export function isRealTopUp(t: TopUpRow): boolean {
+  if (!(Number(t.amount) > 0)) return false;
+  const note = (t.note ?? '').trim();
+  return !/^(reversal|opening balance)/i.test(note);
+}
+
+const monthOf = (d: string): string => d.slice(0, 7);
+
+/** Court payment rows: correction rows (no money) are skipped. */
+export function courtPaymentsToSpend(rows: { amount: number; hours_purchased?: number | null; paid_at: string; paid_by?: string | null; note?: string | null }[]): SpendRow[] {
+  return rows
+    .filter(r => Number(r.amount) > 0)
+    .map(r => ({
+      category: 'courts' as const,
+      amount: Number(r.amount),
+      date: r.paid_at,
+      paid_by: r.paid_by ?? null,
+      hours: Number(r.hours_purchased || 0),
+      note: r.note ?? null,
+    }));
+}
+
+/** Misc charges become birdies or other spending. */
+export function miscChargesToSpend(rows: { total_amount: number; created_at: string; category?: string | null; paid_by?: string | null; note?: string | null }[]): SpendRow[] {
+  return rows
+    .filter(r => Number(r.total_amount) > 0)
+    .map(r => ({
+      category: categoryOfMisc(r.category, r.note),
+      amount: Number(r.total_amount),
+      date: r.created_at,
+      paid_by: r.paid_by ?? null,
+      note: r.note ?? null,
+    }));
+}
+
+export function categoryOfMisc(category?: string | null, note?: string | null): SpendCategory {
+  if (category === 'birdies' || category === 'other') return category;
+  return /birdie|shuttle/i.test(note ?? '') ? 'birdies' : 'other';
+}
+
+export function summarizeClubFund(input: {
+  topUps: TopUpRow[];
+  spend: SpendRow[];
+  balances: MemberBalance[];
+  /** Player id of the fund holder, if any. Spending with this paid_by counts as theirs. */
+  holderId?: string | null;
+  /** Names left out of members' credit: the fund holder and a "treasurer" account. */
+  excludeNames?: string[];
+  lowThreshold?: number;
+  courtHoursRemaining: number;
+  courtRate: number;
+  monthsBack?: number;
+}): ClubFundSummary {
+  const exclude = new Set((input.excludeNames ?? []).filter(Boolean).map(n => n.trim().toLowerCase()));
+  const real = input.topUps.filter(isRealTopUp);
+  const moneyIn = round2(real.reduce((s, t) => s + Number(t.amount), 0));
+
+  const spent: Record<SpendCategory, number> = { courts: 0, birdies: 0, other: 0 };
+  let holderSpent = 0;
+  let membersSpent = 0;
+  let courtHoursBought = 0;
+  for (const r of input.spend) {
+    spent[r.category] += r.amount;
+    if (r.category === 'courts') courtHoursBought += r.hours ?? 0;
+    const byHolder = !r.paid_by || (input.holderId != null && r.paid_by === input.holderId);
+    if (byHolder) holderSpent += r.amount;
+    else membersSpent += r.amount;
+  }
+  (Object.keys(spent) as SpendCategory[]).forEach(k => { spent[k] = round2(spent[k]); });
+  const totalSpent = round2(spent.courts + spent.birdies + spent.other);
+
+  const members = input.balances.filter(b => !exclude.has(b.name.trim().toLowerCase()));
+  const membersCredit = round2(members.reduce((s, b) => s + b.balance, 0));
+  const low = input.lowThreshold ?? 0;
+  const lowCount = members.filter(b => b.balance < low).length;
+
+  const monthMap = new Map<string, MonthRow>();
+  const bucket = (m: string) => {
+    let row = monthMap.get(m);
+    if (!row) { row = { month: m, moneyIn: 0, moneyOut: 0 }; monthMap.set(m, row); }
+    return row;
+  };
+  real.forEach(t => { bucket(monthOf(t.created_at)).moneyIn += Number(t.amount); });
+  input.spend.forEach(r => { bucket(monthOf(r.date)).moneyOut += r.amount; });
+  const months = [...monthMap.values()]
+    .map(m => ({ ...m, moneyIn: round2(m.moneyIn), moneyOut: round2(m.moneyOut) }))
+    .sort((a, b) => b.month.localeCompare(a.month))
+    .slice(0, input.monthsBack ?? 6);
+
+  return {
+    moneyIn,
+    spent,
+    totalSpent,
+    courtHoursBought,
+    holderSpent: round2(holderSpent),
+    membersSpent: round2(membersSpent),
+    holderPosition: round2(moneyIn - holderSpent),
+    membersCredit,
+    membersCount: members.length,
+    lowCount,
+    unplayedCourtValue: round2(Math.max(0, input.courtHoursRemaining) * input.courtRate),
+    months,
+  };
+}
+
+/** Month summary for one member's own wallet. */
+export function myMonthSummary(
+  transactions: { type: string; amount: number; created_at: string; session_id?: string | null }[],
+  month: string,
+  /** Month key of a timestamp; pass one that uses the club's time zone. */
+  keyOf: (iso: string) => string = monthOf,
+) {
+  const inMonth = transactions.filter(t => keyOf(t.created_at) === month);
+  let toppedUp = 0, sessions = 0, sessionCount = 0, other = 0;
+  for (const t of inMonth) {
+    const a = Number(t.amount);
+    if (t.type === 'top_up' && a > 0) toppedUp += a;
+    else if (t.type === 'match_charge') { sessions += a; if (a < 0) sessionCount += 1; }
+    else other += a;
+  }
+  return { toppedUp: round2(toppedUp), sessions: round2(sessions), sessionCount, other: round2(other) };
+}
+
+/** Roughly how many more sessions a balance covers, from recent session charges. */
+export function sessionsCovered(balance: number, transactions: { type: string; amount: number }[]): { count: number; typical: number } | null {
+  const recent = transactions.filter(t => t.type === 'match_charge' && Number(t.amount) < 0).slice(0, 6);
+  if (recent.length === 0 || balance <= 0) return null;
+  const typical = recent.reduce((s, t) => s - Number(t.amount), 0) / recent.length;
+  if (typical <= 0) return null;
+  return { count: Math.floor(balance / typical), typical: round2(typical) };
+}
+
+function round2(n: number): number { return Math.round(n * 100) / 100; }

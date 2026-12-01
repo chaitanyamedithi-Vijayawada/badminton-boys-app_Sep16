@@ -183,6 +183,20 @@ export function buildDemoTables(nowMs: number = Date.now()): Tables {
     }
   });
 
+  // ── Birdies bought by the fund holder, shared by everyone ──
+  const birdieTotal = 84;
+  const birdieAt = new Date(nowMs - 16 * DAY_MS).toISOString();
+  const miscCharges: Row[] = [{
+    id: uid(9, 0), total_amount: birdieTotal, per_player_amount: round2(birdieTotal / names.length),
+    note: 'Birdies: 6 tubes', category: 'birdies', paid_by: null, created_by: idOf('Priya Nair'), created_at: birdieAt,
+  }];
+  names.forEach(n => {
+    transactions.push({
+      id: uid(4, txn++), player_id: idOf(n), type: 'misc_charge', amount: -round2(birdieTotal / names.length),
+      session_id: null, misc_charge_id: uid(9, 0), note: 'Birdies: 6 tubes', created_at: birdieAt,
+    });
+  });
+
   // ── An extra session next Friday ──
   const friday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ((5 - now.getDay() + 7) % 7 || 7));
   const extraCutoff = `${ymd(new Date(friday.getFullYear(), friday.getMonth(), friday.getDate() - 1))}T18:00`;
@@ -199,8 +213,8 @@ export function buildDemoTables(nowMs: number = Date.now()): Tables {
 
   // ── Money the club has paid and received ──
   const courtPayments: Row[] = [
-    { id: uid(6, 0), amount: 908, hours_purchased: 40, paid_at: ymd(new Date(now.getTime() - 45 * DAY_MS)), note: 'Court booking: 40 hours', session_id: null, created_at: new Date(nowMs - 45 * DAY_MS).toISOString() },
-    { id: uid(6, 1), amount: 454, hours_purchased: 20, paid_at: ymd(new Date(now.getTime() - 8 * DAY_MS)), note: 'Court booking: 20 hours', session_id: null, created_at: new Date(nowMs - 8 * DAY_MS).toISOString() },
+    { id: uid(6, 0), amount: 908, hours_purchased: 40, paid_by: null, paid_at: ymd(new Date(now.getTime() - 45 * DAY_MS)), note: 'Court booking: 40 hours', session_id: null, created_at: new Date(nowMs - 45 * DAY_MS).toISOString() },
+    { id: uid(6, 1), amount: 454, hours_purchased: 20, paid_by: null, paid_at: ymd(new Date(now.getTime() - 8 * DAY_MS)), note: 'Court booking: 20 hours', session_id: null, created_at: new Date(nowMs - 8 * DAY_MS).toISOString() },
   ];
   const payments: Row[] = [
     { id: uid(7, 0), player_name: 'Mateo Garcia', amount: 50, status: 'pending', confirmed_by: null, confirmed_at: null, created_at: new Date(nowMs - 5 * 60 * 60 * 1000).toISOString() },
@@ -247,7 +261,7 @@ export function buildDemoTables(nowMs: number = Date.now()): Tables {
     payments,
     player_transfers: [],
     court_payments: courtPayments,
-    misc_charges: [],
+    misc_charges: miscCharges,
     extra_sessions: extraSessions,
     extra_session_rsvps: extraRsvps,
     extra_session_guests: [],
