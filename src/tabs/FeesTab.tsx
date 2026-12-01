@@ -6,6 +6,7 @@ import { useFunds } from '../hooks/useFunds';
 import { readPaymentConfig, formatMoney, METHOD_LABELS, type MethodType } from '../lib/payments';
 import {
   summarizeClubFund, courtPaymentsToSpend, miscChargesToSpend, categoryOfMisc, myMonthSummary,
+  paymentPeriods, purchaseRecovery,
   type ClubFundSummary, type SpendCategory,
 } from '../lib/clubFund';
 import PayCard from '../components/wallet/PayCard';
@@ -699,8 +700,52 @@ function RecordSpendingSection({ courtPayments, miscCharges, players, holderName
 
 // ── Club Fund: money in, money out, fund holder ───────────────────────────────
 
-function ClubFundView({ s, holderName, hoursLeft, money, nameOf }: {
+// One plain list: each thing the club paid for, and how much has come back
+// from players so far. Courts come back as sessions are played; birdies are
+// split across players when they're recorded.
+interface RecoveryItem { key: string; title: string; date: string; paid: number; recovered: number; left: number; detail: string; current: boolean }
+
+function PaymentsRecoveredCard({ items, money }: { items: RecoveryItem[]; money: (n: number) => string }) {
+  const [showAll, setShowAll] = useState(false);
+  if (items.length === 0) return null;
+  const list = showAll ? items : items.slice(0, 4);
+  return (
+    <Card>
+      <SectionTitle title="Payments and what's come back" />
+      {list.map(it => {
+        const pct = it.paid > 0 ? Math.min(100, (it.recovered / it.paid) * 100) : 0;
+        return (
+          <div key={it.key} className="py-2.5 border-b border-white/5 last:border-none">
+            <div className="flex justify-between gap-3 text-sm">
+              <span className="text-slate-100 min-w-0 truncate">{it.title}{it.current && <span className="ml-1.5 text-[10px] text-amber-300 font-semibold">NOW</span>}</span>
+              <span className="tabular-nums text-slate-100 flex-shrink-0">{money(it.paid)}</span>
+            </div>
+            <div className="flex h-1.5 rounded overflow-hidden bg-white/5 my-1.5" aria-hidden="true">
+              <span style={{ width: `${pct}%`, background: 'var(--accent, #8b5cf6)' }} />
+            </div>
+            <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-[11px]">
+              <span className="text-slate-500">{fmtDateShort(it.date)} · {it.detail}</span>
+              <span className="tabular-nums">
+                <span className="text-emerald-400">{money(it.recovered)} back</span>
+                <span className="text-slate-500"> · </span>
+                <span className={it.left > 0.005 ? 'text-amber-300' : 'text-slate-400'}>{money(it.left)} left</span>
+              </span>
+            </div>
+          </div>
+        );
+      })}
+      {items.length > 4 && (
+        <button onClick={() => setShowAll(v => !v)} className="mt-2 text-xs text-violet-300 bg-transparent border-none cursor-pointer p-0">
+          {showAll ? 'Show less' : `Show all ${items.length}`}
+        </button>
+      )}
+    </Card>
+  );
+}
+
+function ClubFundView({ s, holderName, hoursLeft, money, nameOf, recovery }: {
   s: ClubFundSummary; holderName: string; hoursLeft: number; money: (n: number) => string; nameOf: (id?: string | null) => string;
+  recovery: RecoveryItem[];
 }) {
   const holder = holderName || 'The fund holder';
   const owed = s.holderPosition < -0.005;
@@ -712,8 +757,10 @@ function ClubFundView({ s, holderName, hoursLeft, money, nameOf }: {
   const monthLabel = (m: string) => monthLabelOf(m);
   return (
     <div className="flex flex-col gap-4">
+      <PaymentsRecoveredCard items={recovery} money={money} />
+
       <Card>
-        <SectionTitle title="How the club's money stands" />
+        <SectionTitle title="All time" />
         <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1 text-center mb-3">
           <div className="rounded-lg bg-white/[0.04] border border-white/5 px-1 py-2">
             <div className="text-[10px] text-slate-400">Members paid in</div>
@@ -898,7 +945,7 @@ export default function FeesTab() {
   const {
     playerBalances, myTransactions,
     courtPayments, miscCharges, pendingSessions, allAdjustments,
-    courtHours, courtRate, courtHoursAlertThreshold, topUps,
+    courtHours, courtRate, courtHoursAlertThreshold, topUps, sessionCosts, miscLinked,
     loading, error,
   } = funds;
 
@@ -937,6 +984,32 @@ export default function FeesTab() {
     courtHoursRemaining: courtHours.remaining,
     courtRate,
   }), [topUps, courtPayments, miscCharges, playerBalances, holderId, holderName, treasurerName, settings.low_balance_threshold, courtHours.remaining, courtRate]);
+
+  const recovery = useMemo<RecoveryItem[]>(() => {
+    const payer = (id: string | null) => (id && id !== holderId ? `paid by ${nameOf(id)}` : '');
+    const courts = paymentPeriods({ payments: courtPayments, sessions: sessionCosts, topUps: [] }).map((p, i) => ({
+      key: `c-${p.paidOn}-${i}`,
+      title: `Courts · ${p.hours} hrs`,
+      date: p.paidOn,
+      paid: p.amount,
+      recovered: Math.min(p.amount, p.sessionsCost),
+      left: p.stillToRecover,
+      detail: [`${p.sessions} ${p.sessions === 1 ? 'session' : 'sessions'} played`, payer(p.paid_by)].filter(Boolean).join(' · '),
+      current: p.until === null,
+    }));
+    const supplies = purchaseRecovery(miscCharges, miscLinked).map(r => ({
+      key: `m-${r.id}`,
+      title: r.category === 'birdies' ? 'Birdies' : (r.note || 'Other'),
+      date: r.date,
+      paid: r.amount,
+      recovered: Math.min(r.amount, r.charged),
+      left: r.stillToRecover,
+      detail: [`split across ${r.players} players`, payer(r.paid_by)].filter(Boolean).join(' · '),
+      current: false,
+    }));
+    return [...courts, ...supplies].sort((a, b) => b.date.slice(0, 10).localeCompare(a.date.slice(0, 10)));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [courtPayments, sessionCosts, miscCharges, miscLinked, holderId, playerBalances]);
 
   if (loading) {
     return (
@@ -988,7 +1061,7 @@ export default function FeesTab() {
       {view === 'mine' && <MyWalletView transactions={myTransactions} money={money} myName={currentUser?.name || 'my'} nameOf={nameOf} />}
 
       {view === 'club' && (
-        <ClubFundView s={summary} holderName={holderName} hoursLeft={courtHours.remaining} money={money} nameOf={nameOf} />
+        <ClubFundView s={summary} holderName={holderName} hoursLeft={courtHours.remaining} money={money} nameOf={nameOf} recovery={recovery} />
       )}
 
       {view === 'manage' && canManageFunds && (

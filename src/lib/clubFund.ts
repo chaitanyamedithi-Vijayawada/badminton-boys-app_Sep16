@@ -227,3 +227,120 @@ export function splitCents(total: number, count: number): number[] {
   const extra = cents - base * count;
   return Array.from({ length: count }, (_, i) => (base + (i < extra ? 1 : 0)) / 100);
 }
+
+// ── Court payment by court payment ────────────────────────────────────────────
+// Each court booking the club pays for (e.g. $840 for 37 hours) starts a new
+// period that runs until the next booking. For each period: sessions played
+// and their court cost (what players are charged for), and the money members
+// paid in. The newest period is the one still being recovered.
+
+export interface SessionCostRow {
+  /** yyyy-mm-dd */
+  session_date: string;
+  total_cost: number;
+  courts_count?: number | null;
+  session_hours?: number | null;
+}
+
+export interface PaymentPeriod {
+  /** yyyy-mm-dd of the court payment. */
+  paidOn: string;
+  amount: number;
+  hours: number;
+  paid_by: string | null;
+  /** yyyy-mm-dd of the next court payment; null for the current period. */
+  until: string | null;
+  sessions: number;
+  /** Court cost of the sessions played in this period. */
+  sessionsCost: number;
+  courtHoursUsed: number;
+  /** Real top-ups members paid in during this period. */
+  moneyIn: number;
+  /** amount − sessionsCost, never below 0. */
+  stillToRecover: number;
+}
+
+export function paymentPeriods(input: {
+  payments: { amount: number; hours_purchased?: number | null; paid_at: string; paid_by?: string | null }[];
+  sessions: SessionCostRow[];
+  topUps: TopUpRow[];
+  /** Club-calendar yyyy-mm-dd of a timestamp. */
+  dayOf?: (iso: string) => string;
+}): PaymentPeriod[] {
+  const dayOf = input.dayOf ?? ((iso: string) => iso.slice(0, 10));
+  const paid = input.payments
+    .filter(p => Number(p.amount) > 0)
+    .map(p => ({ ...p, day: p.paid_at.slice(0, 10) }))
+    .sort((a, b) => a.day.localeCompare(b.day));
+  const real = input.topUps.filter(isRealTopUp).map(t => ({ day: dayOf(t.created_at), amount: Number(t.amount) }));
+  const inRange = (day: string, from: string, to: string | null) => day >= from && (to == null || day < to);
+
+  return paid.map((p, i) => {
+    const until = i + 1 < paid.length ? paid[i + 1].day : null;
+    const played = input.sessions.filter(s => inRange(s.session_date.slice(0, 10), p.day, until));
+    const sessionsCost = round2(played.reduce((s, r) => s + Number(r.total_cost || 0), 0));
+    const courtHoursUsed = played.reduce((s, r) => s + Number(r.courts_count || 0) * Number(r.session_hours ?? 2), 0);
+    const moneyIn = round2(real.filter(t => inRange(t.day, p.day, until)).reduce((s, t) => s + t.amount, 0));
+    const amount = Number(p.amount);
+    return {
+      paidOn: p.day,
+      amount,
+      hours: Number(p.hours_purchased || 0),
+      paid_by: p.paid_by ?? null,
+      until,
+      sessions: played.length,
+      sessionsCost,
+      courtHoursUsed,
+      moneyIn,
+      stillToRecover: round2(Math.max(0, amount - sessionsCost)),
+    };
+  }).reverse();
+}
+
+/** A birdie/other purchase: how much of it has been charged to players' wallets. */
+export interface PurchaseRecovery {
+  id: string;
+  date: string;
+  category: SpendCategory;
+  amount: number;
+  paid_by: string | null;
+  note: string | null;
+  /** Sum of the per-player charges linked to this purchase. */
+  charged: number;
+  players: number;
+  stillToRecover: number;
+}
+
+export function purchaseRecovery(
+  rows: { id: string; total_amount: number; created_at: string; category?: string | null; paid_by?: string | null; note?: string | null }[],
+  /** misc_charge transactions linked by misc_charge_id (amounts are negative). */
+  linked: { misc_charge_id: string | null; amount: number }[],
+): PurchaseRecovery[] {
+  const charged = new Map<string, { sum: number; n: number }>();
+  for (const t of linked) {
+    if (!t.misc_charge_id) continue;
+    const c = charged.get(t.misc_charge_id) ?? { sum: 0, n: 0 };
+    c.sum += -Number(t.amount);
+    c.n += 1;
+    charged.set(t.misc_charge_id, c);
+  }
+  return rows
+    .filter(r => Number(r.total_amount) > 0)
+    .map(r => {
+      const c = charged.get(r.id) ?? { sum: 0, n: 0 };
+      const amount = Number(r.total_amount);
+      const got = round2(c.sum);
+      return {
+        id: r.id,
+        date: r.created_at,
+        category: categoryOfMisc(r.category, r.note),
+        amount,
+        paid_by: r.paid_by ?? null,
+        note: r.note ?? null,
+        charged: got,
+        players: c.n,
+        stillToRecover: round2(Math.max(0, amount - got)),
+      };
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
