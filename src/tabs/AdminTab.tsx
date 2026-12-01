@@ -3,7 +3,7 @@ import { DollarSign, ToggleLeft, ToggleRight, Send, AlertCircle, Lock, Unlock, K
 import { hiddenAdmins, HIDDEN_ADMINS_KEY } from '../lib/homeAdmins';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
-import { getWeekKey, getCompletedWeekKey, parseCourtSplit, courtSplitCourtHours, DEFAULT_COURT_SPLIT } from '../lib/constants';
+import { getWeekKey, getCompletedWeekKey, sortExtraSessionsByDate, parseCourtSplit, courtSplitCourtHours, DEFAULT_COURT_SPLIT } from '../lib/constants';
 import type { CourtSplit, CourtSplitSegment } from '../lib/constants';
 import { getCurrentWeekRange, isExtraSessionEnded, getPacificNow, getSessionLabel, getPlayDay, getLastEndedSessionDate } from '../lib/cutoff';
 import { sessionEndAt, weekKeyForDate, ymd } from '../lib/schedule';
@@ -593,9 +593,9 @@ function CreateExtraSession() {
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState('');
 
-  const activeSessions = extraSessions.filter(s => {
+  const activeSessions = sortExtraSessionsByDate(extraSessions.filter(s => {
     return !s.cancelled && !isExtraSessionEnded(s.session_date, s.end_time);
-  });
+  }));
 
   const toggleCourt = (n: number) => {
     setForm(f => ({ ...f, courts: f.courts.includes(n) ? f.courts.filter(c => c !== n) : [...f.courts, n].sort((a, b) => a - b) }));

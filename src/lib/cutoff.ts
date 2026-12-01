@@ -2,7 +2,7 @@ import type { Day } from '../types';
 import {
   DEFAULT_PLAY_DAYS, DEFAULT_TIME_ZONE, type PlayDay,
   wallClockNow, ymd, upcomingSessionDate, sessionStartAt, sessionEndAt,
-  cutoffAt, cutoffLabel, isVotingWindowOpen, lastEndedSessionDate,
+  cutoffAt, isVotingWindowOpen, lastEndedSessionDate,
   readPlayDays, readTimeZone, playDayFor, sessionHours, cleanPlayDays, weekdayOfId, sessionLabel,
 } from './schedule';
 
@@ -152,12 +152,28 @@ export function isCutoffPassed(day: Day): boolean {
   return now > cutoffAt(getCurrentSessionDate(day), getPlayDay(day));
 }
 
+/** "Vancouver time" from the club's IANA zone ("America/Vancouver"). */
+export function timeZoneCityLabel(tz: string): string {
+  const city = (tz.split('/').pop() || tz).replace(/_/g, ' ');
+  return /^(UTC|GMT|Zulu|Universal)$/i.test(city) ? 'UTC' : `${city} time`;
+}
+
+/** "Thu Dec 3, 6 PM" (minutes shown only when not on the hour). */
+export function formatDeadline(d: Date): string {
+  const date = `${d.toLocaleDateString('en-US', { weekday: 'short' })} ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+  const h12 = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
+  const mins = d.getMinutes() ? `:${String(d.getMinutes()).padStart(2, '0')}` : '';
+  return `${date}, ${h12}${mins} ${d.getHours() >= 12 ? 'PM' : 'AM'}`;
+}
+
 export function getCutoffInfo(day: Day): { passed: boolean; label: string; deadline: string } {
   const passed = isCutoffPassed(day);
-  const deadline = cutoffLabel(getPlayDay(day));
+  // cutoffAt is a wall-clock time in the club's zone, so say which zone.
+  const at = cutoffAt(getCurrentSessionDate(day), getPlayDay(day));
+  const deadline = `${formatDeadline(at)} · ${timeZoneCityLabel(getClubTimeZone())}`;
   const label = passed
-    ? `Withdraw cutoff passed (${deadline}) — you can still join!`
-    : `Withdraw by ${deadline} · After this you cannot cancel`;
+    ? `Cancel deadline passed (${deadline}). You can still join!`
+    : `Cancel by ${deadline}`;
   return { passed, label, deadline };
 }
 

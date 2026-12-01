@@ -7,10 +7,10 @@ import { COLORS, makeInitials } from '../lib/constants';
 import { uploadAvatarFor, removeAvatarFor } from '../lib/avatar';
 import PlayerAvatar from '../components/PlayerAvatar';
 
-const SKILL_LABELS: Record<string, { label: string; color: string; bg: string }> = {
-  E: { label: 'E', color: 'text-amber-400', bg: 'bg-amber-500/10 border-amber-500/30' },
-  I: { label: 'I', color: 'text-indigo-400',  bg: 'bg-indigo-500/10 border-indigo-500/30' },
-  B: { label: 'B', color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/30' },
+const SKILL_LABELS: Record<string, { label: string; name: string; color: string; bg: string }> = {
+  E: { label: 'E', name: 'Experienced',  color: 'text-amber-400',   bg: 'bg-amber-500/10 border-amber-500/30' },
+  I: { label: 'I', name: 'Intermediate', color: 'text-indigo-400',  bg: 'bg-indigo-500/10 border-indigo-500/30' },
+  B: { label: 'B', name: 'Beginner',     color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/30' },
 };
 
 const AURORA_GLOW = { background: 'var(--card-bg)', borderColor: 'rgba(255,107,107,0.45)' };
@@ -258,6 +258,17 @@ export default function PlayersTab() {
         </button>
       </div>
 
+      {/* Legend for the E / I / B skill buttons on each row. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3 px-1 text-[11px] text-slate-400" aria-hidden="true">
+        <span className="font-semibold text-slate-500">Skill level:</span>
+        {(['E', 'I', 'B'] as const).map(level => (
+          <span key={level} className="flex items-center gap-1">
+            <span className={`w-5 h-5 rounded-md border flex items-center justify-center text-[10px] font-black ${SKILL_LABELS[level].bg} ${SKILL_LABELS[level].color}`}>{level}</span>
+            {SKILL_LABELS[level].name}
+          </span>
+        ))}
+      </div>
+
       {/* ROSTER LIST */}
       <div className="flex flex-col gap-2.5">
         {sorted.map(p => {
@@ -328,7 +339,7 @@ export default function PlayersTab() {
                 </div>
 
                 {/* SKILL SELECTOR */}
-                <div className="flex items-center gap-1 bg-slate-950/30 p-0.5 rounded-lg border border-slate-900/40">
+                <div role="group" aria-label={`${p.name}'s skill level`} className="flex items-center gap-1 bg-slate-950/30 p-0.5 rounded-lg border border-slate-900/40">
                   {(['E', 'I', 'B'] as const).map(level => {
                     const s = SKILL_LABELS[level];
                     const active = p.skill === level;
@@ -341,7 +352,9 @@ export default function PlayersTab() {
                             ? `${s.bg} ${s.color} border-opacity-100 scale-105 shadow-sm`
                             : 'bg-transparent border-transparent text-slate-500 hover:text-slate-300'
                         }`}
-                        title={level === 'E' ? 'Expert' : level === 'I' ? 'Intermediate' : 'Beginner'}
+                        title={s.name}
+                        aria-label={s.name}
+                        aria-pressed={active}
                       >
                         {level}
                       </button>

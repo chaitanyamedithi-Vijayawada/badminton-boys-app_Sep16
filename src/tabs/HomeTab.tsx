@@ -10,7 +10,7 @@ import { notifyRsvp } from '../lib/notifications';
 import ExtraSessionCard from '../components/ExtraSessionCard';
 import BroadcastBanner from '../components/BroadcastBanner';
 import PlayerAvatar from '../components/PlayerAvatar';
-import { getUpcomingSessionDate, formatDate, getUpcomingSessionWeekKey, makeInitials, parseCourtSplit, courtSplitCourtHours } from '../lib/constants';
+import { getUpcomingSessionDate, sortPlayDaysByUpcoming, sortExtraSessionsByDate, formatDate, getUpcomingSessionWeekKey, makeInitials, parseCourtSplit, courtSplitCourtHours } from '../lib/constants';
 import { useWaitlist } from '../hooks/useWaitlist';
 import { usePlayerLedger } from '../hooks/usePlayerLedger';
 import { sessionBalanceChange } from '../lib/ledger';
@@ -687,7 +687,11 @@ function SessionCard({ day }: { day: Day }) {
       {/* Progress bar */}
       <div className="mb-3" style={{ overflow: 'visible', position: 'relative' }}>
         <div className="flex justify-between text-xs text-slate-400 mb-1">
-          <span>{goingCount} going</span>
+          {/* Accepted players only; anyone beyond capacity is shown as waiting. */}
+          <span>
+            {acceptedCount} confirmed
+            {waitlist.waitlisted.length > 0 && <span className="text-amber-400"> · {waitlist.waitlisted.length} waiting</span>}
+          </span>
           <span>Max {maxCapacity}</span>
         </div>
         <div className="progress-bar-wrap" style={{ position: 'relative', overflow: 'visible' }}>
@@ -1220,20 +1224,22 @@ function SessionCard({ day }: { day: Day }) {
 export default function HomeTab() {
   const {
     myName, players, setShowNamePicker, setActiveTab,
-    playerTransfers, extraSessions, isLoggedIn, settings, playDays,
+    playerTransfers, extraSessions, isLoggedIn, settings, playDays: savedPlayDays,
   } = useApp();
+  // Nearest session first, so the default tab is the next one coming up.
+  const playDays = sortPlayDaysByUpcoming(savedPlayDays);
 
   const [pickedDay, setActiveDay] = useState<Day | null>(null);
   // Fall back to the first play day if none was picked or it was removed.
   const activeDay: Day = playDays.some(p => p.id === pickedDay) ? pickedDay! : (playDays[0]?.id ?? 'saturday');
   const [activeExtraSession, setActiveExtraSession] = useState<number | null>(null);
 
-  const activeExtraSessions = extraSessions.filter(s => {
+  const activeExtraSessions = sortExtraSessionsByDate(extraSessions.filter(s => {
     const [hours, minutes] = s.end_time.split(':').map(Number);
     const [year, month, day] = s.session_date.split('-').map(Number);
     const end = new Date(year, month - 1, day, hours, minutes, 0, 0);
     return !s.cancelled && new Date() < end;
-  });
+  }));
 
   useEffect(() => { fetchServerTimeOffset(); }, []);
 
