@@ -79,6 +79,7 @@ Deno.serve(async (req: Request) => {
     });
 
     const results: Record<string, unknown>[] = [];
+    const payMode = readPaymentConfig(settings).mode;
 
     for (const cs of pending) {
       const day: string = cs.day;
@@ -100,6 +101,22 @@ Deno.serve(async (req: Request) => {
         continue;
       }
 
+      // What each player was actually charged for this session (club payment
+      // rules can mean a fixed price, no guest charge, or no charge at all).
+      const { data: sessionTxns } = await supabase
+        .from('transactions').select('player_id, amount')
+        .eq('session_id', String(cs.id)).eq('type', 'match_charge');
+      const chargedById: Record<string, number> = {};
+      (sessionTxns ?? []).forEach((t: { player_id: string | number | null; amount: number }) => {
+        if (t.player_id != null) chargedById[String(t.player_id)] = (chargedById[String(t.player_id)] ?? 0) - Number(t.amount);
+      });
+      // Finalize writes the session row first and its charges a moment later.
+      // If the charges aren't there yet, leave it for the next run.
+      if (payMode !== 'off' && sessionPlayers.length > 0 && (sessionTxns ?? []).length === 0) {
+        results.push({ session_id: cs.id, day, skipped: 'charges_not_written_yet' });
+        continue;
+      }
+
       // Atomically CLAIM this session BEFORE sending. session_emails_sent has a
       // PRIMARY KEY on session_id, so when the finalize trigger and the cron
       // both fire in the same minute, only ONE wins this insert — the other
@@ -118,18 +135,8 @@ Deno.serve(async (req: Request) => {
       let sent = 0;
       let failed = 0;
 
-      // What each player was actually charged for this session (club payment
-      // rules can mean a fixed price, no guest charge, or no charge at all).
-      const { data: sessionTxns } = await supabase
-        .from('transactions').select('player_id, amount')
-        .eq('session_id', String(cs.id)).eq('type', 'match_charge');
-      const chargedById: Record<string, number> = {};
-      (sessionTxns ?? []).forEach((t: { player_id: string | number | null; amount: number }) => {
-        if (t.player_id != null) chargedById[String(t.player_id)] = (chargedById[String(t.player_id)] ?? 0) - Number(t.amount);
-      });
-
       // A club with payments off gets no charge emails.
-      for (const name of readPaymentConfig(settings).mode === 'off' ? [] : sessionPlayers) {
+      for (const name of payMode === 'off' ? [] : sessionPlayers) {
         const email = nameToEmail[name];
         if (!email) continue;
         eligible++;
