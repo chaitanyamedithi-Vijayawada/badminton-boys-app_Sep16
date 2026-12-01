@@ -104,25 +104,14 @@
 
 @media (prefers-reduced-motion: reduce){.m *{animation:none!important}}
 
-/* Overlay placement: bottom-right, above the bottom nav and safe area. */
+/* Overlay placement: big, in the middle of the screen (between the safe areas). */
 .cc-mascot{
-  position:fixed;right:max(8px,env(safe-area-inset-right,0px));
-  bottom:calc(84px + env(safe-area-inset-bottom,0px));
-  width:132px;height:132px;z-index:60;pointer-events:none;
-  opacity:0;transform:translateY(16px) scale(.9);
+  position:fixed;left:50%;
+  top:calc(50% + (env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)) / 2);
+  width:min(60vw,240px);height:min(60vw,240px);z-index:60;pointer-events:none;
+  opacity:0;transform:translate(-50%,-50%) scale(.85);
   transition:opacity .18s ease,transform .22s cubic-bezier(.3,1.4,.5,1);
 }
-.cc-mascot[data-visible="true"]{opacity:1;transform:none}
+.cc-mascot[data-visible="true"]{opacity:1;transform:translate(-50%,-50%)}
 .cc-mascot svg{width:100%;height:100%;overflow:visible}
-/* Celebrations: big, in the middle of the screen (between the safe areas). */
-.cc-mascot[data-pos="center"]{
-  right:auto;bottom:auto;left:50%;
-  top:calc(50% + (env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)) / 2);
-  width:min(60vw,240px);height:min(60vw,240px);
-  transform:translate(-50%,-50%) scale(.85);
-}
-.cc-mascot[data-pos="center"][data-visible="true"]{transform:translate(-50%,-50%)}
-@media (prefers-reduced-motion: reduce){
-  .cc-mascot{transition:opacity .18s ease;transform:none}
-  .cc-mascot[data-pos="center"],.cc-mascot[data-pos="center"][data-visible="true"]{transform:translate(-50%,-50%)}
-}
+@media (prefers-reduced-motion: reduce){.cc-mascot,.cc-mascot[data-visible="true"]{transition:opacity .18s ease;transform:translate(-50%,-50%)}}
