@@ -18,7 +18,7 @@ interface RoundCardProps {
 // Aurora skill-tier palette: Expert = violet, Intermediate = teal,
 // Beginner = amber, Guest = coral.
 const TIER = {
-  E: { dot: 'var(--accent)', label: 'Expert' },
+  E: { dot: 'var(--accent)', label: 'Experienced' },
   I: { dot: '#2dd4bf', label: 'Intermediate' },
   B: { dot: '#fbbf24', label: 'Beginner' },
   G: { dot: '#ff6f91', label: 'Guest' },
