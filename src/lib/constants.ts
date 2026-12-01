@@ -491,3 +491,15 @@ export const QUOTES = [
   'Badminton is life!',
   'Play like a champion today!',
 ];
+
+/** Play days ordered by their next session, nearest first (same date: earlier start first). */
+export function sortPlayDaysByUpcoming<T extends { id: string; start: string }>(days: T[]): T[] {
+  const key = (p: T) => `${ymd(getUpcomingSessionDate(p.id))} ${p.start}`;
+  return [...days].sort((a, b) => key(a).localeCompare(key(b)));
+}
+
+/** Extra sessions ordered by date and start time, nearest first. */
+export function sortExtraSessionsByDate<T extends { session_date: string; start_time: string }>(sessions: T[]): T[] {
+  const key = (s: T) => `${s.session_date} ${s.start_time.slice(0, 5).padStart(5, '0')}`;
+  return [...sessions].sort((a, b) => key(a).localeCompare(key(b)));
+}

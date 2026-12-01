@@ -2,7 +2,7 @@ import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { Play, ListOrdered, RotateCcw, AlertTriangle, Users, LayoutGrid } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { generateNextRound, generateSkillRound, updateTrackingFromRound, rebuildTrackingFromRounds } from '../lib/matchScheduler';
-import { formatDate, getUpcomingSessionDate } from '../lib/constants';
+import { formatDate, getUpcomingSessionDate, sortPlayDaysByUpcoming } from '../lib/constants';
 import { getSessionLabel } from '../lib/cutoff';
 import { useWaitlist } from '../hooks/useWaitlist';
 import type { MatchRound, Day } from '../types';
@@ -13,7 +13,9 @@ import DownloadPDF from '../components/match/DownloadPDF';
 import { gameWinner, isGameOver, playMascot } from '../lib/mascot';
 
 export default function MatchTab() {
-  const { guestData, courtData, pinVerified, showToast, players, currentUser, settings, playDays, myName } = useApp();
+  const { guestData, courtData, pinVerified, showToast, players, currentUser, settings, playDays: savedPlayDays, myName } = useApp();
+  // Nearest session first, so the default tab is the next one coming up.
+  const playDays = sortPlayDaysByUpcoming(savedPlayDays);
 
   const [pickedDay, setActiveDay] = useState<Day | null>(null);
   const activeDay: Day = playDays.some(p => p.id === pickedDay) ? pickedDay! : (playDays[0]?.id ?? 'saturday');
