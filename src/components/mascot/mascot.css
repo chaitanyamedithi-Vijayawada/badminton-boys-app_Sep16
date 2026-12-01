@@ -114,4 +114,15 @@
 }
 .cc-mascot[data-visible="true"]{opacity:1;transform:none}
 .cc-mascot svg{width:100%;height:100%;overflow:visible}
-@media (prefers-reduced-motion: reduce){.cc-mascot{transition:opacity .18s ease;transform:none}}
+/* Celebrations: big, in the middle of the screen (between the safe areas). */
+.cc-mascot[data-pos="center"]{
+  right:auto;bottom:auto;left:50%;
+  top:calc(50% + (env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)) / 2);
+  width:min(60vw,240px);height:min(60vw,240px);
+  transform:translate(-50%,-50%) scale(.85);
+}
+.cc-mascot[data-pos="center"][data-visible="true"]{transform:translate(-50%,-50%)}
+@media (prefers-reduced-motion: reduce){
+  .cc-mascot{transition:opacity .18s ease;transform:none}
+  .cc-mascot[data-pos="center"],.cc-mascot[data-pos="center"][data-visible="true"]{transform:translate(-50%,-50%)}
+}
