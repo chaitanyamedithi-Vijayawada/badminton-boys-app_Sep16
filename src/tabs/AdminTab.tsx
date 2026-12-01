@@ -11,6 +11,7 @@ import PlayDaysConfig from '../components/admin/PlayDaysConfig';
 import type { Day, Player } from '../types';
 import PlayerAvatar from '../components/PlayerAvatar';
 import LowBalanceReminders from '../components/admin/LowBalanceReminders';
+import PaymentSettings from '../components/admin/PaymentSettings';
 import CourtHoursAlert from '../components/admin/CourtHoursAlert';
 import { useAdminTopUps } from '../hooks/useAdminTopUps';
 
@@ -1352,6 +1353,7 @@ export default function AdminTab() {
         </div>
         <AdminFaceIdCard variant="setting" />
       </div>
+      <PaymentSettings />
       <div className="neon-card card-cyan mb-4">
         <div className="flex items-center gap-2 mb-3">
           <span className="text-sm font-semibold text-slate-200">Payment recipient</span>

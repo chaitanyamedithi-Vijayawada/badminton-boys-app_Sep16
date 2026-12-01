@@ -158,7 +158,17 @@ export function courtAlertText(remaining: number): { title: string; body: string
 }
 
 /** Push notification text. */
-export function pushText(p: PlayerBalance, recipientName: string): { title: string; body: string } {
+export function pushText(
+  p: PlayerBalance, recipientName: string, mode: 'wallet' | 'per_session' = 'wallet',
+): { title: string; body: string } {
+  if (mode === 'per_session') {
+    const owed = formatMoney(Math.max(0, -p.balance));
+    return {
+      title: `You owe ${owed}`,
+      body: `Hi ${p.name}, you owe ${owed} for recent sessions. ` +
+        `Please pay ${recipientName}, then tap "I've sent it" in the app.`,
+    };
+  }
   return {
     title: `Low balance: ${formatMoney(p.balance)}`,
     body: `Hi ${p.name}, your CourtCrew balance is ${formatMoney(p.balance)}. ` +

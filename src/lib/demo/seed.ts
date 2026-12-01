@@ -77,6 +77,11 @@ export function buildDemoTables(nowMs: number = Date.now()): Tables {
     courts_wednesday: JSON.stringify(courtsFor.wednesday),
     fund_manager: 'Priya Nair',
     payment_recipient_name: 'Priya Nair',
+    payment_methods: JSON.stringify([
+      { type: 'interac', handle: 'fund@demo-shuttle.example', payee: 'Priya Nair' },
+      { type: 'paypal', handle: 'demoshuttleclub', payee: 'Priya Nair' },
+      { type: 'cash', handle: 'At the court', payee: 'Priya Nair' },
+    ]),
     treasurer: 'Treasurer',
     low_balance_threshold: '20',
     min_vote_balance: '0',

@@ -5,6 +5,7 @@ import {
   sessionDateForWeek, sessionEndAt, sessionHours as playDayHours, ymd, wallToInstantMs,
   cleanPlayDays, type PlayDay,
 } from "../_shared/schedule.ts";
+import { readPaymentConfig, applyPaymentRules } from "../_shared/payments.ts";
 
 // Server-side auto-finalizer for regular weekly sessions (Admin → Play days).
 //
@@ -196,7 +197,11 @@ async function processDay(pd: PlayDay, settings: Record<string, string>, opts: {
     totalCostOverride: null, split, courtsCount: autoCourtsCount, sessionHours, ratePerCourt,
   });
   const perPerson = computePerPerson(totalCost, totalPeople);
-  const { playerCharges, guestCharges } = computeFinalizeCharges({ goingPlayers, guests, hoursMap, totalCost });
+  // Club payment rules (Admin → Payments), same as the app: off / fixed price / guests in person.
+  const { playerCharges, guestCharges } = applyPaymentRules(
+    readPaymentConfig(settings),
+    computeFinalizeCharges({ goingPlayers, guests, hoursMap, totalCost }),
+  );
 
   const completedRow = {
     week, day, session_date: sessionDate,

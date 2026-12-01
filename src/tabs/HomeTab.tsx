@@ -17,6 +17,8 @@ import { usePlayerLedger } from '../hooks/usePlayerLedger';
 import { sessionBalanceChange } from '../lib/ledger';
 import { MAX_COURTS, capacityFor, courtsOpenFor } from '../lib/waitlist';
 import { playMascot, shouldRemindOnce } from '../lib/mascot';
+import { readPaymentConfig, canRsvp, formatMoney, suggestedAmount, METHOD_LABELS } from '../lib/payments';
+import PayNow from '../components/PayNow';
 
 // LEVEL_LABELS is only used inside the guest modal — colocated with LEVEL_COLORS for clarity
 const LEVEL_LABELS: Record<GuestLevel, string> = { E: 'Experienced', I: 'Intermediate', B: 'Beginner' };
@@ -96,8 +98,14 @@ function SessionCard({ day }: { day: Day }) {
   // players keep their spot even if a later charge dips them below it.
   const myBalance = players.find(p => p.name === myName)?.balance ?? 0;
   const minVoteBalance = Math.max(0, Number(settings['min_vote_balance'] ?? 30) || 0);
-  const meetsVoteMinimum = isAdmin || minVoteBalance <= 0 || myBalance >= minVoteBalance;
+  // The rule depends on Admin → Payments: wallet = minimum balance, pay per
+  // session = how much they may owe, no payments = never blocked.
+  const payCfg = readPaymentConfig(settings);
+  const meetsVoteMinimum = isAdmin || canRsvp(payCfg, myBalance, minVoteBalance);
   const blockedFromGoing = !meetsVoteMinimum && myStatus !== 'going';
+  const gateMsg = payCfg.mode === 'per_session'
+    ? `You owe ${formatMoney(-myBalance, payCfg.currency)}. Please pay before voting.`
+    : `You need ${formatMoney(minVoteBalance, payCfg.currency)} in your balance to vote. Yours is ${formatMoney(myBalance, payCfg.currency)}.`;
 
   // getNextWeekday always returns a future date so sessionDatePast will
   // normally be false — kept for correctness on edge-case date boundaries.
@@ -212,7 +220,7 @@ function SessionCard({ day }: { day: Day }) {
     if (!myName) { showToast('Please select your name first'); return; }
     if (cutoffPassed && status === 'skip') { showToast('Cannot cancel after cutoff'); return; }
     if (status === 'going' && blockedFromGoing) {
-      showToast(`You need $${minVoteBalance.toFixed(0)} to vote — your balance is $${myBalance.toFixed(2)}. Please top up.`);
+      showToast(gateMsg);
       return;
     }
     const week = getUpcomingSessionWeekKey(day);
@@ -263,7 +271,7 @@ function SessionCard({ day }: { day: Day }) {
     const guestsCount = (guestData[day] ?? []).length;
     notifyRsvp(myName, day, status, nextGoingPlayers + guestsCount);
 
-      }, [myName, day, cutoffPassed, showToast, loadRSVPs, targetDayRsvps, guestData, blockedFromGoing, minVoteBalance, myBalance]);
+      }, [myName, day, cutoffPassed, showToast, loadRSVPs, targetDayRsvps, guestData, blockedFromGoing, gateMsg]);
 
   // -------------------------------------------------------------------------
   // Guest management
@@ -271,14 +279,14 @@ function SessionCard({ day }: { day: Day }) {
   const handleAddGuest = useCallback(() => {
     if (!myName || myGuestCount >= 2) return;
     if (!meetsVoteMinimum) {
-      showToast(`You need $${minVoteBalance.toFixed(0)} to add a guest — please top up (balance $${myBalance.toFixed(2)}).`);
+      showToast(gateMsg);
       return;
     }
     setGuestHost(null);              // self mode
     setGuestName('');
     setGuestLevel('I');
     setGuestModal(true);
-  }, [myName, myGuestCount, meetsVoteMinimum, minVoteBalance, myBalance, showToast]);
+  }, [myName, myGuestCount, meetsVoteMinimum, gateMsg, showToast]);
 
   // Admin-only: open the guest modal in "on behalf of <player>" mode. The host
   // picker inside the modal lets admin choose which player the guest belongs to.
@@ -803,8 +811,8 @@ function SessionCard({ day }: { day: Day }) {
                 <div className="flex items-start gap-1.5 mb-3 text-xs text-amber-400 bg-amber-400/8 border border-amber-400/25 rounded-lg px-3 py-2">
                   <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />
                   <span>
-                    You need ${minVoteBalance.toFixed(0)} in your balance to vote. Yours is ${myBalance.toFixed(2)}.{' '}
-                    <button onClick={() => setActiveTab('fees')} className="underline font-semibold text-amber-300">Top up →</button>
+                    {gateMsg}{' '}
+                    <button onClick={() => setActiveTab('fees')} className="underline font-semibold text-amber-300">{payCfg.mode === 'per_session' ? 'Pay →' : 'Top up →'}</button>
                   </span>
                 </div>
               )}
@@ -876,7 +884,7 @@ function SessionCard({ day }: { day: Day }) {
               <button
                 onClick={handleAddGuest}
                 disabled={!meetsVoteMinimum}
-                title={!meetsVoteMinimum ? `Needs $${minVoteBalance.toFixed(0)} balance to add a guest` : undefined}
+                title={!meetsVoteMinimum ? gateMsg : undefined}
                 className={`flex items-center gap-1 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors ${
                   meetsVoteMinimum ? 'bg-violet-600 hover:bg-violet-500' : 'bg-slate-700/60 text-slate-500 cursor-not-allowed'
                 }`}
@@ -1236,7 +1244,21 @@ export default function HomeTab() {
 
   const myPlayer = players.find(p => p.name === myName);
   const myBalance = myPlayer?.balance ?? 0;
-  const isLow = myBalance < 15;
+  // Admin → Payments decides what this card says and how players pay.
+  const payCfg = readPaymentConfig(settings);
+  const perSession = payCfg.mode === 'per_session';
+  const owed = Math.max(0, -myBalance);
+  const isLow = perSession ? owed > 0.005 : myBalance < 15;
+  const money = (n: number) => formatMoney(n, payCfg.currency);
+  const currencySymbol = money(0).replace(/[\d.,\s\u00a0]/g, '') || payCfg.currency;
+  const firstMethod = payCfg.methods[0];
+
+  // Pre-fill what they owe (pay per session) or a top-up (wallet).
+  useEffect(() => {
+    const n = suggestedAmount(payCfg, myBalance);
+    setCustomAmount(n > 0 ? String(n) : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myBalance, payCfg.mode]);
 
   const myPendingTransfer = playerTransfers.find(
     t => t.player_name === myName && t.status === 'pending'
@@ -1254,12 +1276,15 @@ export default function HomeTab() {
     if (!parsed || parsed <= 0) { showToast('Enter a valid amount'); return; }
     setSubmitting(true);
     await supabase.from('player_transfers').insert({
-      player_name: myName, amount: parsed, recipient: settings.payment_recipient_name || '', method: 'Interac', status: 'pending',
+      player_name: myName, amount: parsed,
+      recipient: firstMethod?.payee || settings.payment_recipient_name || '',
+      method: payCfg.methods.length === 1 && firstMethod ? METHOD_LABELS[firstMethod.type] : (payCfg.methods.length > 1 ? 'Other' : 'Interac'),
+      status: 'pending',
     });
     await loadPlayerTransfers();
     notifyTransferSubmitted(myName, parsed);
     setSubmitting(false);
-    showToast(`Transfer of $${parsed.toFixed(2)} submitted! Admin will confirm soon.`);
+    showToast(`Payment of ${money(parsed)} submitted! Admin will confirm soon.`);
   };
 
   return (
@@ -1279,14 +1304,19 @@ export default function HomeTab() {
         </button>
       )}
 
-      {myName && myPlayer && isLoggedIn && (
+      {myName && myPlayer && isLoggedIn && payCfg.mode !== 'off' && (
         <div className={`neon-card !rounded-2xl mb-3`}>
           <div className="flex items-center justify-between mb-3">
             <div>
-              <div className="text-xs text-slate-400 mb-0.5">My Balance -- <span className="uppercase">{myName}</span></div>
-              <div className={`text-2xl font-bold ${isLow ? 'text-red-400 blink' : 'text-emerald-400'}`}>
-                ${myBalance.toFixed(2)}
+              <div className="text-xs text-slate-400 mb-0.5">
+                {perSession ? (owed > 0.005 ? 'You owe' : 'All paid up') : 'My Balance'} -- <span className="uppercase">{myName}</span>
               </div>
+              <div className={`text-2xl font-bold ${isLow ? 'text-red-400 blink' : 'text-emerald-400'}`}>
+                {perSession ? money(owed) : money(myBalance)}
+              </div>
+              {perSession && myBalance > 0.005 && (
+                <div className="text-[11px] text-emerald-400/80">{money(myBalance)} credit</div>
+              )}
             </div>
             {myPendingTransfer && (
               <div className="flex items-center gap-1.5 bg-amber-900/30 border border-amber-700/30 text-amber-400 text-xs font-semibold px-3 py-1.5 rounded-lg">
@@ -1298,27 +1328,19 @@ export default function HomeTab() {
           {isLow && (
             <div className="text-xs text-red-400 mb-2 flex items-center gap-1.5">
               <AlertCircle size={12} className="flex-shrink-0" />
-              Balance low! Top up soon.
+              {perSession ? 'Please pay for your recent sessions.' : 'Balance low! Top up soon.'}
             </div>
           )}
 
           {!myPendingTransfer && (
             <div className="border-t border-slate-700/40 pt-3">
               <div className="text-xs text-slate-500 mb-2">
-                Send payment via Interac e-Transfer to {settings.payment_recipient_name || 'an admin'}, then notify below
+                Pay {firstMethod?.payee || settings.payment_recipient_name || 'an admin'} directly, then tap Notify Admin
               </div>
-              <div className="flex items-center gap-2 bg-slate-800/60 border border-slate-700/40 rounded-xl px-3 py-2 mb-2">
-                <div className="w-6 h-6 rounded-full bg-emerald-900/50 border border-emerald-700/40 flex items-center justify-center flex-shrink-0">
-                  <span className="text-emerald-400 text-xs font-bold">$</span>
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[10px] text-slate-500 leading-none mb-0.5">Interac e-Transfer</div>
-                  <div className="text-xs font-semibold text-slate-200 truncate">{settings.payment_recipient_email || ''}</div>
-                </div>
-              </div>
+              <PayNow cfg={payCfg} amount={parseFloat(customAmount) || 0} note={`${settings.club_name || 'Club'} · ${myName}`} />
               <div className="flex gap-2">
                 <div className="relative w-28 flex-shrink-0">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-semibold pointer-events-none">$</span>
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-semibold pointer-events-none">{currencySymbol}</span>
                   <input
                     type="number" min="1" step="1" value={customAmount}
                     onChange={e => setCustomAmount(e.target.value)}
@@ -1345,7 +1367,7 @@ export default function HomeTab() {
           {myPendingTransfer && (
             <div className="text-xs text-amber-400 mt-2 flex items-center gap-1.5">
               <Clock size={12} />
-              Transfer of ${Number(myPendingTransfer.amount).toFixed(2)} submitted -- waiting for admin confirmation
+              Payment of {money(Number(myPendingTransfer.amount))} submitted -- waiting for admin confirmation
             </div>
           )}
           {myRecentConfirmed && !myPendingTransfer && (
@@ -1431,7 +1453,7 @@ export default function HomeTab() {
                 Confirm Payment
               </div>
               <div style={{ fontSize: 12, color: '#64748b' }}>
-                Sending via Interac e-Transfer
+                {payCfg.methods.length === 1 && firstMethod ? `Sending via ${METHOD_LABELS[firstMethod.type]}` : 'Paid directly to the organiser'}
               </div>
             </div>
 
@@ -1439,9 +1461,9 @@ export default function HomeTab() {
             <div style={{ padding: '20px 24px', textAlign: 'center' }}>
               <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>Amount</div>
               <div style={{ fontSize: 36, fontWeight: 800, color: '#7c5cff', marginBottom: 4 }}>
-                ${parseFloat(customAmount).toFixed(2)}
+                {money(parseFloat(customAmount) || 0)}
               </div>
-              <div style={{ fontSize: 12, color: '#475569' }}>to {settings.payment_recipient_name || 'an admin'} · {settings.payment_recipient_email || ''}</div>
+              <div style={{ fontSize: 12, color: '#475569' }}>to {firstMethod?.payee || settings.payment_recipient_name || 'an admin'}{firstMethod?.handle ? ` · ${firstMethod.handle}` : ''}</div>
 
               <div style={{
                 margin: '16px 0',
@@ -1453,7 +1475,7 @@ export default function HomeTab() {
                 color: '#fbbf24',
                 lineHeight: 1.5,
               }}>
-                <AlertCircle size={14} className="inline-block align-[-2px] mr-1.5" />Only tap confirm if you have <strong>already sent</strong> the money via Interac. Admin will verify and update your balance.
+                <AlertCircle size={14} className="inline-block align-[-2px] mr-1.5" />Only tap confirm if you have <strong>already sent</strong> the money. Admin will verify and update your balance.
               </div>
 
               <div className="flex gap-3 mt-4">
