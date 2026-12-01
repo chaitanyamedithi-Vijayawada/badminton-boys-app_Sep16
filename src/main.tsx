@@ -5,12 +5,16 @@ import './index.css';
 import { registerSW } from 'virtual:pwa-register';
 import { initMonitoring } from './lib/monitoring';
 import { applyTheme, getSavedTheme } from './lib/constants';
+import { installBottomGapFix } from './lib/bottomGap';
 
 // Set theme colours before React's first paint (no colour flash at launch).
 try { applyTheme(getSavedTheme()); } catch { /* storage blocked: CSS defaults */ }
 
 // Start error monitoring as early as possible (no-op unless VITE_SENTRY_DSN set).
 initMonitoring();
+
+// Stop iPhones adding a second home-indicator gap under the bottom bar (iOS 26).
+try { installBottomGapFix(); } catch { /* never block startup */ }
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean }> {
   state = { hasError: false };
