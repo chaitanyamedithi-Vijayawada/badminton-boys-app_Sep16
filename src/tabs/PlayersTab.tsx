@@ -1,3 +1,4 @@
+import { lowBalanceRule, isLowBalance } from '../lib/lowBalance';
 import { useState, useRef, useMemo, useCallback } from 'react';
 import { Plus, Trash2, Mail, Check, X, Archive, ArchiveRestore, Camera, ChevronDown, Receipt } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -26,7 +27,6 @@ export default function PlayersTab() {
   // The club's fund holder (the `fund_manager` setting, set in the Admin tab).
   // Their ledger mixes their own play with money they front for the club, so
   // they are never flagged as low. Club totals live in Wallet → Club Fund.
-  const fundManager = settings.fund_manager || '';
 
   const handleAddPlayer = async () => {
     const name = newName.trim();
@@ -177,14 +177,9 @@ export default function PlayersTab() {
   const archivedPlayers = players.filter(p => p.archived);
   const [showArchived, setShowArchived] = useState(false);
 
-  const isFundManager = (name: string) =>
-    !!fundManager && name.trim().toLowerCase() === fundManager.trim().toLowerCase();
-
-  // The banker's negative balance is the club's debt to them, not a low balance
-  // — don't flag them alongside players who genuinely need to top up.
-  const lowBalancePlayers = activePlayers.filter(
-    p => p.balance < 15 && !isFundManager(p.name)
-  ).length;
+  // Same rule as Club Fund and the reminder emails (src/lib/lowBalance.ts).
+  const lowRule = lowBalanceRule(settings);
+  const lowBalancePlayers = activePlayers.filter(p => isLowBalance(p, lowRule)).length;
 
   const sorted = [...activePlayers].sort((a, b) => a.name.localeCompare(b.name));
 
@@ -272,7 +267,7 @@ export default function PlayersTab() {
       {/* ROSTER LIST */}
       <div className="flex flex-col gap-2.5">
         {sorted.map(p => {
-          const isLow = isAdmin && p.balance < 15 && !isFundManager(p.name);
+          const isLow = isAdmin && isLowBalance(p, lowRule);
           return (
             <div
               key={p.name}
