@@ -19,7 +19,7 @@ interface LedgerExportProps {
   playerBalances: PlayerBalanceLike[];
 }
 
-function downloadCsv(filename: string, csv: string) {
+export function downloadCsv(filename: string, csv: string) {
   // Prepend a UTF-8 BOM so Excel opens accented names correctly.
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { loadPlayerBalances } from '../lib/balances';
 import { fetchAllRows } from '../lib/fetchAll';
+import { splitCents } from '../lib/clubFund';
 
 const COURT_HOURS_ALERT_THRESHOLD = 20;
 
@@ -19,6 +20,7 @@ interface PlayerBalance {
   receivables: number;
   /** Money consumed (sum of negative transactions, as a positive number) — "Payables". */
   payables: number;
+  archived?: boolean | null;
 }
 
 interface Transaction {
@@ -38,6 +40,8 @@ interface CourtPayment {
   hours_purchased: number;
   note?: string;
   paid_at: string;
+  /** Player who paid; null means the fund holder. */
+  paid_by?: string | null;
 }
 
 interface MiscCharge {
@@ -46,6 +50,16 @@ interface MiscCharge {
   per_player_amount: number;
   note?: string;
   created_at: string;
+  /** 'birdies' or 'other'. */
+  category?: string | null;
+  /** Player who paid; null means the fund holder. */
+  paid_by?: string | null;
+}
+
+interface TopUpRow {
+  amount: number;
+  created_at: string;
+  note?: string | null;
 }
 
 interface PendingSession {
@@ -71,6 +85,18 @@ interface AddCourtPaymentArgs {
   hoursPurchased: number;
   note: string;
   paidAt: string;
+  /** Member who paid instead of the fund holder; their wallet is credited. */
+  paidBy?: string | null;
+}
+
+export interface AddSpendingArgs {
+  category: 'birdies' | 'other';
+  totalAmount: number;
+  note: string;
+  /** Member who paid instead of the fund holder; their wallet is credited. */
+  paidBy?: string | null;
+  /** Account names left out of the split (e.g. the treasurer account). */
+  excludeNames?: string[];
 }
 
 export function useFunds(currentUser: CurrentUser | null) {
@@ -84,8 +110,8 @@ export function useFunds(currentUser: CurrentUser | null) {
   const [courtRate, setCourtRate]             = useState<number>(0);
   const [loading, setLoading]                 = useState<boolean>(true);
   const [error, setError]                     = useState<string | null>(null);
-  const [fundTrend, setFundTrend]             = useState<{ date: string; balance: number }[]>([]);
   const [allAdjustments, setAllAdjustments]   = useState<(Transaction & { player_name?: string })[]>([]);
+  const [topUps, setTopUps]                   = useState<TopUpRow[]>([]);
 
   const canManageFunds = currentUser?.role === 'admin' || currentUser?.role === 'treasurer';
 
@@ -97,38 +123,17 @@ export function useFunds(currentUser: CurrentUser | null) {
     setFundBalance(Object.values(map).reduce((sum, b) => sum + b.balance, 0));
   }, []);
 
-  const fetchFundTrend = useCallback(async () => {
-    const { data, error } = await fetchAllRows<{ amount: number; created_at: string }>(
-      (from, to) => supabase
-        .from('transactions')
-        .select('amount, created_at')
-        .order('created_at', { ascending: true })
-        .order('id', { ascending: true })
-        .range(from, to),
-    );
-    if (error) return;
-    // Group by date, compute running balance
-    const dayMap: Record<string, number> = {};
-    let running = 0;
-    data.forEach((t: { amount: number; created_at: string }) => {
-      const day = t.created_at.slice(0, 10);
-      running += Number(t.amount);
-      dayMap[day] = running;
-    });
-    setFundTrend(Object.entries(dayMap).map(([date, balance]) => ({ date, balance })));
-  }, []);
-
   const fetchPlayerBalances = useCallback(async () => {
     const { data: players, error: pErr } = await supabase
       .from('players')
-      .select('id, name')
+      .select('id, name, archived')
       .order('name');
     if (pErr) throw pErr;
 
     const { map, error: tErr } = await loadPlayerBalances();
     if (tErr) throw tErr;
 
-    setPlayerBalances(players.map((p: { id: string; name: string }) => ({
+    setPlayerBalances(players.map((p: { id: string; name: string; archived?: boolean | null }) => ({
       ...p,
       balance: map[p.id]?.balance ?? 0,
       receivables: map[p.id]?.receivables ?? 0,
@@ -158,6 +163,21 @@ export function useFunds(currentUser: CurrentUser | null) {
     if (error) throw error;
     setMyTransactions(data);
   }, [currentUser?.id]);
+
+  // Every top-up, for the Club Fund's "money in". A few hundred rows a year.
+  const fetchTopUps = useCallback(async () => {
+    const { data, error } = await fetchAllRows<TopUpRow>(
+      (from, to) => supabase
+        .from('transactions')
+        .select('amount, created_at, note')
+        .eq('type', 'top_up')
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+    if (error) throw error;
+    setTopUps(data);
+  }, []);
 
   const fetchCourtPayments = useCallback(async () => {
     const { data, error } = await supabase
@@ -269,20 +289,21 @@ export function useFunds(currentUser: CurrentUser | null) {
     setLoading(true);
     setError(null);
     try {
+      // Club Fund is open to every member, so its inputs load for everyone.
       await Promise.all([
         fetchFundBalance(),
         fetchMyTransactions(),
         fetchCourtHours(),
-        fetchFundTrend(),
+        fetchPlayerBalances(),
+        fetchCourtPayments(),
+        fetchMiscCharges(),
+        fetchCourtRate(),
+        fetchTopUps(),
       ]);
       if (canManageFunds) {
         await Promise.all([
-          fetchPlayerBalances(),
-          fetchCourtPayments(),
-          fetchMiscCharges(),
           fetchPendingSessions(),
           fetchAllAdjustments(),
-          fetchCourtRate(),
         ]);
       }
     } catch (err) {
@@ -300,8 +321,8 @@ export function useFunds(currentUser: CurrentUser | null) {
     fetchPendingSessions,
     fetchAllAdjustments,
     fetchCourtHours,
-    fetchFundTrend,
     fetchCourtRate,
+    fetchTopUps,
   ]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
@@ -333,39 +354,64 @@ export function useFunds(currentUser: CurrentUser | null) {
     await loadAll();
   };
 
-  const addMiscCharge = async (totalAmount: number, note = ''): Promise<void> => {
+  // A member who paid for something instead of the fund holder gets the
+  // amount back as wallet credit, so the club doesn't owe them anything.
+  // Linked to the charge (misc_charge_id), so removing the charge removes it too.
+  const creditPayer = async (playerId: string, amount: number, what: string, miscChargeId?: string): Promise<void> => {
+    const { error } = await supabase.from('transactions').insert({
+      player_id: playerId,
+      type: 'adjustment',
+      amount: Math.round(Math.abs(amount) * 100) / 100,
+      note: `Paid for the club — ${what}`,
+      ...(miscChargeId ? { misc_charge_id: miscChargeId } : {}),
+    });
+    if (error) throw error;
+  };
+
+  // Birdies or other club spending, split equally across the active members.
+  // Archived players and named accounts (e.g. the treasurer) are left out.
+  const addSpending = async ({ category, totalAmount, note, paidBy, excludeNames = [] }: AddSpendingArgs): Promise<void> => {
     const { data: players, error: pErr } = await supabase
       .from('players')
-      .select('id');
+      .select('id, name, archived');
     if (pErr) throw pErr;
 
-    const count = players.length;
-    if (count === 0) throw new Error('No registered players found');
+    const skip = new Set(excludeNames.filter(Boolean).map(n => n.trim().toLowerCase()));
+    const sharing = (players as { id: string; name: string; archived?: boolean | null }[])
+      .filter(p => !p.archived && !skip.has(p.name.trim().toLowerCase()));
+    const count = sharing.length;
+    if (count === 0) throw new Error('No players to share the cost');
 
-    const perPlayer = totalAmount / count;
+    // Whole cents that add up to exactly the total, so no balance ever
+    // carries a fraction of a cent. Sorted by name so the order is stable.
+    sharing.sort((a, b) => a.name.localeCompare(b.name));
+    const shares = splitCents(totalAmount, count);
 
     const { data: mc, error: mcErr } = await supabase
       .from('misc_charges')
       .insert({
-        total_amount: totalAmount,
-        per_player_amount: perPlayer,
+        total_amount: Math.round(totalAmount * 100) / 100,
+        per_player_amount: shares[count - 1],
         note,
+        category,
+        paid_by: paidBy ?? null,
         created_by: currentUser?.id,
       })
       .select()
       .single();
     if (mcErr) throw mcErr;
 
-    const txns = players.map((p: { id: string }) => ({
+    const txns = sharing.map((p, i) => ({
       player_id: p.id,
       type: 'misc_charge',
-      amount: -perPlayer,
+      amount: -shares[i],
       misc_charge_id: mc.id,
       note,
     }));
 
     const { error: tErr } = await supabase.from('transactions').insert(txns);
     if (tErr) throw tErr;
+    if (paidBy) await creditPayer(paidBy, totalAmount, note || category, mc.id);
     await loadAll();
   };
 
@@ -408,16 +454,18 @@ export function useFunds(currentUser: CurrentUser | null) {
     if (pErr) throw pErr;
     if (!matched.length) throw new Error('No matching players found in players table');
 
-    const perPlayer = matched.length > 0
-      ? Number(session.total_cost) / matched.length
-      : Number(session.per_person);
+    // Whole-cent shares that add up to exactly the session cost.
+    const sortedMatched = [...matched].sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name));
+    const shares = Number(session.total_cost) > 0
+      ? splitCents(Number(session.total_cost), sortedMatched.length)
+      : sortedMatched.map(() => Math.round(Number(session.per_person) * 100) / 100);
 
-    const txns = matched.map((p: { id: string; name: string }) => ({
+    const txns = sortedMatched.map((p: { id: string; name: string }, i: number) => ({
       player_id: p.id,
       type: 'match_charge',
-      amount: -perPlayer,
+      amount: -shares[i],
       session_id: String(sessionId),
-      note: `Match — ${session.session_date} · ${matched.length} players · $${perPlayer.toFixed(2)} each`,
+      note: `Match — ${session.session_date} · ${sortedMatched.length} players · $${shares[i].toFixed(2)} each`,
     }));
 
     const { error: tErr } = await supabase.from('transactions').insert(txns);
@@ -432,14 +480,16 @@ export function useFunds(currentUser: CurrentUser | null) {
     await loadAll();
   };
 
-  const addCourtPayment = async ({ amount, hoursPurchased, note, paidAt }: AddCourtPaymentArgs): Promise<void> => {
+  const addCourtPayment = async ({ amount, hoursPurchased, note, paidAt, paidBy }: AddCourtPaymentArgs): Promise<void> => {
     const { error } = await supabase.from('court_payments').insert({
       amount,
       hours_purchased: hoursPurchased || 0,
       note,
       paid_at: paidAt,
+      paid_by: paidBy ?? null,
     });
     if (error) throw error;
+    if (paidBy && amount > 0) await creditPayer(paidBy, amount, note || `Courts: ${hoursPurchased} hours`);
 
     // If an hours override is active, increase it by the new hours purchased
     // so the override stays in sync with actual court payments.
@@ -483,8 +533,8 @@ export function useFunds(currentUser: CurrentUser | null) {
     error,
     refresh: loadAll,
     addTopUp,
-    addMiscCharge,
-    fundTrend,
+    addSpending,
+    topUps,
     applyMatchCharges,
     addCourtPayment,
     deleteMiscCharge,

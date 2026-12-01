@@ -28,7 +28,7 @@ npm install
 npm run dev        # local dev
 npm run typecheck  # 3 pre-existing errors are expected; don't add new ones
 npm run build
-npm test           # vitest, 38 tests, all must pass
+npm test           # vitest, all tests must pass
 ```
 
 ## Layout
@@ -71,6 +71,13 @@ npm test           # vitest, 38 tests, all must pass
   `day` column holds the session id: the weekday name, or `saturday-2` /
   `saturday-3` for extra sessions on the same weekday. Week keys stay "the
   Saturday ending the Sun–Sat week". Never hardcode weekdays.
+- **Club Fund** (Wallet → Club Fund, `src/lib/clubFund.ts`): money in = real
+  top-ups (reversal/opening rows skipped); money out = `court_payments` +
+  `misc_charges` (category `birdies`/`other`). `paid_by` NULL means the fund
+  holder (`settings.fund_manager`) paid; a member who pays gets a linked
+  `adjustment` credit. Fund holder position = money in − what they paid.
+  Birdie/other costs split across active players except the `settings.treasurer`
+  account. Other members' balances are shown to admins only.
 - **Extra-session charges have no `session_id`**; they're matched by note:
   `Extra Session — <title> · <date>`.
 - **Confirm/reject of payments and transfers** must only act on rows still

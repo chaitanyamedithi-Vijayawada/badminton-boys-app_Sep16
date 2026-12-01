@@ -868,25 +868,13 @@ export default function HistoryTab() {
               <CheckCircle size={13} className="text-emerald-400 flex-shrink-0" />
               <span className="text-xs font-semibold text-emerald-400">Session completed — fees deducted</span>
             </div>
-            <div className="flex items-center gap-2 text-xs text-slate-400 mb-1">
-              <span>{session.totalPeople} players</span>
-              <span className="text-slate-600">·</span>
-              <span>{session.courts.length} court{session.courts.length !== 1 ? 's' : ''}</span>
-              <span className="text-slate-600">·</span>
-              <span className="text-emerald-400 font-medium">${session.perPerson.toFixed(2)}/person</span>
-            </div>
             {myName && wasGoing && oldBal !== null && myPlayer && (
               <div className="mt-2 pt-2 border-t border-emerald-900/40">
-                <div className="text-xs text-slate-500 mb-1.5">Your balance change</div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold text-slate-300">${oldBal.toFixed(2)}</span>
-                  <span className="text-xs text-slate-600">→</span>
-                  <span className="text-xs text-red-400 font-medium">−${totalDeducted.toFixed(2)}</span>
-                  <span className="text-xs text-slate-600">→</span>
-                  <span className={`text-sm font-bold ${newBal < 0 ? 'text-red-400' : newBal < 15 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                    ${newBal.toFixed(2)}
-                  </span>
-                </div>
+                <div className="text-xs text-slate-400">
+                    You paid <span className="text-red-400 font-semibold">${totalDeducted.toFixed(2)}</span>
+                    <span className="text-slate-600"> · </span>
+                    balance now <span className={`font-semibold ${newBal < 0 ? 'text-red-400' : newBal < 15 ? 'text-amber-400' : 'text-emerald-400'}`}>${newBal.toFixed(2)}</span>
+                  </div>
               </div>
             )}
             {myName && !wasGoing && (
@@ -1140,15 +1128,6 @@ export default function HistoryTab() {
                 <CheckCircle size={13} className="text-emerald-400 flex-shrink-0" />
                 <span className="text-xs font-semibold text-emerald-400">Session completed — fees deducted</span>
               </div>
-              <div className="flex items-center gap-2 text-xs text-slate-400 mb-1">
-                <span>{session.totalPeople} players</span>
-                <span className="text-slate-600">·</span>
-                <span>
-                  {session.courts.length} court{session.courts.length !== 1 ? 's' : ''}
-                </span>
-                <span className="text-slate-600">·</span>
-                <span className="text-emerald-400 font-medium">${session.perPerson.toFixed(2)}/person</span>
-              </div>
               {/* Selected player's ACTUAL charge for this match (guests + hour
                   adjustments included), read from their ledger. */}
               {selectedPlayer && session.completedId != null &&
@@ -1162,22 +1141,15 @@ export default function HistoryTab() {
               )}
               {myName && wasGoing && oldBal !== null && myPlayer && (
                 <div className="mt-2 pt-2 border-t border-emerald-900/40">
-                  <div className="text-xs text-slate-500 mb-1.5">
-                    Your balance change
+                  <div className="text-xs text-slate-400">
+                    You paid <span className="text-red-400 font-semibold">${totalDeducted.toFixed(2)}</span>
                     {myGuestCount > 0 && (
                       <span className="text-[10px] text-slate-500 ml-1">
                         (incl. {myGuestCount} guest{myGuestCount > 1 ? 's' : ''})
                       </span>
                     )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-slate-300">${oldBal.toFixed(2)}</span>
-                    <span className="text-xs text-slate-600">→</span>
-                    <span className="text-xs text-red-400 font-medium">−${totalDeducted.toFixed(2)}</span>
-                    <span className="text-xs text-slate-600">→</span>
-                    <span className={`text-sm font-bold ${newBal < 0 ? 'text-red-400' : newBal < 15 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                      ${newBal.toFixed(2)}
-                    </span>
+                    <span className="text-slate-600"> · </span>
+                    balance now <span className={`font-semibold ${newBal < 0 ? 'text-red-400' : newBal < 15 ? 'text-amber-400' : 'text-emerald-400'}`}>${newBal.toFixed(2)}</span>
                   </div>
                 </div>
               )}

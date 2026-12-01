@@ -1,10 +1,16 @@
-import React, { useState } from 'react';
-import { AlertCircle, Lock } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { AlertCircle, Download, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getClubTimeZone } from '../lib/cutoff';
-// FeesTab.tsx and HomeTab.tsx — change back to:
 import { useFunds } from '../hooks/useFunds';
-import { recentStatement } from '../lib/fundHolder';
+import { readPaymentConfig, formatMoney } from '../lib/payments';
+import {
+  summarizeClubFund, courtPaymentsToSpend, miscChargesToSpend, categoryOfMisc, myMonthSummary,
+  type ClubFundSummary, type SpendCategory,
+} from '../lib/clubFund';
+import PayCard from '../components/wallet/PayCard';
+import LedgerExport, { downloadCsv } from '../components/LedgerExport';
+import { buildLedgerCsv } from '../lib/ledgerCsv';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -14,6 +20,7 @@ interface PlayerBalance {
   balance: number;
   receivables?: number;
   payables?: number;
+  archived?: boolean | null;
 }
 
 interface CourtHours {
@@ -36,6 +43,8 @@ interface MiscCharge {
   created_at: string;
   per_player_amount: number;
   total_amount: number;
+  category?: string | null;
+  paid_by?: string | null;
 }
 
 interface CourtPaymentEntry {
@@ -44,6 +53,7 @@ interface CourtPaymentEntry {
   paid_at: string;
   hours_purchased: number;
   amount: number;
+  paid_by?: string | null;
 }
 
 interface Transaction {
@@ -235,91 +245,6 @@ function TopUpModal({ player, onConfirm, onClose }: TopUpModalProps) {
   );
 }
 
-// ── Fund Trend Chart ──────────────────────────────────────────────────────────
-function FundTrendChart({ data }: { data: { date: string; balance: number }[] }) {
-  if (data.length < 2) return null;
-  const W = 320, H = 156, PAD = { t: 16, r: 12, b: 40, l: 58 };
-  const iW = W - PAD.l - PAD.r;
-  const iH = H - PAD.t - PAD.b;
-  const balances = data.map(d => d.balance);
-  const minB = Math.min(...balances);
-  const maxB = Math.max(...balances);
-  const range = maxB - minB || 1;
-  const xScale = (i: number) => PAD.l + (i / (data.length - 1)) * iW;
-  const yScale = (v: number) => PAD.t + iH - ((v - minB) / range) * iH;
-  const pts = data.map((d, i) => `${xScale(i)},${yScale(d.balance)}`).join(' ');
-  const area = `M ${xScale(0)},${yScale(data[0].balance)} L ${pts.split(' ').slice(1).join(' ')} L ${xScale(data.length - 1)},${PAD.t + iH} L ${xScale(0)},${PAD.t + iH} Z`;
-  // X axis labels: first and last date
-  const fmt = (d: string) => { const dt = new Date(d); return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
-  // Y axis labels
-  const yTicks = [minB, (minB + maxB) / 2, maxB];
-  return (
-    <div className="mt-3">
-      <div className="text-xs text-slate-300 font-semibold mb-2">Fund balance trend</div>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ overflow: 'visible' }}>
-        <defs>
-          <linearGradient id="fundGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#00d9ff" stopOpacity="0.4" />
-            <stop offset="100%" stopColor="#7c5cff" stopOpacity="0.03" />
-          </linearGradient>
-        </defs>
-        {/* Grid lines */}
-        {yTicks.map((v, i) => (
-          <g key={i}>
-            <line x1={PAD.l} y1={yScale(v)} x2={W - PAD.r} y2={yScale(v)}
-              stroke="rgba(255,255,255,0.10)" strokeWidth="1" strokeDasharray="3,3" />
-            <text x={PAD.l - 6} y={yScale(v) + 4} textAnchor="end"
-              fontSize="10" fontWeight="600" fill="#a8a8b8">
-              {v < 0 ? `-$${Math.abs(Math.round(v))}` : `$${Math.round(v)}`}
-            </text>
-          </g>
-        ))}
-        {/* Zero line if visible */}
-        {minB < 0 && maxB > 0 && (
-          <line x1={PAD.l} y1={yScale(0)} x2={W - PAD.r} y2={yScale(0)}
-            stroke="rgba(255,111,145,0.3)" strokeWidth="1" />
-        )}
-        {/* Area fill */}
-        <path d={area} fill="url(#fundGrad)" />
-        {/* Line */}
-        <polyline points={pts} fill="none" stroke="#00d9ff" strokeWidth="2" strokeLinejoin="round" />
-        {/* Last point dot */}
-        <circle cx={xScale(data.length - 1)} cy={yScale(data[data.length - 1].balance)}
-          r="3.5" fill="#00d9ff" />
-        {/* X axis date labels */}
-        <text x={xScale(0)} y={H - 22} textAnchor="middle" fontSize="10" fontWeight="600" fill="#a8a8b8">{fmt(data[0].date)}</text>
-        <text x={xScale(data.length - 1)} y={H - 22} textAnchor="middle" fontSize="10" fontWeight="600" fill="#a8a8b8">{fmt(data[data.length - 1].date)}</text>
-        {/* X axis title */}
-        <text x={PAD.l + iW / 2} y={H - 6} textAnchor="middle" fontSize="9" fontWeight="500" fill="#777" letterSpacing="0.5">
-          Date
-        </text>
-        {/* Y axis title (rotated) */}
-        <text x={14} y={PAD.t + iH / 2} textAnchor="middle" fontSize="9" fontWeight="500" fill="#777" letterSpacing="0.5"
-          transform={`rotate(-90, 14, ${PAD.t + iH / 2})`}>
-          Balance ($)
-        </text>
-      </svg>
-    </div>
-  );
-}
-
-interface FundSummaryCardProps { fundBalance: number; fundTrend: { date: string; balance: number }[]; }
-function FundSummaryCard({ fundBalance, fundTrend }: FundSummaryCardProps) {
-  return (
-    <Card>
-      <SectionTitle title="Fund Summary" />
-      <div className="text-center py-3">
-        <p className="text-gray-400 text-xs mb-1">Total Fund Available</p>
-        <p className={`text-5xl font-bold tracking-tight ${balColor(fundBalance)}`}>
-          {fmtAmt(fundBalance)}
-        </p>
-        <p className="text-gray-600 text-xs mt-2">Sum of all player balances · always live</p>
-      </div>
-      <FundTrendChart data={fundTrend} />
-    </Card>
-  );
-}
-
 interface PlayerBalancesListProps {
   playerBalances: PlayerBalance[];
   onTopUp: (p: PlayerBalance) => void;
@@ -417,111 +342,12 @@ function PendingSessionsSection({ pendingSessions, onApply }: PendingSessionsSec
   );
 }
 
-interface MiscChargesSectionProps {
-  miscCharges: MiscCharge[];
-  onAdd: (amount: number, note: string) => Promise<void>;
-  onReset: (id: string) => Promise<void>;
-}
-function MiscChargesSection({ miscCharges, onAdd, onReset }: MiscChargesSectionProps) {
-  const [open, setOpen]   = useState(false);
-  const [total, setTotal] = useState('');
-  const [note, setNote]   = useState('');
-  const [busy, setBusy]   = useState(false);
-  const [err, setErr]     = useState('');
-  const [month, setMonth] = useState('all');
-  const monthOpts = monthOptionsOf(miscCharges.map(m => m.created_at));
-  const filtered = month === 'all' ? miscCharges : miscCharges.filter(m => monthKeyOf(m.created_at) === month);
-
-  const handleSubmit = async () => {
-    const val = parseFloat(total);
-    if (!val || val <= 0) return setErr('Enter a valid amount');
-    if (!note.trim()) return setErr('Description is required');
-    setBusy(true); setErr('');
-    try {
-      await onAdd(val, note.trim());
-      setTotal(''); setNote(''); setOpen(false);
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
-  };
-
-  return (
-    <Card>
-      <div className="flex items-center justify-between mb-3">
-        <SectionTitle title="Misc Charges" />
-        <div className="flex items-center gap-2">
-          <MonthSelect value={month} onChange={setMonth} options={monthOpts} />
-          <Btn size="sm" variant="ghost" onClick={() => setOpen(v => !v)}>
-            {open ? 'Cancel' : '+ Add'}
-          </Btn>
-        </div>
-      </div>
-      {open && (
-        <div className="flex flex-col gap-3 mb-4 p-3 bg-white/[0.05] border border-violet-400/10 rounded-lg">
-          <Field label="Total Amount ($)" type="number"
-                 value={total} onChange={setTotal} placeholder="0.00" />
-          <Field label="Description" value={note} onChange={setNote}
-                 placeholder="e.g. Shuttlecock purchase" />
-          {err && <p className="text-red-400 text-xs">{err}</p>}
-          <Btn onClick={handleSubmit} disabled={busy}>
-            {busy ? 'Applying…' : 'Apply to All Players'}
-          </Btn>
-        </div>
-      )}
-      {miscCharges.length === 0 && !open ? (
-        <p className="text-gray-500 text-sm text-center py-2">No misc charges yet</p>
-      ) : miscCharges.length > 0 && filtered.length === 0 ? (
-        <p className="text-gray-500 text-sm text-center py-2">No charges in {monthLabelOf(month)}</p>
-      ) : miscCharges.length > 0 && (
-        <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', margin: '0 -4px' }}>
-          <table style={ADMIN_TABLE}>
-            <colgroup>
-              <col style={{ width: 46 }} /><col /><col style={{ width: 52 }} /><col style={{ width: 66 }} />
-            </colgroup>
-            <thead>
-              <tr>
-                {['Date', 'Description', '/Player', 'Amount'].map((h, idx) => (
-                  <th key={h} style={{ ...ADMIN_TH, textAlign: idx >= 2 ? 'right' : 'left' }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(mc => (
-                <tr key={mc.id}>
-                  <td style={ADMIN_TD_DATE}>{fmtDateShort(mc.created_at)}</td>
-                  <td style={ADMIN_TD}>
-                    <span style={{ ...ADMIN_DESC, color: SUBJECT_COLOR.misc }}>
-                      <span style={{ ...ADMIN_DOT, background: SUBJECT_COLOR.misc }} />
-                      {mc.note || '—'}
-                    </span>
-                  </td>
-                  <td style={{ ...ADMIN_TD_NUM, color: '#cbd5e1' }}>${Number(mc.per_player_amount).toFixed(2)}</td>
-                  <td style={ADMIN_TD_NUM}>
-                    <span style={{ color: '#fb923c', fontWeight: 600 }}>-${Number(mc.total_amount).toFixed(2)}</span>
-                    <button
-                      onClick={() => {
-                        if (!window.confirm(`Reset "${mc.note || 'this charge'}"? This will reverse all player deductions.`)) return;
-                        onReset(mc.id);
-                      }}
-                      style={{ display: 'block', marginLeft: 'auto', marginTop: 3, fontSize: 10, color: '#f87171', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-                    >
-                      ↩ Reset
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Card>
-  );
-}
-
 interface AddCourtPaymentArgs {
   amount: number;
   hoursPurchased: number;
   note: string;
   paidAt: string;
+  paidBy?: string | null;
 }
 interface AdjustmentEntry {
   id: string;
@@ -603,104 +429,6 @@ function AdjustmentsSection({ adjustments }: AdjustmentsSectionProps) {
   );
 }
 
-interface CourtPaymentsSectionProps {
-  courtPayments: CourtPaymentEntry[];
-  onAdd: (data: AddCourtPaymentArgs) => Promise<void>;
-}
-function CourtPaymentsSection({ courtPayments, onAdd }: CourtPaymentsSectionProps) {
-  const [open, setOpen]     = useState(false);
-  const [amount, setAmount] = useState('');
-  const [hours, setHours]   = useState('');
-  const [note, setNote]     = useState('');
-  const [paidAt, setPaidAt] = useState('');
-  const [busy, setBusy]     = useState(false);
-  const [err, setErr]       = useState('');
-  const [month, setMonth]   = useState('all');
-  const monthOpts = monthOptionsOf(courtPayments.map(c => c.paid_at));
-  const filtered = month === 'all' ? courtPayments : courtPayments.filter(c => monthKeyOf(c.paid_at) === month);
-
-  const handleSubmit = async () => {
-    const val = parseFloat(amount);
-    if (!val || val <= 0) return setErr('Enter a valid amount');
-    if (!paidAt) return setErr('Date is required');
-    setBusy(true); setErr('');
-    try {
-      await onAdd({ amount: val, hoursPurchased: parseFloat(hours) || 0, note: note.trim(), paidAt });
-      setAmount(''); setHours(''); setNote(''); setPaidAt(''); setOpen(false);
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
-  };
-
-  return (
-    <Card>
-      <div className="flex items-center justify-between mb-3">
-        <SectionTitle title="Court Payments" />
-        <div className="flex items-center gap-2">
-          <MonthSelect value={month} onChange={setMonth} options={monthOpts} />
-          <Btn size="sm" variant="ghost" onClick={() => setOpen(v => !v)}>
-            {open ? 'Cancel' : '+ Add'}
-          </Btn>
-        </div>
-      </div>
-      {open && (
-        <div className="flex flex-col gap-3 mb-4 p-3 bg-white/[0.05] border border-violet-400/10 rounded-lg">
-          <Field label="Amount ($)" type="number"
-                 value={amount} onChange={setAmount} placeholder="0.00" />
-          <Field label="Hours Purchased (optional)" type="number"
-                 value={hours} onChange={setHours} placeholder="e.g. 10 — blank if none" />
-          <Field label="Date Paid" type="date" value={paidAt} onChange={setPaidAt} />
-          <Field label="Note (optional)" value={note} onChange={setNote}
-                 placeholder="e.g. 5 courts, Saturday morning" />
-          {err && <p className="text-red-400 text-xs">{err}</p>}
-          <Btn onClick={handleSubmit} disabled={busy}>
-            {busy ? 'Saving…' : 'Save Payment'}
-          </Btn>
-        </div>
-      )}
-      {courtPayments.length === 0 && !open ? (
-        <p className="text-gray-500 text-sm text-center py-2">No court payments logged yet</p>
-      ) : courtPayments.length > 0 && filtered.length === 0 ? (
-        <p className="text-gray-500 text-sm text-center py-2">No payments in {monthLabelOf(month)}</p>
-      ) : courtPayments.length > 0 && (
-        <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', margin: '0 -4px' }}>
-          <table style={ADMIN_TABLE}>
-            <colgroup>
-              <col style={{ width: 46 }} /><col /><col style={{ width: 48 }} /><col style={{ width: 66 }} />
-            </colgroup>
-            <thead>
-              <tr>
-                {['Date', 'Description', 'Hours', 'Amount'].map((h, idx) => (
-                  <th key={h} style={{ ...ADMIN_TH, textAlign: idx >= 2 ? 'right' : 'left' }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(cp => {
-                const isCorrection = /correction|historical|backfill/i.test(cp.note ?? '');
-                const color = isCorrection ? SUBJECT_COLOR.adj : SUBJECT_COLOR.sat;
-                const hrs = Number(cp.hours_purchased) > 0 ? `+${Number(cp.hours_purchased).toFixed(1)}` : '—';
-                return (
-                  <tr key={cp.id}>
-                    <td style={ADMIN_TD_DATE}>{fmtDateShort(cp.paid_at)}</td>
-                    <td style={ADMIN_TD}>
-                      <span style={{ ...ADMIN_DESC, color }}>
-                        <span style={{ ...ADMIN_DOT, background: color }} />
-                        {cp.note || '—'}
-                      </span>
-                    </td>
-                    <td style={{ ...ADMIN_TD_NUM, color: '#cbd5e1' }}>{hrs}</td>
-                    <td style={{ ...ADMIN_TD_NUM, color: '#f87171', fontWeight: 600 }}>-${Number(cp.amount).toFixed(2)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Card>
-  );
-}
-
 // ── Transaction ledger (standard debit / credit / running-balance view) ───────
 // Constant colour per subject so the ledger is scannable at a glance.
 const SUBJECT_COLOR = {
@@ -713,6 +441,13 @@ const SUBJECT_COLOR = {
   misc:  '#5eead4',  // birdie / misc — teal
   adj:   '#94a3b8',  // adjustment — slate
 } as const;
+
+// Club spending colours: courts, birdies, other.
+const SUBJECT_COLOR_SPEND: Record<SpendCategory, string> = {
+  courts:  '#7dd3fc',
+  birdies: '#5eead4',
+  other:   '#c4b5fd',
+};
 
 // Shared ledger-style table styles, reused by the admin Misc Charges / Court
 // Payments sections so they match the My Transactions ledger.
@@ -797,351 +532,329 @@ const monthLabelOf = (mk: string): string => {
   return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 };
 
-function LedgerTable({ transactions }: { transactions: Transaction[] }) {
-  const [month, setMonth] = useState<string>('all');
+// ── Club spending: courts, birdies, other ─────────────────────────────────────
+// One form for everything the club buys. Each purchase says who paid, so the
+// Club Fund can show whether the fund holder is being paid back. A member who
+// pays instead of the fund holder gets the amount back as wallet credit.
 
-  const visible = transactions
-    .filter(t => ['match_charge', 'misc_charge', 'top_up', 'adjustment'].includes(t.type))
-    .slice()
-    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+interface RecordSpendingSectionProps {
+  courtPayments: CourtPaymentEntry[];
+  miscCharges: MiscCharge[];
+  players: PlayerBalance[];
+  holderName: string;
+  /** How many accounts share a birdie/other cost. */
+  splitCount: number;
+  onAddCourts: (data: AddCourtPaymentArgs) => Promise<void>;
+  onAddOther: (category: 'birdies' | 'other', amount: number, note: string, paidBy: string | null) => Promise<void>;
+  onReset: (id: string) => Promise<void>;
+}
+type SpendKind = 'courts' | 'birdies' | 'other';
+const SPEND_LABEL: Record<SpendKind, string> = { courts: 'Courts', birdies: 'Birdies', other: 'Other' };
+const SPEND_COLOR: Record<SpendKind, string> = { courts: SUBJECT_COLOR_SPEND.courts, birdies: SUBJECT_COLOR_SPEND.birdies, other: SUBJECT_COLOR_SPEND.other };
 
-  if (visible.length === 0) {
-    return <p className="text-gray-500 text-sm text-center py-4">No transactions yet</p>;
-  }
+function RecordSpendingSection({ courtPayments, miscCharges, players, holderName, splitCount, onAddCourts, onAddOther, onReset }: RecordSpendingSectionProps) {
+  const [open, setOpen]     = useState(false);
+  const [kind, setKind]     = useState<SpendKind>('courts');
+  const [amount, setAmount] = useState('');
+  const [hours, setHours]   = useState('');
+  const [note, setNote]     = useState('');
+  const [paidAt, setPaidAt] = useState(() => new Date().toLocaleDateString('en-CA'));
+  const [paidBy, setPaidBy] = useState('');
+  const [busy, setBusy]     = useState(false);
+  const [err, setErr]       = useState('');
+  const [month, setMonth]   = useState('all');
+  const nameOf = (id?: string | null) => (id ? players.find(p => p.id === id)?.name ?? 'A member' : (holderName || 'Fund holder'));
 
-  // Running balance is ALWAYS computed oldest → newest so each row's Balance is
-  // the true balance as of that date, even when filtered to one month.
-  let running = 0;
-  const allRows = visible.map((t, i) => {
-    const amt = Number(t.amount) || 0;
-    running += amt;
-    const isOpening = i === 0 && t.type === 'top_up' && /opening balance/i.test(t.note ?? '');
-    return {
-      id: t.id,
-      mk: monthKeyOf(t.created_at),
-      date: isOpening ? 'Opening' : fmtDateShort(t.created_at),
-      subj: classifySubject(t),
-      amt, running, isOpening,
-    };
-  });
+  type Row = { id: string; kind: SpendKind; date: string; what: string; amount: number; hours?: number; paidBy?: string | null; miscId?: string };
+  const rows: Row[] = [
+    ...courtPayments.map(cp => ({
+      id: `c-${cp.id}`, kind: 'courts' as const, date: cp.paid_at, what: cp.note || 'Court booking',
+      amount: Number(cp.amount), hours: Number(cp.hours_purchased), paidBy: cp.paid_by,
+    })),
+    ...miscCharges.map(mc => ({
+      id: `m-${mc.id}`, kind: categoryOfMisc(mc.category, mc.note), date: mc.created_at, what: mc.note || 'Misc',
+      amount: Number(mc.total_amount), paidBy: mc.paid_by, miscId: mc.id,
+    })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+  const monthOpts = monthOptionsOf(rows.map(r => r.date));
+  const filtered = month === 'all' ? rows : rows.filter(r => monthKeyOf(r.date) === month);
 
-  const months = Array.from(new Set(allRows.map(r => r.mk))).sort().reverse();
-  const scoped = month === 'all' ? allRows : allRows.filter(r => r.mk === month);
-
-  // When one month is shown, a "brought forward" row carries in the balance from
-  // prior months so the filtered view still reconciles.
-  let broughtForward: number | null = null;
-  if (month !== 'all' && scoped.length > 0) {
-    const firstIdx = allRows.findIndex(r => r.id === scoped[0].id);
-    if (firstIdx > 0) broughtForward = allRows[firstIdx - 1].running;
-  }
-
-  // Newest first for display; the opening / brought-forward context sits at the bottom.
-  const display = [...scoped].reverse();
-
-  const num2 = (n: number) => Math.abs(n).toFixed(2);
-  const cellBorder = '1px solid rgba(255,255,255,0.05)';
+  const handleSubmit = async () => {
+    const val = parseFloat(amount);
+    if (!val || val <= 0) return setErr('Enter a valid amount');
+    if (kind !== 'courts' && !note.trim()) return setErr('Say what was bought');
+    if (kind === 'courts' && !paidAt) return setErr('Date is required');
+    setBusy(true); setErr('');
+    try {
+      if (kind === 'courts') {
+        await onAddCourts({ amount: val, hoursPurchased: parseFloat(hours) || 0, note: note.trim(), paidAt, paidBy: paidBy || null });
+      } else {
+        await onAddOther(kind, val, note.trim(), paidBy || null);
+      }
+      setAmount(''); setHours(''); setNote(''); setPaidBy(''); setOpen(false);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
 
   return (
-    <>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
-        <select
-          value={month}
-          onChange={e => setMonth(e.target.value)}
-          aria-label="Filter by month"
-          style={{
-            background: 'rgba(255,255,255,0.05)', border: '1px solid var(--card-border)',
-            color: '#cbd5e1', fontSize: 11, fontWeight: 600, borderRadius: 8, padding: '4px 8px',
-          }}
-        >
-          <option value="all">All months</option>
-          {months.map(mk => <option key={mk} value={mk}>{monthLabelOf(mk)}</option>)}
-        </select>
+    <Card>
+      <div className="flex items-center justify-between mb-3">
+        <SectionTitle title="Club spending" />
+        <div className="flex items-center gap-2">
+          <MonthSelect value={month} onChange={setMonth} options={monthOpts} />
+          <Btn size="sm" variant="ghost" onClick={() => setOpen(v => !v)}>
+            {open ? 'Cancel' : '+ Record'}
+          </Btn>
+        </div>
       </div>
-      <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', margin: '0 -4px' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', minWidth: 300 }}>
-          <colgroup>
-            <col style={{ width: 44 }} /><col /><col style={{ width: 48 }} />
-            <col style={{ width: 48 }} /><col style={{ width: 58 }} />
-          </colgroup>
-          <thead>
-            <tr>
-              {['Date', 'Description', 'Debit', 'Credit', 'Balance'].map((h, idx) => (
-                <th key={h} style={{
-                  textAlign: idx >= 2 ? 'right' : 'left', fontSize: 9.5, fontWeight: 700,
-                  letterSpacing: '0.04em', textTransform: 'uppercase', color: '#9aa3b2',
-                  padding: '7px 5px', borderBottom: '1px solid rgba(255,255,255,0.12)', whiteSpace: 'nowrap',
-                }}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {display.map(r => (
-              <tr key={r.id} style={r.isOpening ? { background: 'rgba(163,230,53,0.07)' } : undefined}>
-                <td style={{ padding: '7px 5px', fontSize: 10.5, color: '#8b93a7', borderBottom: cellBorder, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{r.date}</td>
-                <td style={{ padding: '7px 5px', borderBottom: cellBorder }}>
-                  <span style={{ display: 'flex', gap: 6, alignItems: 'baseline', fontSize: 11.5, lineHeight: 1.25, color: r.subj.color, fontWeight: r.isOpening ? 700 : 500, wordBreak: 'break-word' }}>
-                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: r.subj.color, flex: '0 0 auto', position: 'relative', top: 1 }} />
-                    {r.subj.label}
-                  </span>
-                </td>
-                <td style={{ padding: '7px 5px', textAlign: 'right', fontSize: 11, color: '#f87171', borderBottom: cellBorder, fontVariantNumeric: 'tabular-nums' }}>
-                  {!r.isOpening && r.amt < 0 ? num2(r.amt) : ''}
-                </td>
-                <td style={{ padding: '7px 5px', textAlign: 'right', fontSize: 11, color: '#34d399', borderBottom: cellBorder, fontVariantNumeric: 'tabular-nums' }}>
-                  {!r.isOpening && r.amt > 0 ? num2(r.amt) : ''}
-                </td>
-                <td style={{ padding: '7px 5px', textAlign: 'right', fontSize: 11, fontWeight: 700, color: r.running < 0 ? '#f87171' : '#f1f5f9', borderBottom: cellBorder, fontVariantNumeric: 'tabular-nums' }}>
-                  {r.running < 0 ? '-' : ''}{num2(r.running)}
-                </td>
-              </tr>
+      {open && (
+        <div className="flex flex-col gap-3 mb-4 p-3 bg-white/[0.05] border border-violet-400/10 rounded-lg">
+          <div className="fl-seg" role="tablist" aria-label="What was bought">
+            {(['courts', 'birdies', 'other'] as SpendKind[]).map(k => (
+              <button key={k} role="tab" aria-pressed={kind === k} aria-selected={kind === k} onClick={() => setKind(k)}>
+                {SPEND_LABEL[k]}
+              </button>
             ))}
-            {broughtForward !== null && (
-              <tr>
-                <td style={{ padding: '7px 5px', fontSize: 10.5, color: '#64748b', borderBottom: cellBorder, whiteSpace: 'nowrap' }}>—</td>
-                <td style={{ padding: '7px 5px', borderBottom: cellBorder }}>
-                  <span style={{ fontSize: 11, fontStyle: 'italic', color: '#8b93a7' }}>Balance brought forward</span>
-                </td>
-                <td style={{ borderBottom: cellBorder }} />
-                <td style={{ borderBottom: cellBorder }} />
-                <td style={{ padding: '7px 5px', textAlign: 'right', fontSize: 11, fontWeight: 700, color: broughtForward < 0 ? '#f87171' : '#94a3b8', borderBottom: cellBorder, fontVariantNumeric: 'tabular-nums' }}>
-                  {broughtForward < 0 ? '-' : ''}{num2(broughtForward)}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </>
+          </div>
+          <Field label="Amount ($)" type="number" value={amount} onChange={setAmount} placeholder="0.00" />
+          {kind === 'courts' && (
+            <>
+              <Field label="Hours bought" type="number" value={hours} onChange={setHours} placeholder="e.g. 37" />
+              <Field label="Date paid" type="date" value={paidAt} onChange={setPaidAt} />
+            </>
+          )}
+          <Field
+            label={kind === 'courts' ? 'Note (optional)' : 'What was bought'}
+            value={note} onChange={setNote}
+            placeholder={kind === 'birdies' ? 'e.g. 10 tubes of birdies' : kind === 'courts' ? 'e.g. 37 hours bulk booking' : 'e.g. New net'}
+          />
+          <div className="flex flex-col gap-1">
+            <label className="text-gray-400 text-xs font-medium" htmlFor="spend-paid-by">Paid by</label>
+            <select
+              id="spend-paid-by" value={paidBy} onChange={e => setPaidBy(e.target.value)}
+              className="bg-white/[0.05] border border-violet-400/15 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-violet-500"
+            >
+              <option value="">{holderName ? `${holderName} (fund holder)` : 'Fund holder'}</option>
+              {players.filter(p => p.name !== holderName && !p.archived).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            {paidBy && <p className="text-[11px] text-emerald-400/90">{nameOf(paidBy)} gets this amount back as wallet credit.</p>}
+          </div>
+          {kind !== 'courts' && (
+            <p className="text-[11px] text-gray-400">Split across {splitCount} members: {fmtAmt(splitCount ? (parseFloat(amount) || 0) / splitCount : 0)} each.</p>
+          )}
+          {err && <p className="text-red-400 text-xs">{err}</p>}
+          <Btn onClick={handleSubmit} disabled={busy}>{busy ? 'Saving…' : 'Save'}</Btn>
+        </div>
+      )}
+      {rows.length === 0 && !open ? (
+        <p className="text-gray-500 text-sm text-center py-2">Nothing recorded yet</p>
+      ) : (
+        <div className="flex flex-col">
+          {filtered.map(r => (
+            <div key={r.id} className="flex items-start justify-between gap-3 py-2 border-b border-white/5 last:border-none">
+              <div className="min-w-0">
+                <div className="text-sm text-slate-100 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: SPEND_COLOR[r.kind] }} />
+                  <span className="truncate">{SPEND_LABEL[r.kind]}{r.what && r.what !== SPEND_LABEL[r.kind] ? ` · ${r.what}` : ''}</span>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {fmtDateShort(r.date)} · {r.amount > 0 ? `paid by ${nameOf(r.paidBy)}` : 'hours correction'}
+                  {r.kind === 'courts' && r.hours ? ` · ${r.hours > 0 ? '+' : ''}${r.hours} hrs` : ''}
+                </div>
+              </div>
+              <div className="text-right flex-shrink-0">
+                <div className="text-sm font-semibold text-slate-100 tabular-nums">{r.amount > 0 ? fmtAmt(r.amount) : '—'}</div>
+                {r.miscId && (
+                  <button
+                    onClick={() => {
+                      if (!window.confirm(`Undo "${r.what}"? Everyone's share is given back.`)) return;
+                      onReset(r.miscId!);
+                    }}
+                    className="text-[10px] text-red-400 bg-transparent border-none p-0 cursor-pointer"
+                  >
+                    ↩ Undo
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
   );
 }
 
-interface PlayerFundViewProps {
-  myBalance: number;
-  fundBalance: number;
-  myTransactions: Transaction[];
-}
-function PlayerFundView({ myBalance, fundBalance, myTransactions }: PlayerFundViewProps) {
+// ── Club Fund: money in, money out, fund holder ───────────────────────────────
+
+function ClubFundView({ s, holderName, hoursLeft, money }: {
+  s: ClubFundSummary; holderName: string; hoursLeft: number; money: (n: number) => string;
+}) {
+  const holder = holderName || 'The fund holder';
+  const owed = s.holderPosition < -0.005;
+  const spentParts: { k: SpendCategory; label: string }[] = [
+    { k: 'courts', label: `Courts${s.courtHoursBought ? ` · ${Math.round(s.courtHoursBought)} hrs` : ''}` },
+    { k: 'birdies', label: 'Birdies' },
+    { k: 'other', label: 'Other' },
+  ];
+  const monthLabel = (m: string) => monthLabelOf(m);
   return (
     <div className="flex flex-col gap-4">
       <Card>
-        <SectionTitle title="My Balance" />
-        <div className="text-center py-3">
-          <p className={`text-5xl font-bold tracking-tight ${balColor(myBalance)}`}>
-            {fmtAmt(myBalance)}
-          </p>
-          {myBalance < 0 && (
-            <p className="text-red-400 text-xs mt-2">
-              Negative balance — please top up with your admin
-            </p>
+        <SectionTitle title="How the club's money stands" />
+        <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1 text-center mb-3">
+          <div className="rounded-lg bg-white/[0.04] border border-white/5 px-1 py-2">
+            <div className="text-[10px] text-slate-400">Members paid in</div>
+            <div className="text-base font-bold text-emerald-400 tabular-nums">{money(s.moneyIn)}</div>
+          </div>
+          <span className="text-slate-500" aria-hidden="true">→</span>
+          <div className="rounded-lg bg-white/[0.04] border border-white/5 px-1 py-2 min-w-0">
+            <div className="text-[10px] text-slate-400">Fund holder</div>
+            <div className="text-sm font-bold text-amber-300 truncate">{holderName || '—'}</div>
+          </div>
+          <span className="text-slate-500" aria-hidden="true">→</span>
+          <div className="rounded-lg bg-white/[0.04] border border-white/5 px-1 py-2">
+            <div className="text-[10px] text-slate-400">Spent</div>
+            <div className="text-base font-bold text-red-400 tabular-nums">{money(s.totalSpent)}</div>
+          </div>
+        </div>
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-sm text-slate-200">{owed ? `${holder} is owed` : `${holder} is holding`}</span>
+          <span className={`text-xl font-bold tabular-nums ${owed ? 'text-amber-300' : 'text-emerald-400'}`}>{money(Math.abs(s.holderPosition))}</span>
+        </div>
+        <p className="text-[11px] text-slate-500 mt-1">
+          {owed
+            ? `Spent ${money(-s.holderPosition)} more than members have paid in. It comes back as members top up.`
+            : 'Club money not spent yet, kept for the next court booking.'}
+          {s.membersSpent > 0.005 && ` Members paid ${money(s.membersSpent)} themselves and got it back as wallet credit.`}
+        </p>
+      </Card>
+
+      <Card>
+        <SectionTitle title="Where it went" />
+        {s.totalSpent > 0 && (
+          <div className="flex h-2 rounded overflow-hidden bg-white/5 mb-3" aria-hidden="true">
+            {spentParts.map(p => s.spent[p.k] > 0 && (
+              <span key={p.k} style={{ width: `${(s.spent[p.k] / s.totalSpent) * 100}%`, background: SUBJECT_COLOR_SPEND[p.k] }} />
+            ))}
+          </div>
+        )}
+        {spentParts.map(p => (
+          <div key={p.k} className="flex justify-between py-1 text-sm">
+            <span className="flex items-center gap-2 text-slate-300">
+              <span className="w-2 h-2 rounded-full" style={{ background: SUBJECT_COLOR_SPEND[p.k] }} />{p.label}
+            </span>
+            <span className="tabular-nums text-slate-100">{money(s.spent[p.k])}</span>
+          </div>
+        ))}
+      </Card>
+
+      <Card>
+        <SectionTitle title="Still to be used" />
+        <div className="flex justify-between py-1 text-sm gap-3">
+          <span className="text-slate-300">Courts paid, not played yet<span className="block text-[11px] text-slate-500">{fmtHrs(hoursLeft)} left</span></span>
+          <span className="tabular-nums text-slate-100">{money(s.unplayedCourtValue)}</span>
+        </div>
+        <div className="flex justify-between py-1 text-sm gap-3">
+          <span className="text-slate-300">Members' prepaid credit<span className="block text-[11px] text-slate-500">{s.membersCount} members{s.lowCount ? ` · ${s.lowCount} running low` : ''}</span></span>
+          <span className="tabular-nums text-slate-100">{money(s.membersCredit)}</span>
+        </div>
+      </Card>
+
+      {s.months.length > 0 && (
+        <Card>
+          <SectionTitle title="By month" />
+          {s.months.map(m => (
+            <div key={m.month} className="flex justify-between py-1.5 text-sm border-b border-white/5 last:border-none">
+              <span className="text-slate-300">{monthLabel(m.month)}</span>
+              <span className="tabular-nums text-[12px]">
+                <span className="text-emerald-400">in {money(m.moneyIn)}</span>
+                <span className="text-slate-500"> · </span>
+                <span className="text-red-400">out {money(m.moneyOut)}</span>
+              </span>
+            </div>
+          ))}
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// ── My Wallet: balance, pay, this month, history ──────────────────────────────
+
+function MyWalletView({ transactions, money, myName }: { transactions: Transaction[]; money: (n: number) => string; myName: string }) {
+  const [showAll, setShowAll] = useState(false);
+  // Your own history as a spreadsheet, with a running balance column.
+  const exportMine = () => {
+    const csv = buildLedgerCsv(transactions.map(t => ({
+      created_at: t.created_at, player_name: myName, type: t.type, amount: Number(t.amount), note: t.note ?? '',
+    })));
+    const slug = myName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'my';
+    downloadCsv(`${slug}-wallet_${new Date().toLocaleDateString('en-CA')}.csv`, csv);
+  };
+  // This month, or the latest month with activity early in a new month.
+  const nowMonth = monthKeyOf(new Date().toISOString());
+  const thisMonth = transactions.some(t => monthKeyOf(t.created_at) === nowMonth) || transactions.length === 0
+    ? nowMonth : monthKeyOf(transactions[0].created_at);
+  const m = myMonthSummary(transactions, thisMonth, monthKeyOf);
+  const list = showAll ? transactions : transactions.slice(0, 8);
+  return (
+    <div className="flex flex-col gap-4">
+      <PayCard />
+      <Card>
+        <SectionTitle title={monthLabelOf(thisMonth)} />
+        <div className="flex justify-between py-1 text-sm"><span className="text-slate-300">Topped up</span><span className="tabular-nums text-emerald-400">{fmtSigned(m.toppedUp)}</span></div>
+        <div className="flex justify-between py-1 text-sm"><span className="text-slate-300">{m.sessionCount} {m.sessionCount === 1 ? 'session' : 'sessions'} played</span><span className="tabular-nums text-red-400">{fmtSigned(m.sessions)}</span></div>
+        {Math.abs(m.other) > 0.005 && (
+          <div className="flex justify-between py-1 text-sm"><span className="text-slate-300">Birdies and other</span><span className={`tabular-nums ${m.other < 0 ? 'text-red-400' : 'text-emerald-400'}`}>{fmtSigned(m.other)}</span></div>
+        )}
+      </Card>
+      <Card>
+        <div className="flex items-start justify-between gap-2">
+          <SectionTitle title="History" />
+          {transactions.length > 0 && (
+            <button onClick={exportMine} className="flex items-center gap-1 text-[11px] font-semibold text-slate-300 border border-white/10 rounded-lg px-2 py-1 bg-transparent cursor-pointer">
+              <Download size={12} /> CSV
+            </button>
           )}
         </div>
-      </Card>
-      <Card>
-        <SectionTitle title="Club Fund" />
-        <div className="text-center py-2">
-          <p className={`text-3xl font-bold ${balColor(fundBalance)}`}>
-            {fmtAmt(fundBalance)}
-          </p>
-          <p className="text-gray-500 text-xs mt-1">Total available across all members</p>
-        </div>
-      </Card>
-      <Card>
-        <SectionTitle title="My Transactions" />
-        <LedgerTable transactions={myTransactions} />
+        {transactions.length === 0 && <p className="text-gray-500 text-sm text-center py-2">Nothing yet</p>}
+        {list.map(t => {
+          const { label, color } = classifySubject(t);
+          const amt = Number(t.amount);
+          return (
+            <div key={t.id} className="flex justify-between gap-3 py-2 border-b border-white/5 last:border-none">
+              <span className="min-w-0">
+                <span className="text-sm text-slate-100 flex items-center gap-1.5"><span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: color }} /><span className="truncate">{label}</span></span>
+                <span className="text-[11px] text-slate-500">{fmtDateShort(t.created_at)}</span>
+              </span>
+              <span className={`text-sm font-semibold tabular-nums flex-shrink-0 ${amt >= 0 ? 'text-emerald-400' : 'text-slate-200'}`}>{amt >= 0 ? '+' : '−'}{money(Math.abs(amt))}</span>
+            </div>
+          );
+        })}
+        {transactions.length > 8 && (
+          <button onClick={() => setShowAll(v => !v)} className="mt-2 text-xs text-violet-300 bg-transparent border-none cursor-pointer p-0">
+            {showAll ? 'Show less' : `Show all ${transactions.length}`}
+          </button>
+        )}
       </Card>
     </div>
   );
 }
 
-// ── Main export ───────────────────────────────────────────────────────────────
 
-// Player who fronts the court fees. In the Fund Manager their row shows
-// "to receive" = value of the remaining (not-yet-played) court hours, instead
-// of their raw transaction balance which is misleadingly negative. The club
-// reimburses them gradually as hours are used, so the remaining-hours value is
-// exactly what is still owed. The fund holder is set in the Admin tab
-// (the `fund_manager` setting).
-
-interface FundManagerCardProps {
-  playerBalances: PlayerBalance[];
-  remainingHours: number;
-  courtRate: number;
-  fundHolder: string;
-}
-function FundManagerCard({ playerBalances, remainingHours, courtRate, fundHolder }: FundManagerCardProps) {
-  const [collapsed, setCollapsed] = useState(true);
-
-  const courtFloat  = remainingHours * courtRate;            // value of unplayed court hours
-  const holderRaw   = (fundHolder ? playerBalances.find(p => p.name === fundHolder) : undefined);
-
-  // The fund holder is listed like any other player, but their balance is the
-  // court float (value of unplayed hours), not their raw ledger. Everyone —
-  // the fund holder included — is summed into the Treasurer total.
-  type FundRow = { id: string; name: string; balance: number; receivables?: number; payables?: number; cashier?: boolean; raw?: number };
-  const rows: FundRow[] = playerBalances
-    .filter(p => p.name !== holderRaw?.name)
-    .map(p => ({ id: p.id, name: p.name, balance: p.balance, receivables: p.receivables, payables: p.payables }));
-  if (holderRaw) {
-    rows.push({ id: holderRaw.id, name: holderRaw.name, balance: courtFloat, cashier: true, raw: holderRaw.balance });
-  }
-  rows.sort((a, b) => b.balance - a.balance);
-  const treasurer = rows.reduce((s, p) => s + p.balance, 0);
-
-  return (
-    <Card>
-      <div className="flex items-center justify-between mb-3">
-        <SectionTitle title="Fund Manager" />
-        <button
-          onClick={() => setCollapsed(v => !v)}
-          className="text-xs text-gray-400 hover:text-violet-400 transition-colors border border-gray-700 hover:border-violet-700 px-2 py-1 rounded-lg"
-        >
-          {collapsed ? '▼ Show' : '▲ Hide'}
-        </button>
-      </div>
-
-      {/* Summary — always visible */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="bg-white/[0.05] border border-violet-400/10 rounded-lg p-3 text-center">
-          <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Total Fund</p>
-          <p className="text-xl font-bold text-violet-300">{fmtAmt(treasurer)}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">(all players)</p>
-        </div>
-        <div className="bg-white/[0.05] border border-violet-400/10 rounded-lg p-3 text-center">
-          <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Court $ left</p>
-          <p className="text-xl font-bold text-violet-300">{fmtAmt(courtFloat)}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">{remainingHours.toFixed(1)} hrs × ${courtRate.toFixed(2)}</p>
-        </div>
-      </div>
-
-      {collapsed && (
-        <p className="text-gray-500 text-xs text-center py-1 mt-1">
-          {rows.length} players · tap Show for the full table
-        </p>
-      )}
-
-      {!collapsed && (
-        <div className="mt-2">
-          <div className="flex items-center text-[10px] uppercase tracking-wider text-gray-500 px-1 pb-1 border-b border-gray-800">
-            <span className="flex-1">Player</span>
-            <span className="w-16 text-right">Paid in</span>
-            <span className="w-16 text-right">Used</span>
-            <span className="w-20 text-right">Balance</span>
-          </div>
-          {rows.map((p, i) => (
-            <div
-              key={p.id}
-              className="flex items-center py-2 px-1"
-              style={i < rows.length - 1 ? { borderBottom: '1px solid rgba(31,41,55,0.6)' } : undefined}
-            >
-              <span className="flex-1 min-w-0 pr-2">
-                <span className="text-white text-sm block truncate">
-                  {p.name}{p.cashier ? <span className="text-[10px] text-gray-500"> · cashier</span> : null}
-                </span>
-                {p.cashier && p.raw !== undefined && (
-                  <span className="text-[10px] text-gray-500">raw ledger: {fmtAmt(p.raw)}</span>
-                )}
-              </span>
-              <span className="w-16 text-right text-xs text-gray-300">{p.receivables != null ? `$${p.receivables.toFixed(2)}` : '—'}</span>
-              <span className="w-16 text-right text-xs text-gray-400">{p.payables != null ? `$${p.payables.toFixed(2)}` : '—'}</span>
-              <span className={`w-20 text-right text-sm font-semibold ${balColor(p.balance)}`}>{fmtAmt(p.balance)}</span>
-            </div>
-          ))}
-          {rows.length === 0 && (
-            <p className="text-gray-500 text-sm text-center py-4">No players found</p>
-          )}
-        </div>
-      )}
-    </Card>
-  );
-}
-
-// What the fund holder paid for court hours, how much has come back through
-// play (hours used and charged to players) and how much is still owed.
-interface FundHolderStatementCardProps {
-  courtPayments: CourtPaymentEntry[];
-  remainingHours: number;
-  fundHolder: string;
-}
-function FundHolderStatementCard({ courtPayments, remainingHours, fundHolder }: FundHolderStatementCardProps) {
-  const [open, setOpen] = useState(false);
-  const s = recentStatement(courtPayments, remainingHours);
-  const who = fundHolder || 'Fund holder';
-  if (s.lines.length === 0) return null;
-
-  return (
-    <Card>
-      <div className="flex items-center justify-between mb-3">
-        <SectionTitle title={`${who} · Latest court payment`} />
-        <button
-          onClick={() => setOpen(v => !v)}
-          className="text-xs text-gray-400 hover:text-violet-400 transition-colors border border-gray-700 hover:border-violet-700 px-2 py-1 rounded-lg"
-        >
-          {open ? '▲ Hide' : '▼ Details'}
-        </button>
-      </div>
-
-      <div className="grid grid-cols-3 gap-2">
-        <div className="bg-white/[0.05] border border-violet-400/10 rounded-lg p-3 text-center">
-          <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Paid</p>
-          <p className="text-lg font-bold text-white">{fmtAmt(s.totalPaid)}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">{s.lines.length === 1 ? fmtDate(s.lines[0].paidAt) : `${s.lines.length} payments`}</p>
-        </div>
-        <div className="bg-white/[0.05] border border-emerald-400/10 rounded-lg p-3 text-center">
-          <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Recovered</p>
-          <p className="text-lg font-bold text-emerald-400">{fmtAmt(s.totalRecovered)}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">{s.lines.reduce((n, l) => n + l.hours - l.hoursUnplayed, 0).toFixed(1)} of {s.lines.reduce((n, l) => n + l.hours, 0)} hrs played</p>
-        </div>
-        <div className="bg-white/[0.05] border border-amber-400/10 rounded-lg p-3 text-center">
-          <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">Still owed</p>
-          <p className="text-lg font-bold text-amber-400">{fmtAmt(s.totalOwed)}</p>
-          <p className="text-[10px] text-gray-500 mt-0.5">{Math.max(0, remainingHours).toFixed(1)} hrs unplayed</p>
-        </div>
-      </div>
-
-      {open && (
-        <div className="mt-3">
-          <div className="flex items-center text-[10px] uppercase tracking-wider text-gray-500 px-1 pb-1 border-b border-gray-800">
-            <span className="flex-1">Payment</span>
-            <span className="w-20 text-right">Recovered</span>
-            <span className="w-20 text-right">Owed</span>
-          </div>
-          {s.lines.map((l, i) => (
-            <div
-              key={l.id}
-              className="flex items-center py-2 px-1"
-              style={i < s.lines.length - 1 ? { borderBottom: '1px solid rgba(31,41,55,0.6)' } : undefined}
-            >
-              <span className="flex-1 min-w-0 pr-2">
-                <span className="text-white text-sm block">{fmtDate(l.paidAt)} · {fmtAmt(l.amount)}</span>
-                <span className="text-[10px] text-gray-500">
-                  {l.hours} hrs · {(l.hours - l.hoursUnplayed).toFixed(1)} played
-                </span>
-              </span>
-              <span className="w-20 text-right text-sm text-emerald-400">{fmtAmt(l.recovered)}</span>
-              <span className={`w-20 text-right text-sm ${l.owed > 0 ? 'text-amber-400 font-semibold' : 'text-gray-500'}`}>{fmtAmt(l.owed)}</span>
-            </div>
-          ))}
-          <p className="text-[10px] text-gray-500 mt-2 leading-relaxed">
-            Recovered = hours from this payment already played and charged to players' wallets. Older payments are fully paid back.
-          </p>
-        </div>
-      )}
-    </Card>
-  );
-}
+type WalletView = 'mine' | 'club' | 'manage';
 
 export default function FeesTab() {
   const { currentUser, isLoggedIn, setShowNamePicker, verifyAdminPin, settings } = useApp();
   const canManageFunds = currentUser?.role === 'admin' || currentUser?.role === 'treasurer';
+  const [view, setView] = useState<WalletView>('mine');
 
   const funds = useFunds(currentUser);
   const {
-    fundBalance, playerBalances,
-    myBalance, myTransactions,
+    playerBalances, myTransactions,
     courtPayments, miscCharges, pendingSessions, allAdjustments,
-    courtHours, courtRate, courtHoursAlertThreshold,
-    loading, error, fundTrend,
+    courtHours, courtRate, courtHoursAlertThreshold, topUps,
+    loading, error,
   } = funds;
 
   // Money changes need admin mode unlocked (the database checks this too), so
@@ -1152,17 +865,37 @@ export default function FeesTab() {
       return fn(...args);
     };
   const addTopUp = adminOnly(funds.addTopUp);
-  const addMiscCharge = adminOnly(funds.addMiscCharge);
+  const addSpending = adminOnly(funds.addSpending);
   const applyMatchCharges = adminOnly(funds.applyMatchCharges);
   const addCourtPayment = adminOnly(funds.addCourtPayment);
   const deleteMiscCharge = adminOnly(funds.deleteMiscCharge);
 
   const [topUpTarget, setTopUpTarget] = useState<PlayerBalance | null>(null);
 
+  // The fund holder and the treasurer account are settings, never names in code.
+  const holderName = settings.fund_manager || '';
+  const treasurerName = settings.treasurer || '';
+  const holderId = playerBalances.find(p => p.name === holderName)?.id ?? null;
+  const payCfg = readPaymentConfig(settings);
+  const money = (n: number) => formatMoney(n, payCfg.currency);
+  const splitCount = playerBalances.filter(p =>
+    !p.archived && (!treasurerName || p.name.trim().toLowerCase() !== treasurerName.trim().toLowerCase())).length;
+
+  const summary = useMemo(() => summarizeClubFund({
+    topUps,
+    spend: [...courtPaymentsToSpend(courtPayments), ...miscChargesToSpend(miscCharges)],
+    balances: playerBalances,
+    holderId,
+    excludeNames: [holderName, treasurerName],
+    lowThreshold: parseFloat(settings.low_balance_threshold || '') || 15,
+    courtHoursRemaining: courtHours.remaining,
+    courtRate,
+  }), [topUps, courtPayments, miscCharges, playerBalances, holderId, holderName, treasurerName, settings.low_balance_threshold, courtHours.remaining, courtRate]);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-violet-400 text-sm animate-pulse">Loading fund data…</p>
+        <p className="text-violet-400 text-sm animate-pulse">Loading wallet…</p>
       </div>
     );
   }
@@ -1179,7 +912,7 @@ export default function FeesTab() {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-4 px-6">
         <Lock size={36} className="mx-auto text-slate-500" />
-        <p className="text-slate-300 text-sm font-semibold text-center">Login to view your balance and transactions</p>
+        <p className="text-slate-300 text-sm font-semibold text-center">Log in to see your wallet and the club fund</p>
         <button
           onClick={() => setShowNamePicker(true)}
           className="px-6 py-2.5 bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold rounded-xl transition-colors"
@@ -1190,64 +923,57 @@ export default function FeesTab() {
     );
   }
 
+  const views: { id: WalletView; label: string }[] = [
+    { id: 'mine', label: 'My Wallet' },
+    { id: 'club', label: 'Club Fund' },
+    ...(canManageFunds ? [{ id: 'manage' as const, label: 'Manage' }] : []),
+  ];
+
   return (
     <div className="flex flex-col gap-4 p-4 pb-24">
-      {!canManageFunds && (
-        <CourtHoursCard
-          courtHours={courtHours}
-          threshold={courtHoursAlertThreshold}
-          showAlert={false}
-        />
-      )} 
-       {canManageFunds ? (
+      <div className="fl-seg" role="tablist" aria-label="Wallet views">
+        {views.map(v => (
+          <button key={v.id} role="tab" aria-selected={view === v.id} aria-pressed={view === v.id} onClick={() => setView(v.id)}>
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      {view === 'mine' && <MyWalletView transactions={myTransactions} money={money} myName={currentUser?.name || 'my'} />}
+
+      {view === 'club' && (
+        <ClubFundView s={summary} holderName={holderName} hoursLeft={courtHours.remaining} money={money} />
+      )}
+
+      {view === 'manage' && canManageFunds && (
         <>
-          <FundManagerCard
-            fundHolder={settings.fund_manager || ''}
-            playerBalances={playerBalances}
-            remainingHours={courtHours.remaining}
-            courtRate={courtRate}
+          <PendingSessionsSection
+            pendingSessions={pendingSessions}
+            onApply={applyMatchCharges}
           />
-          <FundHolderStatementCard
+          <RecordSpendingSection
             courtPayments={courtPayments}
-            remainingHours={courtHours.remaining}
-            fundHolder={settings.fund_manager || ''}
+            miscCharges={miscCharges}
+            players={playerBalances}
+            holderName={holderName}
+            splitCount={splitCount}
+            onAddCourts={addCourtPayment}
+            onAddOther={(category, totalAmount, note, paidBy) =>
+              addSpending({ category, totalAmount, note, paidBy, excludeNames: [treasurerName] })}
+            onReset={deleteMiscCharge}
           />
-          <FundSummaryCard fundBalance={fundBalance} fundTrend={fundTrend} />
           <CourtHoursCard
             courtHours={courtHours}
             threshold={courtHoursAlertThreshold}
             showAlert={true}
           />
-          <PendingSessionsSection
-            pendingSessions={pendingSessions}
-            onApply={applyMatchCharges}
-          />
           <PlayerBalancesList
             playerBalances={playerBalances}
             onTopUp={setTopUpTarget}
           />
-          <MiscChargesSection
-            miscCharges={miscCharges}
-            onAdd={addMiscCharge}
-            onReset={deleteMiscCharge}
-          />
-          <CourtPaymentsSection
-            courtPayments={courtPayments}
-            onAdd={addCourtPayment}
-          />
           <AdjustmentsSection adjustments={allAdjustments} />
-          {/* Admin personal transactions */}
-          <Card>
-            <SectionTitle title="My Transactions" />
-            <LedgerTable transactions={myTransactions} />
-          </Card>
+          <LedgerExport playerBalances={playerBalances} />
         </>
-      ) : (
-        <PlayerFundView
-          myBalance={myBalance}
-          fundBalance={fundBalance}
-          myTransactions={myTransactions}
-        />
       )}
       {topUpTarget && (
         <TopUpModal
