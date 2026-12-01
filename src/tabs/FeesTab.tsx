@@ -5,9 +5,9 @@ import { getClubTimeZone } from '../lib/cutoff';
 import { useFunds } from '../hooks/useFunds';
 import { readPaymentConfig, formatMoney, METHOD_LABELS, type MethodType } from '../lib/payments';
 import {
-  summarizeClubFund, courtPaymentsToSpend, miscChargesToSpend, categoryOfMisc, myMonthSummary,
+  summarizeClubFund, courtPaymentsToSpend, miscChargesToSpend, categoryOfMisc, myMonthSummary, clubFundMonth, isRealTopUp,
   paymentPeriods, purchaseRecovery,
-  type ClubFundSummary, type SpendCategory,
+  type ClubFundSummary, type SpendCategory, type TopUpRow, type SpendRow,
 } from '../lib/clubFund';
 import PayCard from '../components/wallet/PayCard';
 import { lowBalanceRule } from '../lib/lowBalance';
@@ -744,28 +744,52 @@ function PaymentsRecoveredCard({ items, money }: { items: RecoveryItem[]; money:
   );
 }
 
-function ClubFundView({ s, holderName, hoursLeft, money, nameOf, recovery }: {
-  s: ClubFundSummary; holderName: string; hoursLeft: number; money: (n: number) => string; nameOf: (id?: string | null) => string;
+// Month key for a date: a bare yyyy-mm-dd is already the club's day; a
+// timestamp is read in the club's time zone.
+const fundMonthOf = (d: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.slice(0, 7) : monthKeyOf(d));
+
+function ClubFundView({ s, topUps, spend, holderId, holderName, hoursLeft, money, nameOf, recovery }: {
+  s: ClubFundSummary; topUps: TopUpRow[]; spend: SpendRow[]; holderId: string | null;
+  holderName: string; hoursLeft: number; money: (n: number) => string; nameOf: (id?: string | null) => string;
   recovery: RecoveryItem[];
 }) {
   const holder = holderName || 'The fund holder';
-  const owed = s.holderPosition < -0.005;
+  // Months with any money in or out, newest first; this month is always there.
+  const months = useMemo(() => {
+    const set = new Set<string>([monthKeyOf(new Date().toISOString())]);
+    topUps.filter(isRealTopUp).forEach(t => set.add(fundMonthOf(t.created_at)));
+    spend.forEach(r => set.add(fundMonthOf(r.date)));
+    return [...set].sort((a, b) => b.localeCompare(a));
+  }, [topUps, spend]);
+  // Open on this month, or last month early on before anything is recorded.
+  const hasActivity = (mk: string) =>
+    topUps.some(t => isRealTopUp(t) && fundMonthOf(t.created_at) === mk) || spend.some(r => fundMonthOf(r.date) === mk);
+  const [month, setMonth] = useState(() => (months.length > 1 && !hasActivity(months[0]) ? months[1] : months[0]));
+  const idx = Math.max(0, months.indexOf(month));
+  const m = useMemo(() => clubFundMonth({ topUps, spend, holderId, month, keyOf: fundMonthOf }), [topUps, spend, holderId, month]);
+  const isLatest = idx === 0;
+  const owed = m.carriedOut < -0.005;
+  const position = (n: number) => (n < -0.005 ? `owed ${money(-n)}` : `holding ${money(n)}`);
   const spentParts: { k: SpendCategory; label: string }[] = [
-    { k: 'courts', label: `Courts${s.courtHoursBought ? ` · ${Math.round(s.courtHoursBought)} hrs` : ''}` },
+    { k: 'courts', label: 'Courts' },
     { k: 'birdies', label: 'Birdies' },
     { k: 'other', label: 'Other' },
   ];
-  const monthLabel = (m: string) => monthLabelOf(m);
+  const navBtn = 'w-8 h-8 rounded-lg bg-white/[0.05] border border-white/10 text-slate-200 cursor-pointer disabled:opacity-30 disabled:cursor-default';
   return (
     <div className="flex flex-col gap-4">
       <PaymentsRecoveredCard items={recovery} money={money} />
 
       <Card>
-        <SectionTitle title="All time" />
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <button className={navBtn} onClick={() => setMonth(months[idx + 1])} disabled={idx >= months.length - 1} aria-label="Previous month">‹</button>
+          <span className="text-sm font-bold text-slate-100">{monthLabelOf(month)}</span>
+          <button className={navBtn} onClick={() => setMonth(months[idx - 1])} disabled={isLatest} aria-label="Next month">›</button>
+        </div>
         <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1 text-center mb-3">
           <div className="rounded-lg bg-white/[0.04] border border-white/5 px-1 py-2">
             <div className="text-[10px] text-slate-400">Members paid in</div>
-            <div className="text-base font-bold text-emerald-400 tabular-nums">{money(s.moneyIn)}</div>
+            <div className="text-base font-bold text-emerald-400 tabular-nums">{money(m.moneyIn)}</div>
           </div>
           <span className="text-slate-500" aria-hidden="true">→</span>
           <div className="rounded-lg bg-white/[0.04] border border-white/5 px-1 py-2 min-w-0">
@@ -775,25 +799,40 @@ function ClubFundView({ s, holderName, hoursLeft, money, nameOf, recovery }: {
           <span className="text-slate-500" aria-hidden="true">→</span>
           <div className="rounded-lg bg-white/[0.04] border border-white/5 px-1 py-2">
             <div className="text-[10px] text-slate-400">Spent</div>
-            <div className="text-base font-bold text-red-400 tabular-nums">{money(s.totalSpent)}</div>
+            <div className="text-base font-bold text-red-400 tabular-nums">{money(m.totalSpent)}</div>
           </div>
         </div>
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="text-sm text-slate-200">{owed ? `${holder} is owed` : `${holder} is holding`}</span>
-          <span className={`text-xl font-bold tabular-nums ${owed ? 'text-amber-300' : 'text-emerald-400'}`}>{money(Math.abs(s.holderPosition))}</span>
+        {m.totalSpent > 0 && (
+          <div className="flex h-2 rounded overflow-hidden bg-white/5 mb-2" aria-hidden="true">
+            {spentParts.map(p => m.spent[p.k] > 0 && (
+              <span key={p.k} style={{ width: `${(m.spent[p.k] / m.totalSpent) * 100}%`, background: SUBJECT_COLOR_SPEND[p.k] }} />
+            ))}
+          </div>
+        )}
+        {spentParts.filter(p => m.spent[p.k] > 0.005).map(p => (
+          <div key={p.k} className="flex justify-between py-0.5 text-sm">
+            <span className="flex items-center gap-2 text-slate-300">
+              <span className="w-2 h-2 rounded-full" style={{ background: SUBJECT_COLOR_SPEND[p.k] }} />{p.label}
+            </span>
+            <span className="tabular-nums text-slate-100">{money(m.spent[p.k])}</span>
+          </div>
+        ))}
+        {m.membersSpent > 0.005 && (
+          <p className="text-[11px] text-slate-500 mt-1">Members paid {money(m.membersSpent)} of this themselves and got it back as wallet credit.</p>
+        )}
+        <div className="border-t border-white/5 mt-3 pt-3 flex items-baseline justify-between gap-3">
+          <span className="text-sm text-slate-200">{owed ? `${holder} is owed` : `${holder} is holding`}{isLatest ? '' : ` at end of ${monthLabelOf(month)}`}</span>
+          <span className={`text-xl font-bold tabular-nums ${owed ? 'text-amber-300' : 'text-emerald-400'}`}>{money(Math.abs(m.carriedOut))}</span>
         </div>
         <p className="text-[11px] text-slate-500 mt-1">
-          {owed
-            ? `Spent ${money(-s.holderPosition)} more than members have paid in. It comes back as members top up.`
-            : 'Club money not spent yet, kept for the next court booking.'}
-          {s.membersSpent > 0.005 && ` Members paid ${money(s.membersSpent)} themselves and got it back as wallet credit.`}
+          Running total, carried from month to month. At the start of {monthLabelOf(month)}: {position(m.carriedIn)}.
         </p>
       </Card>
 
-      {s.approvals.length > 0 && (
+      {(m.approvals.length > 0 || m.unapprovedIn > 0.005) && (
         <Card>
-          <SectionTitle title="Who approved the money in" />
-          {s.approvals.map(a => (
+          <SectionTitle title={`Who approved the money in · ${monthLabelOf(month)}`} />
+          {m.approvals.map(a => (
             <div key={a.id} className="flex justify-between gap-3 py-1.5 text-sm border-b border-white/5 last:border-none">
               <span className="text-slate-300 min-w-0">
                 <span className="truncate block">{nameOf(a.id)}</span>
@@ -804,30 +843,11 @@ function ClubFundView({ s, holderName, hoursLeft, money, nameOf, recovery }: {
               <span className="tabular-nums text-emerald-400 flex-shrink-0">{money(a.total)}</span>
             </div>
           ))}
-          {s.unapprovedIn > 0.005 && (
-            <p className="text-[11px] text-slate-500 mt-2">{money(s.unapprovedIn)} of older top-ups has no approver recorded.</p>
+          {m.unapprovedIn > 0.005 && (
+            <p className="text-[11px] text-slate-500 mt-2">{money(m.unapprovedIn)} of top-ups has no approver recorded.</p>
           )}
         </Card>
       )}
-
-      <Card>
-        <SectionTitle title="Where it went" />
-        {s.totalSpent > 0 && (
-          <div className="flex h-2 rounded overflow-hidden bg-white/5 mb-3" aria-hidden="true">
-            {spentParts.map(p => s.spent[p.k] > 0 && (
-              <span key={p.k} style={{ width: `${(s.spent[p.k] / s.totalSpent) * 100}%`, background: SUBJECT_COLOR_SPEND[p.k] }} />
-            ))}
-          </div>
-        )}
-        {spentParts.map(p => (
-          <div key={p.k} className="flex justify-between py-1 text-sm">
-            <span className="flex items-center gap-2 text-slate-300">
-              <span className="w-2 h-2 rounded-full" style={{ background: SUBJECT_COLOR_SPEND[p.k] }} />{p.label}
-            </span>
-            <span className="tabular-nums text-slate-100">{money(s.spent[p.k])}</span>
-          </div>
-        ))}
-      </Card>
 
       <Card>
         <SectionTitle title="Still to be used" />
@@ -840,22 +860,6 @@ function ClubFundView({ s, holderName, hoursLeft, money, nameOf, recovery }: {
           <span className="tabular-nums text-slate-100">{money(s.membersCredit)}</span>
         </div>
       </Card>
-
-      {s.months.length > 0 && (
-        <Card>
-          <SectionTitle title="By month" />
-          {s.months.map(m => (
-            <div key={m.month} className="flex justify-between py-1.5 text-sm border-b border-white/5 last:border-none">
-              <span className="text-slate-300">{monthLabel(m.month)}</span>
-              <span className="tabular-nums text-[12px]">
-                <span className="text-emerald-400">in {money(m.moneyIn)}</span>
-                <span className="text-slate-500"> · </span>
-                <span className="text-red-400">out {money(m.moneyOut)}</span>
-              </span>
-            </div>
-          ))}
-        </Card>
-      )}
     </div>
   );
 }
@@ -975,16 +979,17 @@ export default function FeesTab() {
   const splitCount = playerBalances.filter(p =>
     !p.archived && (!treasurerName || p.name.trim().toLowerCase() !== treasurerName.trim().toLowerCase())).length;
 
+  const fundSpend = useMemo(() => [...courtPaymentsToSpend(courtPayments), ...miscChargesToSpend(miscCharges)], [courtPayments, miscCharges]);
   const summary = useMemo(() => summarizeClubFund({
     topUps,
-    spend: [...courtPaymentsToSpend(courtPayments), ...miscChargesToSpend(miscCharges)],
+    spend: fundSpend,
     balances: playerBalances,
     holderId,
     excludeNames: [holderName, treasurerName],
     lowThreshold: lowBalanceRule(settings).threshold,
     courtHoursRemaining: courtHours.remaining,
     courtRate,
-  }), [topUps, courtPayments, miscCharges, playerBalances, holderId, holderName, treasurerName, settings.low_balance_threshold, courtHours.remaining, courtRate]);
+  }), [topUps, fundSpend, playerBalances, holderId, holderName, treasurerName, settings.low_balance_threshold, courtHours.remaining, courtRate]);
 
   const recovery = useMemo<RecoveryItem[]>(() => {
     const payer = (id: string | null) => (id && id !== holderId ? `paid by ${nameOf(id)}` : '');
@@ -1062,7 +1067,7 @@ export default function FeesTab() {
       {view === 'mine' && <MyWalletView transactions={myTransactions} money={money} myName={currentUser?.name || 'my'} nameOf={nameOf} />}
 
       {view === 'club' && (
-        <ClubFundView s={summary} holderName={holderName} hoursLeft={courtHours.remaining} money={money} nameOf={nameOf} recovery={recovery} />
+        <ClubFundView s={summary} topUps={topUps} spend={fundSpend} holderId={holderId} holderName={holderName} hoursLeft={courtHours.remaining} money={money} nameOf={nameOf} recovery={recovery} />
       )}
 
       {view === 'manage' && canManageFunds && (

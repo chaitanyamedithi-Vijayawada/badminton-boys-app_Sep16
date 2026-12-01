@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   summarizeClubFund, isRealTopUp, courtPaymentsToSpend, miscChargesToSpend,
-  categoryOfMisc, myMonthSummary, sessionsCovered, splitCents, paymentPeriods, purchaseRecovery,
+  categoryOfMisc, myMonthSummary, sessionsCovered, splitCents, paymentPeriods, purchaseRecovery, clubFundMonth,
 } from '../clubFund';
 
 describe('isRealTopUp', () => {
@@ -192,5 +192,38 @@ describe('purchaseRecovery', () => {
     expect(rows.map(r => r.id)).toEqual(['b', 'a']);
     expect(rows[0]).toMatchObject({ category: 'birdies', charged: 160, players: 28, stillToRecover: 0 });
     expect(rows[1]).toMatchObject({ charged: 36.48, players: 24, stillToRecover: 1.6 });
+  });
+});
+
+describe('clubFundMonth', () => {
+  const topUps = [
+    { amount: 500, created_at: '2026-10-05T18:00:00Z', approved_by: 'a1', method: 'cash' },
+    { amount: 300, created_at: '2026-11-03T18:00:00Z', approved_by: 'a1', method: 'interac' },
+    { amount: 100, created_at: '2026-11-20T18:00:00Z' },
+    { amount: 40, created_at: '2026-11-21T18:00:00Z', note: 'Reversal Credit' },
+    { amount: 200, created_at: '2026-12-01T18:00:00Z' },
+  ];
+  const spend = [
+    { category: 'courts' as const, amount: 840, date: '2026-10-01', paid_by: null },
+    { category: 'birdies' as const, amount: 60, date: '2026-11-10', paid_by: null },
+    { category: 'other' as const, amount: 25, date: '2026-11-12', paid_by: 'm1' },
+  ];
+
+  it('shows only that month, with the running position carried in and out', () => {
+    const m = clubFundMonth({ topUps, spend, holderId: 'h', month: '2026-11' });
+    expect(m.moneyIn).toBe(400);
+    expect(m.spent).toEqual({ courts: 0, birdies: 60, other: 25 });
+    expect(m.totalSpent).toBe(85);
+    expect(m.membersSpent).toBe(25);
+    expect(m.carriedIn).toBe(-340);
+    expect(m.carriedOut).toBe(0);
+    expect(m.approvals).toEqual([{ id: 'a1', total: 300, cash: 0, count: 1 }]);
+    expect(m.unapprovedIn).toBe(100);
+  });
+
+  it('ends the latest month at the all-time position', () => {
+    const all = summarizeClubFund({ topUps, spend, balances: [], holderId: 'h', courtHoursRemaining: 0, courtRate: 0 });
+    const dec = clubFundMonth({ topUps, spend, holderId: 'h', month: '2026-12' });
+    expect(dec.carriedOut).toBe(all.holderPosition);
   });
 });
