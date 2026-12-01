@@ -32,7 +32,7 @@ export interface SpendRow {
   note?: string | null;
 }
 
-export interface MemberBalance { id: string; name: string; balance: number }
+export interface MemberBalance { id: string; name: string; balance: number; archived?: boolean | null }
 
 export interface MonthRow { month: string; moneyIn: number; moneyOut: number }
 
@@ -138,7 +138,8 @@ export function summarizeClubFund(input: {
   const members = input.balances.filter(b => !exclude.has(b.name.trim().toLowerCase()));
   const membersCredit = round2(members.reduce((s, b) => s + b.balance, 0));
   const low = input.lowThreshold ?? 0;
-  const lowCount = members.filter(b => b.balance < low).length;
+  // Same rule as the Players tab and reminder emails: archived players left out, whole cents.
+  const lowCount = members.filter(b => !b.archived && Math.round(b.balance * 100) / 100 < low).length;
 
   const monthMap = new Map<string, MonthRow>();
   const bucket = (m: string) => {

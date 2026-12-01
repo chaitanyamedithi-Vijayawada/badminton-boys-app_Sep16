@@ -78,6 +78,10 @@ npm test           # vitest, all tests must pass
   `adjustment` credit. Fund holder position = money in − what they paid.
   Birdie/other costs split across active players except the `settings.treasurer`
   account. Other members' balances are shown to admins only.
+  "Running low" is one rule everywhere (`src/lib/lowBalance.ts`, same as the
+  reminder emails): `settings.low_balance_threshold` (default $10), archived
+  players, fund holder and treasurer left out. `min_vote_balance` is separate:
+  it blocks RSVPs.
 - **Extra-session charges have no `session_id`**; they're matched by note:
   `Extra Session — <title> · <date>`.
 - **Confirm/reject of payments and transfers** must only act on rows still

@@ -10,6 +10,7 @@ import {
   type ClubFundSummary, type SpendCategory,
 } from '../lib/clubFund';
 import PayCard from '../components/wallet/PayCard';
+import { lowBalanceRule } from '../lib/lowBalance';
 import LedgerExport, { downloadCsv } from '../components/LedgerExport';
 import { buildLedgerCsv } from '../lib/ledgerCsv';
 
@@ -980,7 +981,7 @@ export default function FeesTab() {
     balances: playerBalances,
     holderId,
     excludeNames: [holderName, treasurerName],
-    lowThreshold: parseFloat(settings.low_balance_threshold || '') || 15,
+    lowThreshold: lowBalanceRule(settings).threshold,
     courtHoursRemaining: courtHours.remaining,
     courtRate,
   }), [topUps, courtPayments, miscCharges, playerBalances, holderId, holderName, treasurerName, settings.low_balance_threshold, courtHours.remaining, courtRate]);
