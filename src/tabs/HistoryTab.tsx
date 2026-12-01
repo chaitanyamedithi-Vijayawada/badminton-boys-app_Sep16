@@ -21,6 +21,9 @@ function must<T extends { error: { message: string } | null }>(res: T): T {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
+/** 2 → "2", 1.5 → "1.5" (no trailing zeros). */
+const fmtHours = (h: number) => String(Math.round(h * 100) / 100);
+
 const LEVEL_LABELS: Record<GuestLevel, string> = { E: 'Experienced', I: 'Intermediate', B: 'Beginner' };
 const LEVEL_COLORS: Record<GuestLevel, string> = {
   E: 'bg-emerald-900/50 text-emerald-400 border-emerald-700/40',
@@ -855,9 +858,15 @@ export default function HistoryTab() {
             </span>
           ))}
           {session.isDeducted && (
-            <span className="text-xs font-semibold ml-1 px-2 py-0.5 rounded-full bg-purple-900/30 text-purple-400 border border-purple-700/30">
-              ⏱ {session.courts.length * session.hours} hrs
-            </span>
+            <>
+              {/* Session length and court-hours (courts × length) shown separately. */}
+              <span className="text-xs font-semibold ml-1 px-2 py-0.5 rounded-full bg-purple-900/30 text-purple-400 border border-purple-700/30">
+                ⏱ {fmtHours(session.hours)} {session.hours === 1 ? 'hr' : 'hrs'}
+              </span>
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-purple-900/30 text-purple-400 border border-purple-700/30">
+                {fmtHours(session.courts.length * session.hours)} court-hours
+              </span>
+            </>
           )}
       </div>
 
@@ -1040,9 +1049,15 @@ export default function HistoryTab() {
             </span>
           ))}
           {session.isDeducted && (
-            <span className="text-xs font-semibold ml-1 px-2 py-0.5 rounded-full bg-violet-900/30 text-violet-400 border border-violet-700/30">
-              ⏱ {session.courts.length * session.sessionHours} hrs
-            </span>
+            <>
+              {/* Session length and court-hours (courts × length) shown separately. */}
+              <span className="text-xs font-semibold ml-1 px-2 py-0.5 rounded-full bg-violet-900/30 text-violet-400 border border-violet-700/30">
+                ⏱ {fmtHours(session.sessionHours)} {session.sessionHours === 1 ? 'hr' : 'hrs'}
+              </span>
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-violet-900/30 text-violet-400 border border-violet-700/30">
+                {fmtHours(session.courts.length * session.sessionHours)} court-hours
+              </span>
+            </>
           )}
           {isAdmin && !compact && session.isDeducted && editingCourtsFor !== session.key && (
             <button
