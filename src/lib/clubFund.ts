@@ -187,6 +187,78 @@ export function summarizeClubFund(input: {
   };
 }
 
+export interface ClubFundMonth {
+  month: string;
+  /** Real top-ups received this month. */
+  moneyIn: number;
+  spent: Record<SpendCategory, number>;
+  totalSpent: number;
+  /** Spending this month paid by other members (credited to their wallets). */
+  membersSpent: number;
+  /** Fund holder's running position going into this month and at its end (not reset monthly). */
+  carriedIn: number;
+  carriedOut: number;
+  approvals: ApproverRow[];
+  unapprovedIn: number;
+}
+
+/**
+ * One month of the Club Fund: what came in, what went out, and the fund
+ * holder's running position carried into and out of that month.
+ */
+export function clubFundMonth(input: {
+  topUps: TopUpRow[];
+  spend: SpendRow[];
+  holderId?: string | null;
+  month: string;
+  /** Month key of a date; pass one that uses the club's time zone. */
+  keyOf?: (d: string) => string;
+}): ClubFundMonth {
+  const keyOf = input.keyOf ?? monthOf;
+  const real = input.topUps.filter(isRealTopUp);
+  const byHolder = (r: SpendRow) => !r.paid_by || (input.holderId != null && r.paid_by === input.holderId);
+  let before = 0, moneyIn = 0, membersSpent = 0, unapprovedIn = 0;
+  const spent: Record<SpendCategory, number> = { courts: 0, birdies: 0, other: 0 };
+  const byApprover = new Map<string, ApproverRow>();
+  for (const t of real) {
+    const a = Number(t.amount);
+    const k = keyOf(t.created_at);
+    if (k < input.month) before += a;
+    if (k !== input.month) continue;
+    moneyIn += a;
+    if (!t.approved_by) { unapprovedIn += a; continue; }
+    let row = byApprover.get(t.approved_by);
+    if (!row) { row = { id: t.approved_by, total: 0, cash: 0, count: 0 }; byApprover.set(t.approved_by, row); }
+    row.total += a;
+    row.count += 1;
+    if (t.method === 'cash') row.cash += a;
+  }
+  let holderThisMonth = 0;
+  for (const r of input.spend) {
+    const k = keyOf(r.date);
+    const holder = byHolder(r);
+    if (k < input.month) { if (holder) before -= r.amount; continue; }
+    if (k > input.month) continue;
+    spent[r.category] += r.amount;
+    if (holder) holderThisMonth += r.amount;
+    else membersSpent += r.amount;
+  }
+  (Object.keys(spent) as SpendCategory[]).forEach(k => { spent[k] = round2(spent[k]); });
+  return {
+    month: input.month,
+    moneyIn: round2(moneyIn),
+    spent,
+    totalSpent: round2(spent.courts + spent.birdies + spent.other),
+    membersSpent: round2(membersSpent),
+    carriedIn: round2(before),
+    carriedOut: round2(before + moneyIn - holderThisMonth),
+    approvals: [...byApprover.values()]
+      .map(r => ({ ...r, total: round2(r.total), cash: round2(r.cash) }))
+      .sort((a, b) => b.total - a.total),
+    unapprovedIn: round2(unapprovedIn),
+  };
+}
+
 /** Month summary for one member's own wallet. */
 export function myMonthSummary(
   transactions: { type: string; amount: number; created_at: string; session_id?: string | null }[],
