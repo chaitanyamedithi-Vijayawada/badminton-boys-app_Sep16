@@ -687,7 +687,11 @@ function SessionCard({ day }: { day: Day }) {
       {/* Progress bar */}
       <div className="mb-3" style={{ overflow: 'visible', position: 'relative' }}>
         <div className="flex justify-between text-xs text-slate-400 mb-1">
-          <span>{goingCount} going</span>
+          {/* Accepted players only; anyone beyond capacity is shown as waiting. */}
+          <span>
+            {acceptedCount} confirmed
+            {waitlist.waitlisted.length > 0 && <span className="text-amber-400"> · {waitlist.waitlisted.length} waiting</span>}
+          </span>
           <span>Max {maxCapacity}</span>
         </div>
         <div className="progress-bar-wrap" style={{ position: 'relative', overflow: 'visible' }}>
