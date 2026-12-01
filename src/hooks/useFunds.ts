@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { loadPlayerBalances } from '../lib/balances';
+import { fetchAllRows } from '../lib/fetchAll';
 
 const COURT_HOURS_ALERT_THRESHOLD = 20;
 
@@ -90,19 +92,21 @@ export function useFunds(currentUser: CurrentUser | null) {
   // ── Fetchers ───────────────────────────────────────────────
 
   const fetchFundBalance = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('transactions')
-      .select('amount');
+    const { map, error } = await loadPlayerBalances();
     if (error) throw error;
-    setFundBalance(data.reduce((sum, t) => sum + Number(t.amount), 0));
+    setFundBalance(Object.values(map).reduce((sum, b) => sum + b.balance, 0));
   }, []);
 
   const fetchFundTrend = useCallback(async () => {
-    const { data } = await supabase
-      .from('transactions')
-      .select('amount, created_at')
-      .order('created_at', { ascending: true });
-    if (!data) return;
+    const { data, error } = await fetchAllRows<{ amount: number; created_at: string }>(
+      (from, to) => supabase
+        .from('transactions')
+        .select('amount, created_at')
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+    if (error) return;
     // Group by date, compute running balance
     const dayMap: Record<string, number> = {};
     let running = 0;
@@ -121,26 +125,14 @@ export function useFunds(currentUser: CurrentUser | null) {
       .order('name');
     if (pErr) throw pErr;
 
-    const { data: txns, error: tErr } = await supabase
-      .from('transactions')
-      .select('player_id, amount');
+    const { map, error: tErr } = await loadPlayerBalances();
     if (tErr) throw tErr;
-
-    const map: Record<string, number> = {};
-    const recv: Record<string, number> = {};
-    const pay: Record<string, number> = {};
-    txns.forEach((t: { player_id: string; amount: number }) => {
-      const amt = Number(t.amount);
-      map[t.player_id] = (map[t.player_id] || 0) + amt;
-      if (amt >= 0) recv[t.player_id] = (recv[t.player_id] || 0) + amt;
-      else          pay[t.player_id]  = (pay[t.player_id]  || 0) - amt; // store as positive
-    });
 
     setPlayerBalances(players.map((p: { id: string; name: string }) => ({
       ...p,
-      balance: map[p.id] ?? 0,
-      receivables: recv[p.id] ?? 0,
-      payables: pay[p.id] ?? 0,
+      balance: map[p.id]?.balance ?? 0,
+      receivables: map[p.id]?.receivables ?? 0,
+      payables: map[p.id]?.payables ?? 0,
     })));
   }, []);
 
