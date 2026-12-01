@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { loadPlayerBalances } from '../lib/balances';
 import { fetchAllRows } from '../lib/fetchAll';
+import { splitCents } from '../lib/clubFund';
 
 const COURT_HOURS_ALERT_THRESHOLD = 20;
 
@@ -360,7 +361,7 @@ export function useFunds(currentUser: CurrentUser | null) {
     const { error } = await supabase.from('transactions').insert({
       player_id: playerId,
       type: 'adjustment',
-      amount: Math.abs(amount),
+      amount: Math.round(Math.abs(amount) * 100) / 100,
       note: `Paid for the club — ${what}`,
       ...(miscChargeId ? { misc_charge_id: miscChargeId } : {}),
     });
@@ -381,13 +382,16 @@ export function useFunds(currentUser: CurrentUser | null) {
     const count = sharing.length;
     if (count === 0) throw new Error('No players to share the cost');
 
-    const perPlayer = totalAmount / count;
+    // Whole cents that add up to exactly the total, so no balance ever
+    // carries a fraction of a cent. Sorted by name so the order is stable.
+    sharing.sort((a, b) => a.name.localeCompare(b.name));
+    const shares = splitCents(totalAmount, count);
 
     const { data: mc, error: mcErr } = await supabase
       .from('misc_charges')
       .insert({
-        total_amount: totalAmount,
-        per_player_amount: perPlayer,
+        total_amount: Math.round(totalAmount * 100) / 100,
+        per_player_amount: shares[count - 1],
         note,
         category,
         paid_by: paidBy ?? null,
@@ -397,10 +401,10 @@ export function useFunds(currentUser: CurrentUser | null) {
       .single();
     if (mcErr) throw mcErr;
 
-    const txns = sharing.map(p => ({
+    const txns = sharing.map((p, i) => ({
       player_id: p.id,
       type: 'misc_charge',
-      amount: -perPlayer,
+      amount: -shares[i],
       misc_charge_id: mc.id,
       note,
     }));
@@ -450,16 +454,18 @@ export function useFunds(currentUser: CurrentUser | null) {
     if (pErr) throw pErr;
     if (!matched.length) throw new Error('No matching players found in players table');
 
-    const perPlayer = matched.length > 0
-      ? Number(session.total_cost) / matched.length
-      : Number(session.per_person);
+    // Whole-cent shares that add up to exactly the session cost.
+    const sortedMatched = [...matched].sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name));
+    const shares = Number(session.total_cost) > 0
+      ? splitCents(Number(session.total_cost), sortedMatched.length)
+      : sortedMatched.map(() => Math.round(Number(session.per_person) * 100) / 100);
 
-    const txns = matched.map((p: { id: string; name: string }) => ({
+    const txns = sortedMatched.map((p: { id: string; name: string }, i: number) => ({
       player_id: p.id,
       type: 'match_charge',
-      amount: -perPlayer,
+      amount: -shares[i],
       session_id: String(sessionId),
-      note: `Match — ${session.session_date} · ${matched.length} players · $${perPlayer.toFixed(2)} each`,
+      note: `Match — ${session.session_date} · ${sortedMatched.length} players · $${shares[i].toFixed(2)} each`,
     }));
 
     const { error: tErr } = await supabase.from('transactions').insert(txns);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   summarizeClubFund, isRealTopUp, courtPaymentsToSpend, miscChargesToSpend,
-  categoryOfMisc, myMonthSummary, sessionsCovered,
+  categoryOfMisc, myMonthSummary, sessionsCovered, splitCents,
 } from '../clubFund';
 
 describe('isRealTopUp', () => {
@@ -108,5 +108,23 @@ describe('my wallet helpers', () => {
     expect(sessionsCovered(30, txns)).toEqual({ count: 2, typical: 12 });
     expect(sessionsCovered(-5, txns)).toBeNull();
     expect(sessionsCovered(30, [])).toBeNull();
+  });
+});
+
+describe('splitCents', () => {
+  const cents = (xs: number[]) => xs.reduce((s, x) => s + Math.round(x * 100), 0);
+  it('adds up to exactly the total, in whole cents', () => {
+    for (const [total, n] of [[160, 28], [38.08, 26], [19.5, 28], [100, 3], [0.01, 4], [217.58, 27]] as const) {
+      const shares = splitCents(total, n);
+      expect(shares).toHaveLength(n);
+      expect(cents(shares)).toBe(Math.round(total * 100));
+      shares.forEach(s => expect(Math.round(s * 100) / 100).toBe(s));
+      expect(Math.max(...shares) - Math.min(...shares)).toBeLessThanOrEqual(0.0100001);
+    }
+  });
+  it('gives the leftover cents to the first shares', () => {
+    expect(splitCents(100, 3)).toEqual([33.34, 33.33, 33.33]);
+    expect(splitCents(160, 28).filter(s => s === 5.72)).toHaveLength(12);
+    expect(splitCents(5, 0)).toEqual([]);
   });
 });

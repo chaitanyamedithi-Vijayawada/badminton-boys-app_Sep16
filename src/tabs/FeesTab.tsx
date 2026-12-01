@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, Lock } from 'lucide-react';
+import { AlertCircle, Download, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getClubTimeZone } from '../lib/cutoff';
 import { useFunds } from '../hooks/useFunds';
@@ -9,6 +9,8 @@ import {
   type ClubFundSummary, type SpendCategory,
 } from '../lib/clubFund';
 import PayCard from '../components/wallet/PayCard';
+import LedgerExport, { downloadCsv } from '../components/LedgerExport';
+import { buildLedgerCsv } from '../lib/ledgerCsv';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -779,8 +781,16 @@ function ClubFundView({ s, holderName, hoursLeft, money }: {
 
 // ── My Wallet: balance, pay, this month, history ──────────────────────────────
 
-function MyWalletView({ transactions, money }: { transactions: Transaction[]; money: (n: number) => string }) {
+function MyWalletView({ transactions, money, myName }: { transactions: Transaction[]; money: (n: number) => string; myName: string }) {
   const [showAll, setShowAll] = useState(false);
+  // Your own history as a spreadsheet, with a running balance column.
+  const exportMine = () => {
+    const csv = buildLedgerCsv(transactions.map(t => ({
+      created_at: t.created_at, player_name: myName, type: t.type, amount: Number(t.amount), note: t.note ?? '',
+    })));
+    const slug = myName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'my';
+    downloadCsv(`${slug}-wallet_${new Date().toLocaleDateString('en-CA')}.csv`, csv);
+  };
   // This month, or the latest month with activity early in a new month.
   const nowMonth = monthKeyOf(new Date().toISOString());
   const thisMonth = transactions.some(t => monthKeyOf(t.created_at) === nowMonth) || transactions.length === 0
@@ -799,7 +809,14 @@ function MyWalletView({ transactions, money }: { transactions: Transaction[]; mo
         )}
       </Card>
       <Card>
-        <SectionTitle title="History" />
+        <div className="flex items-start justify-between gap-2">
+          <SectionTitle title="History" />
+          {transactions.length > 0 && (
+            <button onClick={exportMine} className="flex items-center gap-1 text-[11px] font-semibold text-slate-300 border border-white/10 rounded-lg px-2 py-1 bg-transparent cursor-pointer">
+              <Download size={12} /> CSV
+            </button>
+          )}
+        </div>
         {transactions.length === 0 && <p className="text-gray-500 text-sm text-center py-2">Nothing yet</p>}
         {list.map(t => {
           const { label, color } = classifySubject(t);
@@ -922,7 +939,7 @@ export default function FeesTab() {
         ))}
       </div>
 
-      {view === 'mine' && <MyWalletView transactions={myTransactions} money={money} />}
+      {view === 'mine' && <MyWalletView transactions={myTransactions} money={money} myName={currentUser?.name || 'my'} />}
 
       {view === 'club' && (
         <ClubFundView s={summary} holderName={holderName} hoursLeft={courtHours.remaining} money={money} />
@@ -955,6 +972,7 @@ export default function FeesTab() {
             onTopUp={setTopUpTarget}
           />
           <AdjustmentsSection adjustments={allAdjustments} />
+          <LedgerExport playerBalances={playerBalances} />
         </>
       )}
       {topUpTarget && (

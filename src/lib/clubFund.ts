@@ -182,3 +182,16 @@ export function sessionsCovered(balance: number, transactions: { type: string; a
 }
 
 function round2(n: number): number { return Math.round(n * 100) / 100; }
+
+/**
+ * Split a total into `count` shares in whole cents that add up to exactly the
+ * total. The first shares get the leftover cents, so $160 across 28 is
+ * 12 × $5.72 + 16 × $5.71 = $160.00 (never $159.99 or $160.01).
+ */
+export function splitCents(total: number, count: number): number[] {
+  if (count <= 0) return [];
+  const cents = Math.round(total * 100);
+  const base = Math.floor(cents / count);
+  const extra = cents - base * count;
+  return Array.from({ length: count }, (_, i) => (base + (i < extra ? 1 : 0)) / 100);
+}
