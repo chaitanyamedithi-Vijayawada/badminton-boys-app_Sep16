@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import { readPlayDays, playDayFor, formatTimeRange } from "../_shared/schedule.ts";
+import { readPaymentConfig } from "../_shared/payments.ts";
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -68,16 +69,17 @@ Deno.serve(async (req: Request) => {
       if (p.email) nameToEmail[p.name] = p.email;
     });
 
-    const { data: allTxns } = await supabase.from('transactions').select('player_id, amount');
+    // One row per player from the player_balances view (a plain select of
+    // transactions stops at 1,000 rows and showed wrong balances).
+    const { data: balRows, error: balErr } = await supabase.from('player_balances').select('player_id, balance');
+    if (balErr) throw balErr;
     const balanceMap: Record<string, number> = {};
-    (allTxns ?? []).forEach((t: { player_id: string | number | null; amount: number }) => {
-      if (t.player_id != null) {
-        const k = String(t.player_id);
-        balanceMap[k] = (balanceMap[k] ?? 0) + Number(t.amount);
-      }
+    (balRows ?? []).forEach((b: { player_id: string | number | null; balance: number }) => {
+      if (b.player_id != null) balanceMap[String(b.player_id)] = Number(b.balance);
     });
 
     const results: Record<string, unknown>[] = [];
+    const payMode = readPaymentConfig(settings).mode;
 
     for (const cs of pending) {
       const day: string = cs.day;
@@ -99,6 +101,22 @@ Deno.serve(async (req: Request) => {
         continue;
       }
 
+      // What each player was actually charged for this session (club payment
+      // rules can mean a fixed price, no guest charge, or no charge at all).
+      const { data: sessionTxns } = await supabase
+        .from('transactions').select('player_id, amount')
+        .eq('session_id', String(cs.id)).eq('type', 'match_charge');
+      const chargedById: Record<string, number> = {};
+      (sessionTxns ?? []).forEach((t: { player_id: string | number | null; amount: number }) => {
+        if (t.player_id != null) chargedById[String(t.player_id)] = (chargedById[String(t.player_id)] ?? 0) - Number(t.amount);
+      });
+      // Finalize writes the session row first and its charges a moment later.
+      // If the charges aren't there yet, leave it for the next run.
+      if (payMode !== 'off' && sessionPlayers.length > 0 && (sessionTxns ?? []).length === 0) {
+        results.push({ session_id: cs.id, day, skipped: 'charges_not_written_yet' });
+        continue;
+      }
+
       // Atomically CLAIM this session BEFORE sending. session_emails_sent has a
       // PRIMARY KEY on session_id, so when the finalize trigger and the cron
       // both fire in the same minute, only ONE wins this insert — the other
@@ -117,12 +135,13 @@ Deno.serve(async (req: Request) => {
       let sent = 0;
       let failed = 0;
 
-      for (const name of sessionPlayers) {
+      // A club with payments off gets no charge emails.
+      for (const name of payMode === 'off' ? [] : sessionPlayers) {
         const email = nameToEmail[name];
         if (!email) continue;
         eligible++;
         const guestCount = sessionGuests.filter(g => g.brought_by === name).length;
-        const totalDeducted = perPerson * (1 + guestCount);
+        const totalDeducted = Math.round((chargedById[nameToId[name]] ?? 0) * 1000) / 1000;
         const newBalance = balanceMap[nameToId[name]] ?? 0;
         const oldBalance = newBalance + totalDeducted;
 

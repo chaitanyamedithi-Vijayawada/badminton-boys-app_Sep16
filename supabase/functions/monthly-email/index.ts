@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { getCaller, isTrustedAdmin } from "../_shared/security.ts";
+import { pageAll } from "../_shared/pageAll.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -48,10 +49,13 @@ Deno.serve(async (req: Request) => {
 
     // Current balance is derived from the transactions ledger (the live source of
     // truth), NOT the legacy wallets table. balance = sum of every transaction.
-    const { data: priorTxRaw } = await supabase
+    // Paged: a plain select stops at 1,000 rows and under-counts balances.
+    const priorTxRaw = await pageAll<{ player_id: string; amount: number }>((from, to) => supabase
       .from("transactions")
       .select("player_id, amount")
-      .lt("created_at", firstOfLastMonth.toISOString());
+      .lt("created_at", firstOfLastMonth.toISOString())
+      .order("id", { ascending: true })
+      .range(from, to));
 
     const priorSumByPlayer: Record<string, number> = {};
     (priorTxRaw ?? []).forEach((tx: { player_id: string; amount: number }) => {

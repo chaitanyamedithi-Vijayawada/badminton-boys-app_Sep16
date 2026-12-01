@@ -14,6 +14,7 @@ import {
   readCourtSettings, readSettings, type PlayerBalance,
 } from "./logic.ts";
 import { refuseUnlessTrusted } from "../_shared/security.ts";
+import { readPaymentConfig } from "../_shared/payments.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const supabase = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
@@ -69,12 +70,16 @@ Deno.serve(async (req: Request) => {
     const map: Record<string, string> = {};
     (settingRows ?? []).forEach((r: { key: string; value: string }) => { map[r.key] = r.value; });
     const settings = readSettings(map);
+    // Club payment mode (Admin → Payments): no reminders when payments are off.
+    const payMode = readPaymentConfig(map).mode;
+    if (payMode === 'off') settings.enabled = false;
     const courtSettings = readCourtSettings(map);
     const recipientName = map.payment_recipient_name || "an admin";
 
     const [players, txs, past, payments, sessions] = await Promise.all([
       supabase.from("players").select("id, name, email, archived, role"),
-      supabase.from("transactions").select("player_id, amount"),
+      // One row per player; a plain select of transactions stops at 1,000 rows.
+      supabase.from("player_balances").select("player_id, balance"),
       supabase.from("low_balance_reminders").select("player_id, last_sent_at"),
       supabase.from("court_payments").select("hours_purchased, paid_at"),
       supabase.from("completed_sessions").select("courts_count, session_hours, created_at"),
@@ -83,8 +88,8 @@ Deno.serve(async (req: Request) => {
 
     // ── 1. Low balances ──────────────────────────────────────────────────────
     const sums: Record<string, number> = {};
-    (txs.data ?? []).forEach((t: { player_id: string; amount: number }) => {
-      sums[t.player_id] = (sums[t.player_id] ?? 0) + Number(t.amount);
+    (txs.data ?? []).forEach((b: { player_id: string; balance: number }) => {
+      sums[b.player_id] = Number(b.balance);
     });
     const balances: PlayerBalance[] = (players.data ?? []).map(
       (p: { id: string; name: string; email: string | null; archived: boolean | null }) => ({
@@ -92,6 +97,8 @@ Deno.serve(async (req: Request) => {
       }),
     );
     const plan = planReminders(balances, past.data ?? [], settings);
+    // Pay per session: only remind players who actually owe money.
+    if (payMode === "per_session") plan.toRemind = plan.toRemind.filter(p => p.balance < 0);
 
     // ── 2. Court hours ───────────────────────────────────────────────────────
     const remainingHours = Math.round(
@@ -130,7 +137,7 @@ Deno.serve(async (req: Request) => {
         await supabase.from("low_balance_reminders").delete().in("player_id", plan.toReset);
       }
       for (const p of plan.toRemind) {
-        const { title, body } = pushText(p, recipientName);
+        const { title, body } = pushText(p, recipientName, payMode === 'per_session' ? 'per_session' : 'wallet');
         // One push per player (OR-combined tag filters did not deliver).
         const pushed = await callFunction("send-notification", {
           headings: { en: title },

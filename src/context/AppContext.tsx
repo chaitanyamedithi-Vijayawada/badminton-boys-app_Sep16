@@ -11,6 +11,7 @@ import { COLORS, makeInitials, getUpcomingSessionWeekKey, getCompletedWeekKey, p
 import { getPacificNow, isExtraSessionEnded, applyClubSchedule, getPlayDays, getPlayDay, defaultSessionHours } from '../lib/cutoff';
 import { sessionEndAt, sessionDateForWeek, sessionDateStringForWeek, formatTimeRange, type PlayDay } from '../lib/schedule';
 import { computeSessionCost, computePerPerson, computeFinalizeCharges, computeAdjustedCharges } from '../lib/sessionMath';
+import { readPaymentConfig, applyPaymentRules } from '../lib/payments';
 import { notifySessionComplete, sendSessionEmail, registerPlayerForNotifications } from '../lib/notifications';
 import { computeWaitlist, type Attendee } from '../lib/waitlist';
 import type {
@@ -804,9 +805,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
 
       // Player-hours model — pure math lives in lib/sessionMath (unit-tested).
-      const { playerCharges, guestCharges } = computeFinalizeCharges({
-        goingPlayers, guests, hoursMap, totalCost,
-      });
+      // Club payment rules (Admin → Payments): off / fixed price / guests in person.
+      const { playerCharges, guestCharges } = applyPaymentRules(
+        readPaymentConfig(settings),
+        computeFinalizeCharges({ goingPlayers, guests, hoursMap, totalCost }),
+      );
 
       const ledgerTxns: Record<string, unknown>[] = [];
 
@@ -1393,26 +1396,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const txns: Record<string, unknown>[] = [];
 
-    goingNames.forEach(name => {
+    // Club payment rules (Admin → Payments): off / fixed price / guests in person.
+    const extraCharges = applyPaymentRules(readPaymentConfig(settings), {
+      playerCharges: goingNames.map(name => ({ name, amount: perPerson })),
+      guestCharges: guests.filter(g => g.brought_by).map(g => ({ host: g.brought_by as string, guest: g.name, amount: perPerson })),
+    });
+
+    extraCharges.playerCharges.forEach(({ name, amount }) => {
       const playerId = nameToId[name];
       if (playerId) txns.push({
         player_id: playerId,
         type: 'match_charge',
-        amount: -perPerson,
+        amount: -amount,
         note: `Extra Session — ${session.title} · ${sessionDate}`,
       });
     });
 
-    guests.forEach(g => {
-      if (g.brought_by) {
-        const hostId = nameToId[g.brought_by];
-        if (hostId) txns.push({
-          player_id: hostId,
-          type: 'match_charge',
-          amount: -perPerson,
-          note: `Guest Charge — ${g.name} hosted by ${g.brought_by} · Extra Session ${session.title} · ${sessionDate}`,
-        });
-      }
+    extraCharges.guestCharges.forEach(({ host, guest, amount }) => {
+      const hostId = nameToId[host];
+      if (hostId) txns.push({
+        player_id: hostId,
+        type: 'match_charge',
+        amount: -amount,
+        note: `Guest Charge — ${guest} hosted by ${host} · Extra Session ${session.title} · ${sessionDate}`,
+      });
     });
 
     if (txns.length > 0) {
@@ -1422,7 +1429,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await loadExtraSessions();
     await loadWallets();
     showToast(`"${session.title}" finalized — use "Send emails" to notify players.`);
-  }, [extraSessions, extraSessionRsvps, ratePerCourt, players, loadExtraSessions, loadWallets, showToast]);
+  }, [extraSessions, extraSessionRsvps, ratePerCourt, players, settings, loadExtraSessions, loadWallets, showToast]);
 
   // ── Bootstrap ────────────────────────────────────────────────────────────────
   const bootstrapped = useRef(false);

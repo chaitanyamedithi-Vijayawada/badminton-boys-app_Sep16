@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import { readTimeZone } from "../_shared/schedule.ts";
+import { readPaymentConfig, applyPaymentRules, PAYMENT_SETTING_KEYS } from "../_shared/payments.ts";
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -59,6 +60,14 @@ Deno.serve(async (req: Request) => {
     }
 
     const results: string[] = [];
+
+    // Club payment rules (Admin → Payments), same as the app.
+    const { data: payRows } = await supabase
+      .from('settings').select('key, value')
+      .in('key', [...PAYMENT_SETTING_KEYS, 'payment_recipient_email', 'payment_recipient_name']);
+    const payMap: Record<string, string> = {};
+    (payRows ?? []).forEach((r: { key: string; value: string }) => { payMap[r.key] = r.value; });
+    const payConfig = readPaymentConfig(payMap);
 
     for (const session of sessions) {
       // Only finalize once the session has actually ended (Pacific) + a 2h buffer.
@@ -168,25 +177,27 @@ Deno.serve(async (req: Request) => {
 
       // 7. Build + insert transactions
       const txns: Record<string, unknown>[] = [];
-      goingNames.forEach(name => {
+      const charges = applyPaymentRules(payConfig, {
+        playerCharges: goingNames.map(name => ({ name, amount: perPerson })),
+        guestCharges: guests.filter(g => g.brought_by).map(g => ({ host: g.brought_by, guest: g.name, amount: perPerson })),
+      });
+      charges.playerCharges.forEach(({ name, amount }) => {
         const playerId = nameToId[name];
         if (playerId) txns.push({
           player_id: playerId,
           type: 'match_charge',
-          amount: -perPerson,
+          amount: -amount,
           note: `Extra Session — ${session.title} · ${sessionDate}`,
         });
       });
-      guests.forEach(g => {
-        if (g.brought_by) {
-          const hostId = nameToId[g.brought_by];
-          if (hostId) txns.push({
-            player_id: hostId,
-            type: 'match_charge',
-            amount: -perPerson,
-            note: `Guest Charge — ${g.name} hosted by ${g.brought_by} · Extra Session ${session.title} · ${sessionDate}`,
-          });
-        }
+      charges.guestCharges.forEach(({ host, guest, amount }) => {
+        const hostId = nameToId[host];
+        if (hostId) txns.push({
+          player_id: hostId,
+          type: 'match_charge',
+          amount: -amount,
+          note: `Guest Charge — ${guest} hosted by ${host} · Extra Session ${session.title} · ${sessionDate}`,
+        });
       });
 
       if (txns.length > 0) {
@@ -195,27 +206,31 @@ Deno.serve(async (req: Request) => {
       }
 
       // 8. Fetch updated balances for email
-      const { data: updatedTxns } = await supabase
-        .from('transactions')
-        .select('player_id, amount');
+      // player_balances view: a plain select of transactions stops at 1,000 rows.
+      const { data: balRows } = await supabase
+        .from('player_balances')
+        .select('player_id, balance');
 
       const balanceMap: Record<string, number> = {};
-      (updatedTxns ?? []).forEach((t: { player_id: string; amount: number }) => {
-        balanceMap[t.player_id] = (balanceMap[t.player_id] || 0) + Number(t.amount);
+      (balRows ?? []).forEach((b: { player_id: string; balance: number }) => {
+        balanceMap[b.player_id] = Number(b.balance);
       });
 
       // 9. Send emails to each going player.
       // Name the email by the session's TITLE (and let the real date render),
       // instead of the old hardcoded day:'saturday' that mislabeled every
       // extra-session email as a Saturday session.
-      for (const name of goingNames) {
+      for (const name of payConfig.mode === 'off' ? [] : goingNames) {
         const email = nameToEmail[name];
         if (!email) continue;
 
         const playerId = nameToId[name];
         const newBalance = balanceMap[playerId] ?? 0;
         const guestCount = guests.filter(g => g.brought_by === name).length;
-        const totalDeducted = perPerson * (1 + guestCount);
+        // What was actually charged under the club's payment rules.
+        const totalDeducted =
+          (charges.playerCharges.find(c => c.name === name)?.amount ?? 0) +
+          charges.guestCharges.filter(c => c.host === name).reduce((sum, c) => sum + c.amount, 0);
         const oldBalance = newBalance + totalDeducted;
 
         const emailPayload = {
