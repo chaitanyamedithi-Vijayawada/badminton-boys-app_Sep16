@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import {
   readPaymentConfig, applyPaymentRules, canRsvp, suggestedAmount, payAction, parseMethods,
 } from '../payments';
+import { allocateCents, splitEqually, methodKeyOf } from '../payments';
 
 const charges = {
   playerCharges: [{ name: 'A', amount: 11.35 }, { name: 'B', amount: 5.675 }],
@@ -123,5 +124,34 @@ describe('server copy', () => {
     const app = readFileSync(resolve(root, 'src/lib/payments.ts'), 'utf8');
     const server = readFileSync(resolve(root, 'supabase/functions/_shared/payments.ts'), 'utf8');
     expect(server).toBe(app);
+  });
+});
+
+describe('allocateCents', () => {
+  it('splits by weight in whole cents that add up exactly', () => {
+    expect(allocateCents(45.4, [1, 1, 1])).toEqual([15.14, 15.13, 15.13]);
+    expect(allocateCents(100, [2, 1])).toEqual([66.67, 33.33]);
+    expect(allocateCents(10, [0, 1, 0])).toEqual([0, 10, 0]);
+    expect(allocateCents(10, [])).toEqual([]);
+    expect(allocateCents(0, [1, 2])).toEqual([0, 0]);
+    const s = allocateCents(181.6, Array(26).fill(2));
+    expect(s.reduce((a, b) => a + Math.round(b * 100), 0)).toBe(18160);
+  });
+
+  it('splits an extra session equally, guests charged to their host', () => {
+    const r = splitEqually(45.4, ['A', 'B'], [{ name: 'G', brought_by: 'A' }, { name: 'H' }]);
+    expect(r.playerCharges).toEqual([{ name: 'A', amount: 11.35 }, { name: 'B', amount: 11.35 }]);
+    expect(r.guestCharges).toEqual([{ host: 'A', guest: 'G', amount: 11.35 }]);
+  });
+});
+
+describe('methodKeyOf', () => {
+  it('reads stored labels and keys', () => {
+    expect(methodKeyOf('Interac')).toBe('interac');
+    expect(methodKeyOf('Interac e-Transfer')).toBe('interac');
+    expect(methodKeyOf('Zelle')).toBe('zelle');
+    expect(methodKeyOf('cash')).toBe('cash');
+    expect(methodKeyOf('Cheque')).toBe('other');
+    expect(methodKeyOf(undefined)).toBe('other');
   });
 });

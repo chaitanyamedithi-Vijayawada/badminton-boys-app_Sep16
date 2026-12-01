@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   summarizeClubFund, isRealTopUp, courtPaymentsToSpend, miscChargesToSpend,
-  categoryOfMisc, myMonthSummary, sessionsCovered, splitCents,
+  categoryOfMisc, myMonthSummary, sessionsCovered, splitCents, paymentPeriods, purchaseRecovery,
 } from '../clubFund';
 
 describe('isRealTopUp', () => {
@@ -35,8 +35,8 @@ describe('spend rows', () => {
 describe('summarizeClubFund', () => {
   const base = {
     topUps: [
-      { amount: 100, created_at: '2026-10-22T10:00:00Z', note: 'Payment Deposit Confirmed by Admin' },
-      { amount: 80, created_at: '2026-11-02T10:00:00Z', note: 'Payment Deposit Confirmed by Admin' },
+      { amount: 100, created_at: '2026-10-22T10:00:00Z', note: 'Payment Deposit Confirmed by Admin', approved_by: 'p-holder', method: 'interac' },
+      { amount: 80, created_at: '2026-11-02T10:00:00Z', note: 'Cash', approved_by: 'p-a', method: 'cash' },
       { amount: 9.08, created_at: '2026-11-03T10:00:00Z', note: 'Reversal Credit — Removed from Match' },
     ],
     spend: [
@@ -74,6 +74,16 @@ describe('summarizeClubFund', () => {
     expect(s.membersCount).toBe(2);
     expect(s.lowCount).toBe(1);
     expect(s.unplayedCourtValue).toBe(681);
+  });
+
+  it('groups real top-ups by the admin who approved them', () => {
+    const s = summarizeClubFund(base);
+    expect(s.approvals).toEqual([
+      { id: 'p-holder', total: 100, cash: 0, count: 1 },
+      { id: 'p-a', total: 80, cash: 80, count: 1 },
+    ]);
+    expect(s.unapprovedIn).toBe(0);
+    expect(summarizeClubFund({ ...base, topUps: [{ amount: 20, created_at: '2026-11-01' }] }).unapprovedIn).toBe(20);
   });
 
   it('groups money in and out by month, newest first', () => {
@@ -126,5 +136,61 @@ describe('splitCents', () => {
     expect(splitCents(100, 3)).toEqual([33.34, 33.33, 33.33]);
     expect(splitCents(160, 28).filter(s => s === 5.72)).toHaveLength(12);
     expect(splitCents(5, 0)).toEqual([]);
+  });
+});
+
+describe('paymentPeriods', () => {
+  const payments = [
+    { amount: 0, hours_purchased: 1, paid_at: '2026-11-23' },
+    { amount: 840, hours_purchased: 37, paid_at: '2026-10-31' },
+    { amount: 840, hours_purchased: 37, paid_at: '2026-11-27' },
+  ];
+  const sessions = [
+    { session_date: '2026-10-30', total_cost: 99, courts_count: 3, session_hours: 2 },
+    { session_date: '2026-11-01', total_cost: 136.2, courts_count: 3, session_hours: 2 },
+    { session_date: '2026-11-26', total_cost: 90.8, courts_count: 2, session_hours: 2 },
+    { session_date: '2026-11-27', total_cost: 136.2, courts_count: 3, session_hours: 2 },
+    { session_date: '2026-11-29', total_cost: 90.8, courts_count: 2, session_hours: 2 },
+  ];
+  const topUps = [
+    { amount: 50, created_at: '2026-11-05T10:00:00Z' },
+    { amount: 9.08, created_at: '2026-11-06T10:00:00Z', note: 'Reversal Credit' },
+    { amount: 100, created_at: '2026-11-28T10:00:00Z' },
+  ];
+
+  it('gives each court payment its own period, newest first', () => {
+    const [now, before] = paymentPeriods({ payments, sessions, topUps });
+    expect(now).toMatchObject({
+      paidOn: '2026-11-27', until: null, amount: 840, hours: 37,
+      sessions: 2, sessionsCost: 227, courtHoursUsed: 10, moneyIn: 100, stillToRecover: 613,
+    });
+    expect(before).toMatchObject({
+      paidOn: '2026-10-31', until: '2026-11-27',
+      sessions: 2, sessionsCost: 227, courtHoursUsed: 10, moneyIn: 50,
+    });
+  });
+
+  it('skips hour-only corrections and is empty with no payments', () => {
+    expect(paymentPeriods({ payments: [], sessions, topUps })).toEqual([]);
+    expect(paymentPeriods({ payments, sessions, topUps })).toHaveLength(2);
+  });
+});
+
+describe('purchaseRecovery', () => {
+  it('compares each purchase with what was charged to players', () => {
+    const rows = purchaseRecovery(
+      [
+        { id: 'a', total_amount: 38.08, created_at: '2026-06-13T10:00:00Z', category: 'birdies' },
+        { id: 'b', total_amount: 160, created_at: '2026-10-31T10:00:00Z', note: '10 birdie packs' },
+      ],
+      [
+        ...Array.from({ length: 24 }, () => ({ misc_charge_id: 'a', amount: -1.52 })),
+        ...splitCents(160, 28).map(s => ({ misc_charge_id: 'b', amount: -s })),
+        { misc_charge_id: null, amount: -3 },
+      ],
+    );
+    expect(rows.map(r => r.id)).toEqual(['b', 'a']);
+    expect(rows[0]).toMatchObject({ category: 'birdies', charged: 160, players: 28, stillToRecover: 0 });
+    expect(rows[1]).toMatchObject({ charged: 36.48, players: 24, stillToRecover: 1.6 });
   });
 });

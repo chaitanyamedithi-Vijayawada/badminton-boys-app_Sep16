@@ -39,7 +39,7 @@ describe('filterByDateRange (inclusive)', () => {
 
 describe('buildLedgerCsv', () => {
   const rows: LedgerRow[] = [
-    { created_at: '2026-02-10T00:00:00Z', player_name: 'Bob', type: 'top_up', amount: 50, note: null },
+    { created_at: '2026-02-10T00:00:00Z', player_name: 'Bob', type: 'top_up', amount: 50, note: null, method: 'Cash', approved_by: 'Dee' },
     { created_at: '2026-01-05T00:00:00Z', player_name: 'Ann', type: 'match_charge', amount: -22, note: 'Tue' },
     { created_at: '2026-03-01T00:00:00Z', player_name: 'Ann', type: 'match_charge', amount: -8, note: 'Sat' },
   ];
@@ -47,10 +47,10 @@ describe('buildLedgerCsv', () => {
   it('sorts oldest→newest and maintains a running total', () => {
     const csv = buildLedgerCsv(rows);
     const lines = csv.split('\r\n');
-    expect(lines[0]).toBe('Date,Player,Type,Amount,Running Total,Note');
+    expect(lines[0]).toBe('Date,Player,Type,Amount,Running Total,Method,Approved by,Note');
     // Row order: Ann -22 (Jan) → Bob +50 (Feb) → Ann -8 (Mar)
     expect(lines[1]).toContain('2026-01-05,Ann,Match Charge,-22.00,-22.00');
-    expect(lines[2]).toContain('2026-02-10,Bob,Top-Up,50.00,28.00');
+    expect(lines[2]).toBe('2026-02-10,Bob,Top-Up,50.00,28.00,Cash,Dee,');
     expect(lines[3]).toContain('2026-03-01,Ann,Match Charge,-8.00,20.00');
   });
 

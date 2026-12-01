@@ -5,7 +5,7 @@ import {
   sessionDateForWeek, sessionEndAt, sessionHours as playDayHours, ymd, wallToInstantMs,
   cleanPlayDays, type PlayDay,
 } from "../_shared/schedule.ts";
-import { readPaymentConfig, applyPaymentRules } from "../_shared/payments.ts";
+import { readPaymentConfig, applyPaymentRules, allocateCents } from "../_shared/payments.ts";
 
 // Server-side auto-finalizer for regular weekly sessions (Admin → Play days).
 //
@@ -37,7 +37,6 @@ const SEND_SESSION_EMAILS_URL = `${SUPABASE_URL}/functions/v1/send-session-email
 type Day = string; // a play-day session id: "saturday", "wednesday", "saturday-2", …
 
 // ── Pure money math (verbatim from src/lib/sessionMath.ts) ─────────────────────
-const round3 = (n: number): number => Math.round(n * 1000) / 1000;
 
 interface CourtSplitSegment { courts: number; hours: number; }
 interface CourtSplit { enabled: boolean; segments: CourtSplitSegment[]; }
@@ -84,7 +83,7 @@ function computeSessionCost(input: {
   return { totalCost: courtsCount * perHourPerCourt * sessionHours, effectiveCourtsCount: courtsCount, effectiveSessionHours: sessionHours };
 }
 function computePerPerson(totalCost: number, totalPeople: number): number {
-  return totalPeople > 0 ? round3(totalCost / totalPeople) : 0;
+  return totalPeople > 0 ? Math.round((totalCost / totalPeople) * 100) / 100 : 0;
 }
 interface GuestLike { name: string; brought_by?: string | null; }
 function computeFinalizeCharges(input: {
@@ -93,10 +92,12 @@ function computeFinalizeCharges(input: {
   const { goingPlayers, guests, hoursMap, totalCost } = input;
   const totalPlayerHours = goingPlayers.reduce((sum, n) => sum + (hoursMap[n] ?? 2), 0) + guests.length * 2;
   const ratePerHour = totalPlayerHours > 0 ? totalCost / totalPlayerHours : 0;
-  const playerCharges = goingPlayers.map(name => ({ name, amount: round3((hoursMap[name] ?? 2) * ratePerHour) }));
+  // Whole cents adding up to exactly totalCost (same as src/lib/sessionMath.ts).
+  const shares = allocateCents(totalCost, [...goingPlayers.map(n => hoursMap[n] ?? 2), ...guests.map(() => 2)]);
+  const playerCharges = goingPlayers.map((name, i) => ({ name, amount: shares[i] }));
   const guestCharges = guests
-    .filter(g => !!g.brought_by)
-    .map(g => ({ host: g.brought_by as string, guest: g.name, amount: round3(2 * ratePerHour) }));
+    .map((g, j) => ({ host: g.brought_by ?? '', guest: g.name, amount: shares[goingPlayers.length + j] }))
+    .filter(c => !!c.host);
   return { totalPlayerHours, ratePerHour, playerCharges, guestCharges };
 }
 

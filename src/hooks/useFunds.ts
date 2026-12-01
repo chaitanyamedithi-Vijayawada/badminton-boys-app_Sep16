@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { loadPlayerBalances } from '../lib/balances';
 import { fetchAllRows } from '../lib/fetchAll';
-import { splitCents } from '../lib/clubFund';
+import { splitCents, type SessionCostRow } from '../lib/clubFund';
 
 const COURT_HOURS_ALERT_THRESHOLD = 20;
 
@@ -32,6 +32,8 @@ interface Transaction {
   note?: string;
   session_id?: string;
   misc_charge_id?: string;
+  approved_by?: string | null;
+  method?: string | null;
 }
 
 interface CourtPayment {
@@ -60,6 +62,8 @@ interface TopUpRow {
   amount: number;
   created_at: string;
   note?: string | null;
+  approved_by?: string | null;
+  method?: string | null;
 }
 
 interface PendingSession {
@@ -107,6 +111,10 @@ export function useFunds(currentUser: CurrentUser | null) {
   const [miscCharges, setMiscCharges]         = useState<MiscCharge[]>([]);
   const [pendingSessions, setPendingSessions] = useState<PendingSession[]>([]);
   const [courtHours, setCourtHours]           = useState<CourtHours>({ purchased: 0, used: 0, remaining: 0, override: null });
+  // Played sessions (date + court cost), for Club Fund's payment-by-payment view.
+  const [sessionCosts, setSessionCosts]       = useState<SessionCostRow[]>([]);
+  // Per-player charges linked to a birdie/other purchase (misc_charge_id).
+  const [miscLinked, setMiscLinked]           = useState<{ misc_charge_id: string | null; amount: number }[]>([]);
   const [courtRate, setCourtRate]             = useState<number>(0);
   const [loading, setLoading]                 = useState<boolean>(true);
   const [error, setError]                     = useState<string | null>(null);
@@ -169,7 +177,7 @@ export function useFunds(currentUser: CurrentUser | null) {
     const { data, error } = await fetchAllRows<TopUpRow>(
       (from, to) => supabase
         .from('transactions')
-        .select('amount, created_at, note')
+        .select('amount, created_at, note, approved_by, method')
         .eq('type', 'top_up')
         .order('created_at', { ascending: true })
         .order('id', { ascending: true })
@@ -177,6 +185,20 @@ export function useFunds(currentUser: CurrentUser | null) {
     );
     if (error) throw error;
     setTopUps(data);
+  }, []);
+
+  const fetchMiscLinked = useCallback(async () => {
+    const { data, error } = await fetchAllRows<{ misc_charge_id: string | null; amount: number }>(
+      (from, to) => supabase
+        .from('transactions')
+        .select('misc_charge_id, amount')
+        .eq('type', 'misc_charge')
+        .not('misc_charge_id', 'is', null)
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+    if (error) throw error;
+    setMiscLinked(data);
   }, []);
 
   const fetchCourtPayments = useCallback(async () => {
@@ -240,8 +262,9 @@ export function useFunds(currentUser: CurrentUser | null) {
 
     const { data: csData, error: csErr } = await supabase
       .from('completed_sessions')
-      .select('courts_count, created_at, session_hours');
+      .select('courts_count, created_at, session_hours, session_date, total_cost');
     if (csErr) throw csErr;
+    setSessionCosts((csData ?? []) as SessionCostRow[]);
     const used = csData.reduce((sum: number, r: { courts_count: number; session_hours?: number }) => sum + (Number(r.courts_count || 0) * Number(r.session_hours ?? 2)), 0);
 
     const systemCalculated = purchased - used;
@@ -297,6 +320,7 @@ export function useFunds(currentUser: CurrentUser | null) {
         fetchPlayerBalances(),
         fetchCourtPayments(),
         fetchMiscCharges(),
+        fetchMiscLinked(),
         fetchCourtRate(),
         fetchTopUps(),
       ]);
@@ -318,6 +342,7 @@ export function useFunds(currentUser: CurrentUser | null) {
     fetchPlayerBalances,
     fetchCourtPayments,
     fetchMiscCharges,
+    fetchMiscLinked,
     fetchPendingSessions,
     fetchAllAdjustments,
     fetchCourtHours,
@@ -343,12 +368,16 @@ export function useFunds(currentUser: CurrentUser | null) {
 
   // ── Mutations ──────────────────────────────────────────────
 
-  const addTopUp = async (playerId: string, amount: number, note = ''): Promise<void> => {
+  // An admin adds money a player gave them (cash in hand, or a transfer seen
+  // in their bank). Records who approved it and how it was paid.
+  const addTopUp = async (playerId: string, amount: number, note = '', method = 'cash'): Promise<void> => {
     const { error } = await supabase.from('transactions').insert({
       player_id: playerId,
       type: 'top_up',
-      amount: Math.abs(amount),
+      amount: Math.round(Math.abs(amount) * 100) / 100,
       note,
+      method,
+      ...(currentUser?.id ? { approved_by: currentUser.id } : {}),
     });
     if (error) throw error;
     await loadAll();
@@ -527,6 +556,8 @@ export function useFunds(currentUser: CurrentUser | null) {
     pendingSessions,
     allAdjustments,
     courtHours,
+    sessionCosts,
+    miscLinked,
     courtRate,
     courtHoursAlertThreshold: COURT_HOURS_ALERT_THRESHOLD,
     loading,

@@ -54,6 +54,14 @@ export const METHOD_LABELS: Record<MethodType, string> = {
 
 const METHOD_TYPES = Object.keys(METHOD_LABELS) as MethodType[];
 
+/** Method key from a stored label or key ("Interac", "Interac e-Transfer", "zelle"); unknown → other. */
+export function methodKeyOf(label: string | null | undefined): MethodType {
+  const v = (label ?? '').trim().toLowerCase();
+  const hit = METHOD_TYPES.find(k => k === v || METHOD_LABELS[k].toLowerCase() === v);
+  if (hit) return hit;
+  return METHOD_TYPES.find(k => v.startsWith(k)) ?? 'other';
+}
+
 const num = (v: string | undefined, fallback: number, min: number, max: number): number => {
   if (v === undefined || v === '') return fallback;
   const n = Number(v);
@@ -122,7 +130,7 @@ export function applyPaymentRules(
   charges: { playerCharges: PlayerCharge[]; guestCharges: GuestCharge[] },
 ): { playerCharges: PlayerCharge[]; guestCharges: GuestCharge[] } {
   if (cfg.mode === 'off') return { playerCharges: [], guestCharges: [] };
-  const price = (amount: number) => (cfg.priceMode === 'fixed' ? cfg.fixedPrice : amount);
+  const price = (amount: number) => (cfg.priceMode === 'fixed' ? Math.round(cfg.fixedPrice * 100) / 100 : amount);
   const playerCharges = charges.playerCharges
     .map(c => ({ name: c.name, amount: price(c.amount) }))
     .filter(c => c.amount > 0);
@@ -132,6 +140,50 @@ export function applyPaymentRules(
       .map(c => ({ host: c.host, guest: c.guest, amount: price(c.amount) }))
       .filter(c => c.amount > 0);
   return { playerCharges, guestCharges };
+}
+
+// ── Whole cents ───────────────────────────────────────────────────────────────
+
+/**
+ * Share a total out by weight (e.g. hours played) in whole cents. The shares
+ * always add up to exactly the total: each gets its exact share rounded down,
+ * and the leftover cents go to the biggest remainders (earliest first on a tie).
+ * $45.40 across 3 equal weights is 15.14 + 15.13 + 15.13.
+ */
+export function allocateCents(total: number, weights: number[]): number[] {
+  const w = weights.map(x => (Number.isFinite(x) && x > 0 ? x : 0));
+  const cents = Math.round(total * 100);
+  const sum = w.reduce((s, x) => s + x, 0);
+  if (w.length === 0) return [];
+  if (sum <= 0 || cents <= 0) return w.map(() => 0);
+  const exact = w.map(x => (cents * x) / sum);
+  const out = exact.map(e => Math.floor(e + 1e-9));
+  let left = cents - out.reduce((s, c) => s + c, 0);
+  const order = exact
+    .map((e, i) => ({ i, r: e - out[i] }))
+    .filter(o => w[o.i] > 0)
+    .sort((a, b) => (b.r - a.r) || (a.i - b.i));
+  for (let k = 0; left > 0 && order.length > 0; k++, left--) out[order[k % order.length].i] += 1;
+  return out.map(c => c / 100);
+}
+
+/**
+ * An extra session's cost split equally in whole cents: one share per player
+ * and one per guest. A guest's share is charged to their host; a guest with no
+ * host is counted in the split but charged to nobody (as before).
+ */
+export function splitEqually(
+  totalCost: number,
+  goingNames: string[],
+  guests: { name: string; brought_by?: string | null }[],
+): { playerCharges: PlayerCharge[]; guestCharges: GuestCharge[] } {
+  const shares = allocateCents(totalCost, [...goingNames.map(() => 1), ...guests.map(() => 1)]);
+  return {
+    playerCharges: goingNames.map((name, i) => ({ name, amount: shares[i] })),
+    guestCharges: guests
+      .map((g, j) => ({ host: g.brought_by ?? '', guest: g.name, amount: shares[goingNames.length + j] }))
+      .filter(c => !!c.host),
+  };
 }
 
 // ── RSVP gate ─────────────────────────────────────────────────────────────────

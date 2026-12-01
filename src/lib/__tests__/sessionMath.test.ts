@@ -49,9 +49,9 @@ describe('computeSessionCost', () => {
 });
 
 describe('computePerPerson', () => {
-  it('divides and rounds to 3 decimals', () => {
+  it('divides and rounds to cents (display only)', () => {
     expect(computePerPerson(132, 16)).toBe(8.25);
-    expect(computePerPerson(100, 3)).toBe(33.333);
+    expect(computePerPerson(100, 3)).toBe(33.33);
   });
 
   it('returns 0 for zero people (no division by zero)', () => {
@@ -189,5 +189,39 @@ describe('rounding helpers', () => {
     expect(round3(33.33333)).toBe(33.333);
     expect(round2(21.005)).toBe(21.01);
     expect(round3(0.1 + 0.2)).toBe(0.3); // float artifact squashed
+  });
+});
+
+describe('whole-cent session charges', () => {
+  const cents = (xs: number[]) => xs.reduce((s, x) => s + Math.round(x * 100), 0);
+  const isCents = (x: number) => Math.round(x * 100) / 100 === x;
+
+  it('finalize charges add up to exactly the session cost', () => {
+    for (const [total, people] of [[90.8, 7], [181.6, 26], [136.2, 17], [45.4, 3], [227, 29]] as const) {
+      const goingPlayers = Array.from({ length: people }, (_, i) => `P${i}`);
+      const hoursMap: Record<string, number> = { P0: 1, P1: 1.5 };
+      const r = computeFinalizeCharges({ goingPlayers, guests: [{ name: 'G', brought_by: 'P2' }], hoursMap, totalCost: total });
+      const all = [...r.playerCharges.map(c => c.amount), ...r.guestCharges.map(c => c.amount)];
+      all.forEach(a => expect(isCents(a)).toBe(true));
+      expect(cents(all)).toBe(Math.round(total * 100));
+    }
+  });
+
+  it('a guest with no host is still in the split but charged to nobody', () => {
+    const r = computeFinalizeCharges({ goingPlayers: ['A', 'B'], guests: [{ name: 'G' }], hoursMap: {}, totalCost: 30 });
+    expect(r.playerCharges.map(c => c.amount)).toEqual([10, 10]);
+    expect(r.guestCharges).toEqual([]);
+  });
+
+  it('hour adjustments add up to exactly the session cost', () => {
+    const r = computeAdjustedCharges({
+      players: ['A', 'B', 'C'], guests: [{ name: 'G', brought_by: 'A' }],
+      playerHours: { B: 1 }, sessionHours: 2, totalCost: 100,
+    });
+    expect(r).not.toBeNull();
+    const amounts = r!.playerCharges.map(c => c.amount);
+    amounts.forEach(a => expect(isCents(a)).toBe(true));
+    expect(cents(amounts)).toBe(10000);
+    expect(amounts).toEqual([57.14, 14.29, 28.57]);
   });
 });

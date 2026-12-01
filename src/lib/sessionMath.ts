@@ -1,11 +1,11 @@
 // ── Session money math ────────────────────────────────────────────────────────
 // Pure functions extracted from AppContext.completeSession and
 // AppContext.handleUpdateSessionPlayerHours so the club's money math is unit-
-// testable. Behavior is intentionally IDENTICAL to the original inline code —
-// including the rounding quirk that finalize rounds to 3 decimals while the
-// hour-adjustment flow rounds to 2 (both pre-existing).
+// testable. Charges are in whole cents and always add up to exactly the
+// session cost (allocateCents), so no balance ever picks up a stray fraction.
 
 import { type CourtSplit, courtSplitCourtHours, courtSplitMaxCourts, courtSplitTotalHours } from './constants';
+import { allocateCents } from './payments';
 
 export const round3 = (n: number): number => Math.round(n * 1000) / 1000;
 export const round2 = (n: number): number => Math.round(n * 100) / 100;
@@ -56,16 +56,17 @@ export function computeSessionCost(input: SessionCostInput): SessionCostResult {
 }
 
 // ── Per-person display value ──────────────────────────────────────────────────
-// Stored on completed_sessions and used in emails/UI. Rounded to 3 decimals.
+// Stored on completed_sessions and used in emails/UI (display only, in cents).
 export function computePerPerson(totalCost: number, totalPeople: number): number {
-  return totalPeople > 0 ? round3(totalCost / totalPeople) : 0;
+  return totalPeople > 0 ? round2(totalCost / totalPeople) : 0;
 }
 
 // ── Finalize-time ledger charges (player-hours model) ─────────────────────────
 // total hours = Σ each going player's hours (default 2) + guests × 2 (guests
 // are always billed as 2h at finalize). ratePerHour = totalCost / totalHours.
 // Each player is charged own-hours × rate; each guest's 2h × rate is charged
-// to their host. Amounts rounded to 3 decimals (matches original code).
+// to their host. Whole cents that add up to exactly totalCost; a guest with no
+// host still takes a share of the hours but is charged to nobody (as before).
 export interface GuestLike {
   name: string;
   brought_by?: string | null;
@@ -93,18 +94,16 @@ export function computeFinalizeCharges(input: FinalizeChargesInput): FinalizeCha
     goingPlayers.reduce((sum, n) => sum + (hoursMap[n] ?? 2), 0) + guests.length * 2;
   const ratePerHour = totalPlayerHours > 0 ? totalCost / totalPlayerHours : 0;
 
-  const playerCharges = goingPlayers.map(name => ({
-    name,
-    amount: round3((hoursMap[name] ?? 2) * ratePerHour),
-  }));
+  const shares = allocateCents(totalCost, [
+    ...goingPlayers.map(n => hoursMap[n] ?? 2),
+    ...guests.map(() => 2),
+  ]);
+
+  const playerCharges = goingPlayers.map((name, i) => ({ name, amount: shares[i] }));
 
   const guestCharges = guests
-    .filter(g => !!g.brought_by)
-    .map(g => ({
-      host: g.brought_by as string,
-      guest: g.name,
-      amount: round3(2 * ratePerHour),
-    }));
+    .map((g, j) => ({ host: g.brought_by ?? '', guest: g.name, amount: shares[goingPlayers.length + j] }))
+    .filter(c => !!c.host);
 
   return { totalPlayerHours, ratePerHour, playerCharges, guestCharges };
 }
@@ -112,7 +111,7 @@ export function computeFinalizeCharges(input: FinalizeChargesInput): FinalizeCha
 // ── Hour-adjustment recalculation ─────────────────────────────────────────────
 // Mirrors handleUpdateSessionPlayerHours: hours default to sessionHours (NOT a
 // flat 2), guests' hours are folded into their host's single charge, and the
-// result is rounded to 2 decimals. Returns null when total hours is 0 (the
+// result is in whole cents adding up to exactly totalCost. Returns null when total hours is 0 (the
 // original shows a toast and aborts in that case).
 export interface AdjustedChargesInput {
   players: string[];
@@ -139,13 +138,17 @@ export function computeAdjustedCharges(input: AdjustedChargesInput): AdjustedCha
 
   const ratePerHour = totalCost / totalPlayerHours;
 
-  const playerCharges = players.map(name => {
-    const ownHours = getHours(name);
-    const guestHours = guests
-      .filter(g => g.brought_by === name)
-      .reduce((sum, g) => sum + getHours(g.name), 0);
-    return { name, amount: round2((ownHours + guestHours) * ratePerHour) };
-  });
+  // One weight per player (own + their guests' hours), then the hours of
+  // guests with no host among the players, which are not charged.
+  const playerSet = new Set(players);
+  const weights = players.map(name => getHours(name) + guests
+    .filter(g => g.brought_by === name)
+    .reduce((sum, g) => sum + getHours(g.name), 0));
+  const orphanHours = guests
+    .filter(g => !g.brought_by || !playerSet.has(g.brought_by))
+    .reduce((sum, g) => sum + getHours(g.name), 0);
+  const shares = allocateCents(totalCost, [...weights, orphanHours]);
+  const playerCharges = players.map((name, i) => ({ name, amount: shares[i] }));
 
   return { totalPlayerHours, ratePerHour, playerCharges };
 }

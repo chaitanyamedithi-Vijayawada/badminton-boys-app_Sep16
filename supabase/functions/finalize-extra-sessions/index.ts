@@ -1,7 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import { readTimeZone } from "../_shared/schedule.ts";
-import { readPaymentConfig, applyPaymentRules, PAYMENT_SETTING_KEYS } from "../_shared/payments.ts";
+import { readPaymentConfig, applyPaymentRules, splitEqually, PAYMENT_SETTING_KEYS } from "../_shared/payments.ts";
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -119,7 +119,8 @@ Deno.serve(async (req: Request) => {
       const hours = sessionHours(session.start_time, session.end_time);
       const totalCost = session.courts.length * perHourRate * hours;
       const totalPeople = goingNames.length + guests.length;
-      const perPerson = totalPeople > 0 ? totalCost / totalPeople : 0;
+      // Display value only; charges below are whole cents adding up to totalCost.
+      const perPerson = totalPeople > 0 ? Math.round((totalCost / totalPeople) * 100) / 100 : 0;
       const sessionDate = session.session_date;
 
       // 4. Mark session as deducted
@@ -177,10 +178,7 @@ Deno.serve(async (req: Request) => {
 
       // 7. Build + insert transactions
       const txns: Record<string, unknown>[] = [];
-      const charges = applyPaymentRules(payConfig, {
-        playerCharges: goingNames.map(name => ({ name, amount: perPerson })),
-        guestCharges: guests.filter(g => g.brought_by).map(g => ({ host: g.brought_by, guest: g.name, amount: perPerson })),
-      });
+      const charges = applyPaymentRules(payConfig, splitEqually(totalCost, goingNames, guests));
       charges.playerCharges.forEach(({ name, amount }) => {
         const playerId = nameToId[name];
         if (playerId) txns.push({
