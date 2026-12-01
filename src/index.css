@@ -5,6 +5,9 @@
 :root {
   --bottom-nav-base-height: 72px;
   --bottom-nav-extra-padding: 12px;
+  /* Set by src/lib/bottomGap.ts on iOS home-screen apps when the frame stops
+     short of the screen bottom (iOS 26); 0 everywhere else. */
+  --frame-short-bottom: 0px;
 }
 
 /* The app frame is pinned to the screen edges instead of using 100dvh: it works
@@ -28,8 +31,11 @@
   flex-shrink: 0;
   /* Clear the iOS home indicator / Android system bar, but don't stack the full
      inset on top of the buttons' own bottom padding (py-3 ≈ 12px). Subtracting it
-     makes the total clearance equal the safe area instead of safe area + 12px. */
-  padding-bottom: max(0px, calc(env(safe-area-inset-bottom, 0px) - var(--bottom-nav-extra-padding)));
+     makes the total clearance equal the safe area instead of safe area + 12px.
+     If iOS already left the home-indicator strip outside the frame, don't pad
+     for it a second time (--frame-short-bottom). Android's inset is 0, so this
+     always resolves to 0 there and the bar keeps its normal position. */
+  padding-bottom: max(0px, calc(env(safe-area-inset-bottom, 0px) - var(--bottom-nav-extra-padding) - var(--frame-short-bottom, 0px)));
 }
 
 .app-shell {
