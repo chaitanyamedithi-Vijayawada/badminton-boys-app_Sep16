@@ -470,11 +470,16 @@ export default function PlayersTab() {
                 return (
                   <div
                     className="absolute bottom-3 right-3 flex-shrink-0 flex flex-col items-end gap-1"
-                    style={{ width: 56 }}
-                    title={`All-time attendance: ${pct}%`}
+                    style={{ width: 104 }}
+                    title={`All-time attendance: ${pct}% of regular sessions`}
+                    role="img"
+                    aria-label={`Attendance ${pct}%`}
                   >
-                    <span className="text-[11px] font-bold text-sky-400 tabular-nums leading-none">{pct}%</span>
-                    <div className="w-full rounded-full overflow-hidden" style={{ height: 6, background: '#383838' }}>
+                    <span className="text-[11px] leading-none whitespace-nowrap" aria-hidden="true">
+                      <span className="text-slate-400 font-medium">Attendance </span>
+                      <span className="font-bold text-sky-400 tabular-nums">{pct}%</span>
+                    </span>
+                    <div className="w-full rounded-full overflow-hidden" style={{ height: 6, background: '#383838' }} aria-hidden="true">
                       <div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: barColor }} />
                     </div>
                   </div>
