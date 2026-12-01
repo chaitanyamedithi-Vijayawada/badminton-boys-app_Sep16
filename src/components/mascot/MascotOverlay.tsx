@@ -3,7 +3,7 @@ import mascotSvg from '../../assets/mascot.svg?raw';
 import './mascot.css';
 import { MASCOT_EVENT, MASCOT_DURATION, type MascotState } from '../../lib/mascot';
 
-// A small mascot that pops up above the bottom nav for a second or two when
+// The mascot pops up big in the middle of the screen for a second or two when
 // something happens (vote, win, drop-out, reminder). It never takes taps:
 // pointer-events are off, so buttons underneath keep working.
 export default function MascotOverlay() {
