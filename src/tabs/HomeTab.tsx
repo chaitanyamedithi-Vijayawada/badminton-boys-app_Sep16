@@ -12,7 +12,10 @@ import ExtraSessionCard from '../components/ExtraSessionCard';
 import BroadcastBanner from '../components/BroadcastBanner';
 import PlayerAvatar from '../components/PlayerAvatar';
 import { getUpcomingSessionDate, formatDate, getUpcomingSessionWeekKey, makeInitials, parseCourtSplit, courtSplitCourtHours } from '../lib/constants';
-import { useWaitlist } from '../hooks/useWaitlist';import { MAX_COURTS, capacityFor, courtsOpenFor } from '../lib/waitlist';
+import { useWaitlist } from '../hooks/useWaitlist';
+import { usePlayerLedger } from '../hooks/usePlayerLedger';
+import { sessionBalanceChange } from '../lib/ledger';
+import { MAX_COURTS, capacityFor, courtsOpenFor } from '../lib/waitlist';
 import { playMascot, shouldRemindOnce } from '../lib/mascot';
 
 // LEVEL_LABELS is only used inside the guest modal — colocated with LEVEL_COLORS for clarity
@@ -115,6 +118,9 @@ function SessionCard({ day }: { day: Day }) {
   // point to NEXT week's session immediately after this week's session ends.
   const week = getUpcomingSessionWeekKey(day);
   const alreadyCompleted = completedSessions.some(s => s.week === week && s.day === day && !s.is_extra);
+  // Only load my ledger once this session is wrapped (for its balance-change box).
+  const meRow = players.find(p => p.name === myName);
+  const myLedger = usePlayerLedger(alreadyCompleted ? meRow?.id : undefined, meRow?.balance);
   const isInReviewWindow = sessionEnded && !alreadyCompleted && !isCancelled && !autoCancel;
   const progressPercent = maxCapacity > 0 ? Math.min(100, (acceptedCount / maxCapacity) * 100) : 0;
 
@@ -537,9 +543,14 @@ function SessionCard({ day }: { day: Day }) {
         const pp = completedSession?.per_person ?? null;
 
         const myGuestsInSession = completedSession?.guests?.filter(g => g.brought_by === myName) ?? [];
-        const totalDeducted = pp !== null ? pp * (1 + myGuestsInSession.length) : null;
-        const newBal = myPlayer?.balance ?? 0;
-        const oldBal = wasGoing && totalDeducted !== null ? newBal + totalDeducted : null;
+        // Read this session's own ledger rows, so a later charge or top-up
+        // doesn't change what this card says.
+        const change = wasGoing && completedSession
+          ? sessionBalanceChange(myLedger, { completedId: completedSession.id })
+          : null;
+        const totalDeducted = change?.charge ?? null;
+        const newBal = change?.after ?? 0;
+        const oldBal = change?.before ?? null;
 
         return (
           <div

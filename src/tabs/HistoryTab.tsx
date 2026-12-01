@@ -1,8 +1,10 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { CheckCircle, Zap, UserPlus, X, Users, Clock, Plus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { makeInitials } from '../lib/constants';
 import { sessionDateForWeek, weekdayOfId } from '../lib/schedule';
+import { sessionBalanceChange } from '../lib/ledger';
+import { usePlayerLedger } from '../hooks/usePlayerLedger';
 import { getSessionLabel } from '../lib/cutoff';
 import { supabase } from '../lib/supabase';
 import type { Day, GuestLevel, GuestEntry } from '../types';
@@ -238,15 +240,6 @@ export default function HistoryTab() {
   // Selected player's real ledger: actual charge per completed session
   // (match_charge + adjustments, so guests and hour-tweaks are included) and
   // their total top-ups. Read-only — purely for the at-a-glance History view.
-  const [playerLedger, setPlayerLedger] = useState<{
-    chargeBySession: Record<string, number>;
-    sessionMeta: Record<string, { balanceAfter: number; time: number }>;
-    extraChargeByDate: Record<string, { charge: number; balanceAfter: number; time: number }>;
-    totalTopUps: number;
-    totalCharged: number;
-    topUps: { date: string; amount: number; balanceAfter: number }[];
-    miscCharges: { date: string; amount: number; note: string; balanceAfter: number }[];
-  } | null>(null);
   const [selectedMonth, setSelectedMonth] = useState('');
   const [addingTo, setAddingTo] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -402,82 +395,11 @@ export default function HistoryTab() {
   // ACTUAL charge (guests + hour adjustments included) and the summary can show
   // their total top-ups. Read-only; falls back silently if it can't load.
   const playerId = playerInfo?.id;
-  useEffect(() => {
-    if (!selectedPlayer || !playerId) { setPlayerLedger(null); return; }
-    let cancelled = false;
-    (async () => {
-      const { data } = await supabase
-        .from('transactions')
-        .select('type, amount, session_id, created_at, note')
-        .eq('player_id', playerId);
-      if (cancelled) return;
-      const rows = (data ?? []).map((t: { type: string; amount: number; session_id?: string | null; created_at?: string | null; note?: string | null }) => ({
-        type: t.type, amount: Number(t.amount),
-        session_id: t.session_id ?? null, created_at: t.created_at ?? '', note: t.note ?? '',
-      }));
-
-      // Net charge per session (match_charge + adjustments), for the amount shown.
-      const chargeBySession: Record<string, number> = {};
-      rows.forEach(t => {
-        if ((t.type === 'match_charge' || t.type === 'adjustment') && t.session_id) {
-          const k = String(t.session_id);
-          chargeBySession[k] = (chargeBySession[k] ?? 0) + t.amount;
-        }
-      });
-
-      // Walk the WHOLE ledger in chronological order so every row's balance and
-      // charge come from the real transactions — never estimates. This is the
-      // single source of truth, so the newest row's balance equals the player's
-      // actual balance and the whole column reconciles.
-      const chron = [...rows].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
-      let running = 0;
-      let totalTopUps = 0;
-      let totalCharged = 0; // net money out (charges − credits)
-      const sessionMeta: Record<string, { balanceAfter: number; time: number }> = {};
-      // Extra-session charges have no session_id, but their note ends with the
-      // session date ("Extra Session — <title> · YYYY-MM-DD"). Key by that date
-      // so extra rows can show their exact charge + balance too.
-      const extraChargeByDate: Record<string, { charge: number; balanceAfter: number; time: number }> = {};
-      const topUps: { date: string; amount: number; balanceAfter: number }[] = [];
-      const miscCharges: { date: string; amount: number; note: string; balanceAfter: number }[] = [];
-      chron.forEach(t => {
-        running += t.amount;
-        const time = Date.parse(t.created_at) || 0;
-        if (t.type === 'top_up') {
-          totalTopUps += t.amount;
-          if (t.created_at) topUps.push({ date: t.created_at, amount: t.amount, balanceAfter: running });
-        } else {
-          totalCharged += -t.amount; // match_charge/misc_charge negative → adds; adjustment credit subtracts
-          if (t.type === 'misc_charge' && t.created_at) {
-            miscCharges.push({ date: t.created_at, amount: t.amount, note: t.note, balanceAfter: running });
-          }
-        }
-        if (t.session_id) sessionMeta[String(t.session_id)] = { balanceAfter: running, time };
-        // Extra-session charges have no session_id. Both the player's own share
-        // ("Extra Session — … · <date>") and each guest share they were billed
-        // ("Guest Charge — … · Extra Session … · <date>") end with the session
-        // date. Accumulate all of them by date so the row shows the FULL charge
-        // (self + guests), with the running balance after the last one.
-        const isExtraCharge =
-          t.type === 'match_charge' &&
-          (t.note.startsWith('Extra Session —') ||
-            (t.note.startsWith('Guest Charge —') && t.note.includes('Extra Session')));
-        if (isExtraCharge) {
-          const dm = t.note.match(/(\d{4}-\d{2}-\d{2})\s*$/);
-          if (dm) {
-            const prev = extraChargeByDate[dm[1]];
-            extraChargeByDate[dm[1]] = {
-              charge: (prev?.charge ?? 0) + Math.abs(t.amount),
-              balanceAfter: running,
-              time,
-            };
-          }
-        }
-      });
-      setPlayerLedger({ chargeBySession, sessionMeta, extraChargeByDate, totalTopUps, totalCharged, topUps, miscCharges });
-    })();
-    return () => { cancelled = true; };
-  }, [selectedPlayer, playerId]);
+  const playerLedger = usePlayerLedger(selectedPlayer ? playerId : undefined, playerInfo?.balance);
+  // The logged-in player's own ledger, so each card's "Your balance change"
+  // shows the balance before and after THAT session, not today's balance.
+  const myPlayerRow = players.find(p => p.name === myName);
+  const myLedger = usePlayerLedger(myPlayerRow?.id, myPlayerRow?.balance);
 
   // Merged chronological timeline for the selected-player view: each match,
   // top-up and birdie/misc charge as a row, ordered by the real transaction
@@ -889,9 +811,10 @@ export default function HistoryTab() {
     const isAddingHere = addingTo === session.key;
     const myPlayer = players.find(p => p.name === myName);
     const wasGoing = session.players.includes(myName ?? '');
-    const totalDeducted = session.perPerson;
-    const newBal = myPlayer?.balance ?? 0;
-    const oldBal = wasGoing ? newBal + totalDeducted : null;
+    const change = wasGoing ? sessionBalanceChange(myLedger, { isExtra: true, sessionDate: session.sessionDate }) : null;
+    const totalDeducted = change?.charge ?? 0;
+    const newBal = change?.after ?? 0;
+    const oldBal = change ? change.before : null;
 
     return (
       <div key={session.key} className="neon-card border-purple-700/30">
@@ -1207,10 +1130,10 @@ export default function HistoryTab() {
           const myPlayer = players.find(p => p.name === myName);
           const wasGoing = session.players.includes(myName ?? '');
           const myGuestCount = session.guests?.filter(g => g.brought_by === myName).length ?? 0;
-          const perPerson = session.perPerson;
-          const totalDeducted = perPerson * (1 + myGuestCount);
-          const newBal = myPlayer?.balance ?? 0;
-          const oldBal = wasGoing && perPerson > 0 ? newBal + totalDeducted : null;
+          const change = wasGoing ? sessionBalanceChange(myLedger, { completedId: session.completedId }) : null;
+          const totalDeducted = change?.charge ?? 0;
+          const newBal = change?.after ?? 0;
+          const oldBal = change ? change.before : null;
           return (
             <div className="bg-emerald-900/20 border border-emerald-700/30 rounded-xl px-4 py-3 mb-3">
               <div className="flex items-center gap-2 mb-2">

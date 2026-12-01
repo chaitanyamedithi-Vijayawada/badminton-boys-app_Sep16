@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { fetchAllRows } from '../lib/fetchAll';
 import {
   buildLedgerCsv,
   buildBalancesCsv,
@@ -43,20 +44,26 @@ export default function LedgerExport({ playerBalances }: LedgerExportProps) {
     try {
       // Join transactions → players for readable names. Supabase embeds the
       // related row under the foreign-key relationship.
-      const { data, error } = await supabase
-        .from('transactions')
-        .select('created_at, type, amount, note, players(name)')
-        .order('created_at', { ascending: true });
-
-      if (error) throw error;
-
-      const rows: LedgerRow[] = (data ?? []).map((t: {
+      // Paged: one request returns at most 1,000 rows.
+      type TxnRow = {
         created_at: string;
         type: string;
         amount: number;
         note?: string | null;
         players?: { name?: string } | { name?: string }[] | null;
-      }) => {
+      };
+      const { data, error } = await fetchAllRows<TxnRow>(
+        (start, end) => supabase
+          .from('transactions')
+          .select('created_at, type, amount, note, players(name)')
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(start, end) as unknown as PromiseLike<{ data: TxnRow[] | null; error: unknown }>,
+      );
+
+      if (error) throw error;
+
+      const rows: LedgerRow[] = data.map((t: TxnRow) => {
         const rel = Array.isArray(t.players) ? t.players[0] : t.players;
         return {
           created_at: t.created_at,

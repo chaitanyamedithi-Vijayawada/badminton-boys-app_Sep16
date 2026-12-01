@@ -1,6 +1,8 @@
 // @refresh reset
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { loginWithPasskey, prepareEnableAdminPasskey, unlockAdminWithPasskey, type PreparedPasskey } from '../lib/passkeys';
+import { loadBalanceMap } from '../lib/balances';
+import { fetchAllRows } from '../lib/fetchAll';
 import { supabase, DEMO_MODE } from '../lib/supabase';
 import { exitDemo } from '../lib/demo/mode';
 import type { Session } from '@supabase/supabase-js';
@@ -372,11 +374,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const playerRowsRef = useRef<{ id?: string; name: string; skill: string | null; email?: string | null; role?: string; has_pin?: boolean | null; pin_length?: number | null; emoji?: string | null }[]>([]);
 
   const loadWallets = useCallback(async () => {
-    const { data: txns } = await supabase.from('transactions').select('player_id, amount');
-    const balanceMap: Record<string, number> = {};
-    (txns ?? []).forEach((t: { player_id: string; amount: number }) => {
-      balanceMap[t.player_id] = (balanceMap[t.player_id] || 0) + Number(t.amount);
-    });
+    const balanceMap = await loadBalanceMap();
     setPlayers(
       playerRowsRef.current.map((row, i) => buildPlayerFromRow(row, i, balanceMap))
     );
@@ -397,11 +395,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const basic = await readPlayers('id, name, has_pin, emoji, archived, avatar_url');
       playerRows = ((basic.data ?? []) as unknown as PlayerRow[]).map(r => ({ ...r, skill: null }));
     }
-    const { data: txns } = await supabase.from('transactions').select('player_id, amount');
-    const balanceMap: Record<string, number> = {};
-    (txns ?? []).forEach((t: { player_id: string; amount: number }) => {
-      balanceMap[t.player_id] = (balanceMap[t.player_id] || 0) + Number(t.amount);
-    });
+    const balanceMap = await loadBalanceMap();
     const rows = playerRows ?? [];
     playerRowsRef.current = rows;
     setPlayers(rows.map((row, i) => buildPlayerFromRow(row, i, balanceMap)));
@@ -615,11 +609,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [attendanceData, setAttendanceData] = useState<AttendanceRecord[]>([]);
 
   const loadAttendance = useCallback(async () => {
-    const { data } = await supabase
-      .from('attendance')
-      .select('id, week, day, player_name, created_at')
-      .order('created_at', { ascending: false });
-    setAttendanceData(data ?? []);
+    // Paged: one request returns at most 1,000 rows.
+    const { data } = await fetchAllRows<AttendanceRecord>(
+      (from, to) => supabase
+        .from('attendance')
+        .select('id, week, day, player_name, created_at')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to) as unknown as PromiseLike<{ data: AttendanceRecord[] | null; error: unknown }>,
+    );
+    setAttendanceData(data);
   }, []);
 
   // ── Completed Sessions ───────────────────────────────────────────────────────
