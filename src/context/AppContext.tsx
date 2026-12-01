@@ -11,7 +11,7 @@ import { COLORS, makeInitials, getUpcomingSessionWeekKey, getCompletedWeekKey, p
 import { getPacificNow, isExtraSessionEnded, applyClubSchedule, getPlayDays, getPlayDay, defaultSessionHours } from '../lib/cutoff';
 import { sessionEndAt, sessionDateForWeek, sessionDateStringForWeek, formatTimeRange, type PlayDay } from '../lib/schedule';
 import { computeSessionCost, computePerPerson, computeFinalizeCharges, computeAdjustedCharges } from '../lib/sessionMath';
-import { readPaymentConfig, applyPaymentRules } from '../lib/payments';
+import { readPaymentConfig, applyPaymentRules, splitEqually } from '../lib/payments';
 import { notifySessionComplete, sendSessionEmail, registerPlayerForNotifications } from '../lib/notifications';
 import { computeWaitlist, type Attendee } from '../lib/waitlist';
 import type {
@@ -1344,7 +1344,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const totalCost = totalCostOverride ?? courts.length * (ratePerCourt / 2) * hours;
-    const perPerson = totalPeople > 0 ? Math.round(totalCost / totalPeople * 1000) / 1000 : 0;
+    // Display value only; charges are whole cents adding up to totalCost.
+    const perPerson = totalPeople > 0 ? Math.round(totalCost / totalPeople * 100) / 100 : 0;
     const sessionDate = session.session_date;
 
     // Mark extra_sessions as completed
@@ -1397,10 +1398,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const txns: Record<string, unknown>[] = [];
 
     // Club payment rules (Admin → Payments): off / fixed price / guests in person.
-    const extraCharges = applyPaymentRules(readPaymentConfig(settings), {
-      playerCharges: goingNames.map(name => ({ name, amount: perPerson })),
-      guestCharges: guests.filter(g => g.brought_by).map(g => ({ host: g.brought_by as string, guest: g.name, amount: perPerson })),
-    });
+    const extraCharges = applyPaymentRules(readPaymentConfig(settings), splitEqually(totalCost, goingNames, guests));
 
     extraCharges.playerCharges.forEach(({ name, amount }) => {
       const playerId = nameToId[name];

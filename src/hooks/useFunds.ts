@@ -32,6 +32,8 @@ interface Transaction {
   note?: string;
   session_id?: string;
   misc_charge_id?: string;
+  approved_by?: string | null;
+  method?: string | null;
 }
 
 interface CourtPayment {
@@ -60,6 +62,8 @@ interface TopUpRow {
   amount: number;
   created_at: string;
   note?: string | null;
+  approved_by?: string | null;
+  method?: string | null;
 }
 
 interface PendingSession {
@@ -169,7 +173,7 @@ export function useFunds(currentUser: CurrentUser | null) {
     const { data, error } = await fetchAllRows<TopUpRow>(
       (from, to) => supabase
         .from('transactions')
-        .select('amount, created_at, note')
+        .select('amount, created_at, note, approved_by, method')
         .eq('type', 'top_up')
         .order('created_at', { ascending: true })
         .order('id', { ascending: true })
@@ -343,12 +347,16 @@ export function useFunds(currentUser: CurrentUser | null) {
 
   // ── Mutations ──────────────────────────────────────────────
 
-  const addTopUp = async (playerId: string, amount: number, note = ''): Promise<void> => {
+  // An admin adds money a player gave them (cash in hand, or a transfer seen
+  // in their bank). Records who approved it and how it was paid.
+  const addTopUp = async (playerId: string, amount: number, note = '', method = 'cash'): Promise<void> => {
     const { error } = await supabase.from('transactions').insert({
       player_id: playerId,
       type: 'top_up',
-      amount: Math.abs(amount),
+      amount: Math.round(Math.abs(amount) * 100) / 100,
       note,
+      method,
+      ...(currentUser?.id ? { approved_by: currentUser.id } : {}),
     });
     if (error) throw error;
     await loadAll();

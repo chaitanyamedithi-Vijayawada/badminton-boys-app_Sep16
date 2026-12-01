@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
+import { METHOD_LABELS, type MethodType } from '../lib/payments';
 import {
   buildLedgerCsv,
   buildBalancesCsv,
@@ -11,6 +12,7 @@ import {
 } from '../lib/ledgerCsv';
 
 interface PlayerBalanceLike {
+  id?: string;
   name: string;
   balance: number;
 }
@@ -50,12 +52,15 @@ export default function LedgerExport({ playerBalances }: LedgerExportProps) {
         type: string;
         amount: number;
         note?: string | null;
+        method?: string | null;
+        approved_by?: string | null;
         players?: { name?: string } | { name?: string }[] | null;
       };
+      const nameById = new Map(playerBalances.filter(p => p.id).map(p => [p.id as string, p.name]));
       const { data, error } = await fetchAllRows<TxnRow>(
         (start, end) => supabase
           .from('transactions')
-          .select('created_at, type, amount, note, players(name)')
+          .select('created_at, type, amount, note, method, approved_by, players(name)')
           .order('created_at', { ascending: true })
           .order('id', { ascending: true })
           .range(start, end) as unknown as PromiseLike<{ data: TxnRow[] | null; error: unknown }>,
@@ -71,6 +76,8 @@ export default function LedgerExport({ playerBalances }: LedgerExportProps) {
           type: t.type,
           amount: Number(t.amount),
           note: t.note ?? '',
+          method: t.method ? (METHOD_LABELS[t.method as MethodType] ?? t.method) : '',
+          approved_by: t.approved_by ? (nameById.get(t.approved_by) ?? '') : '',
         };
       });
 

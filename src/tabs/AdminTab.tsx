@@ -21,6 +21,7 @@ import {
   type PreparedPasskey,
 } from '../lib/passkeys';
 import { notifyBroadcast, notifyTopUpConfirmed } from '../lib/notifications';
+import { methodKeyOf } from '../lib/payments';
 
 const TRANSFER_ALERT_STYLES = `
   @keyframes heartbeat {
@@ -270,6 +271,7 @@ function MinVoteBalanceConfig() {
 
 function PendingPayments() {
   const { pendingPayments, loadPendingPayments, myName, showToast, players, loadWallets } = useApp();
+  const approverId = players.find(p => p.name === myName)?.id;
 
   const handleConfirm = async (id: number, playerName: string, amount: number) => {
     const targetPlayer = players.find(p => p.name === playerName);
@@ -282,7 +284,7 @@ function PendingPayments() {
       .update({ status: 'confirmed', confirmed_by: myName, confirmed_at: new Date().toISOString() })
       .eq('id', id).eq('status', 'pending').select('id');
     if (!claimed?.length) { await loadPendingPayments(); showToast(`Already handled for ${playerName}`); return; }
-    const { error: topUpErr } = await supabase.from('transactions').insert({ player_id: targetPlayer.id, type: 'top_up', amount: amount, note: `Payment Deposit Confirmed by Admin · balance $${oldBalance.toFixed(2)} → $${newBalance.toFixed(2)}` });
+    const { error: topUpErr } = await supabase.from('transactions').insert({ player_id: targetPlayer.id, type: 'top_up', amount: amount, ...(approverId ? { approved_by: approverId } : {}), note: `Payment Deposit Confirmed by Admin · balance $${oldBalance.toFixed(2)} → $${newBalance.toFixed(2)}` });
     if (topUpErr) {
       // The credit didn't land: put the row back to pending so it can be
       // confirmed again, instead of leaving it 'confirmed' with no money.
@@ -441,6 +443,7 @@ function TransferHistory({ transfers, players }: { transfers: HistoryRow[]; play
 
 function PendingTransfers() {
   const { playerTransfers, loadPlayerTransfers, myName, showToast, players, loadWallets } = useApp();
+  const approverId = players.find(p => p.name === myName)?.id;
 
   const pendingTransfers = playerTransfers.filter(t => t.status === 'pending');
   const adminTopUps = useAdminTopUps(players);
@@ -452,7 +455,7 @@ function PendingTransfers() {
   ], [playerTransfers, adminTopUps]);
   const hasAlert = pendingTransfers.length > 0;
 
-  const handleConfirmTransfer = async (id: number, playerName: string, amount: number) => {
+  const handleConfirmTransfer = async (id: number, playerName: string, amount: number, transferMethod?: string) => {
     const targetPlayer = players.find(p => p.name === playerName);
     if (!targetPlayer) { showToast('Error: Target profile identity resolution missed'); return; }
     const oldBalance = targetPlayer.balance;
@@ -463,7 +466,7 @@ function PendingTransfers() {
       .update({ status: 'confirmed', confirmed_by: myName, confirmed_at: new Date().toISOString() })
       .eq('id', id).eq('status', 'pending').select('id');
     if (!claimed?.length) { await loadPlayerTransfers(); showToast(`Already handled for ${playerName}`); return; }
-    const { error: topUpErr } = await supabase.from('transactions').insert({ player_id: targetPlayer.id, type: 'top_up', amount: amount, note: `Transfer Deposit Confirmed by Admin · balance $${oldBalance.toFixed(2)} → $${newBalance.toFixed(2)}` });
+    const { error: topUpErr } = await supabase.from('transactions').insert({ player_id: targetPlayer.id, type: 'top_up', amount: amount, method: methodKeyOf(transferMethod), ...(approverId ? { approved_by: approverId } : {}), note: `Transfer Deposit Confirmed by Admin · balance $${oldBalance.toFixed(2)} → $${newBalance.toFixed(2)}` });
     if (topUpErr) {
       // The credit didn't land: put the row back to pending so it can be
       // confirmed again, instead of leaving it 'confirmed' with no money.
@@ -522,7 +525,7 @@ function PendingTransfers() {
               <div style={{ fontSize: 10 }} className="text-slate-400">${Number(t.amount).toFixed(2)} via {t.method} to {t.recipient} · {new Date(t.created_at).toLocaleDateString()}</div>
             </div>
             <button onClick={() => handleRejectTransfer(t.id, t.player_name)} className="rounded-lg bg-red-900/40 text-red-400 border border-red-700/30 font-medium" style={{ fontSize: 10, padding: '4px 8px' }}>Reject</button>
-            <button onClick={() => handleConfirmTransfer(t.id, t.player_name, Number(t.amount))} className="rounded-lg bg-violet-600 text-white font-medium" style={{ fontSize: 10, padding: '4px 8px' }}>Confirm</button>
+            <button onClick={() => handleConfirmTransfer(t.id, t.player_name, Number(t.amount), t.method)} className="rounded-lg bg-violet-600 text-white font-medium" style={{ fontSize: 10, padding: '4px 8px' }}>Confirm</button>
           </div>
           );
         })}

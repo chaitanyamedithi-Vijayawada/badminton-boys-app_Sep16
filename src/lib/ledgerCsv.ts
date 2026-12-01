@@ -9,6 +9,9 @@ export interface LedgerRow {
   type: string;
   amount: number;
   note?: string | null;
+  /** Top-ups: how the player paid, and the admin who approved it (names, not ids). */
+  method?: string | null;
+  approved_by?: string | null;
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -53,7 +56,7 @@ export function buildLedgerCsv(rows: LedgerRow[]): string {
     (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
   );
 
-  const header = csvRow(['Date', 'Player', 'Type', 'Amount', 'Running Total', 'Note']);
+  const header = csvRow(['Date', 'Player', 'Type', 'Amount', 'Running Total', 'Method', 'Approved by', 'Note']);
   let running = 0;
 
   const lines = sorted.map(r => {
@@ -65,6 +68,8 @@ export function buildLedgerCsv(rows: LedgerRow[]): string {
       TYPE_LABELS[r.type] ?? r.type,
       (Number(r.amount) || 0).toFixed(2),
       running.toFixed(2),
+      r.method ?? '',
+      r.approved_by ?? '',
       r.note ?? '',
     ]);
   });

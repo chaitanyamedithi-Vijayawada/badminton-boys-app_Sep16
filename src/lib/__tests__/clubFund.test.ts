@@ -35,8 +35,8 @@ describe('spend rows', () => {
 describe('summarizeClubFund', () => {
   const base = {
     topUps: [
-      { amount: 100, created_at: '2026-10-22T10:00:00Z', note: 'Payment Deposit Confirmed by Admin' },
-      { amount: 80, created_at: '2026-11-02T10:00:00Z', note: 'Payment Deposit Confirmed by Admin' },
+      { amount: 100, created_at: '2026-10-22T10:00:00Z', note: 'Payment Deposit Confirmed by Admin', approved_by: 'p-holder', method: 'interac' },
+      { amount: 80, created_at: '2026-11-02T10:00:00Z', note: 'Cash', approved_by: 'p-a', method: 'cash' },
       { amount: 9.08, created_at: '2026-11-03T10:00:00Z', note: 'Reversal Credit — Removed from Match' },
     ],
     spend: [
@@ -74,6 +74,16 @@ describe('summarizeClubFund', () => {
     expect(s.membersCount).toBe(2);
     expect(s.lowCount).toBe(1);
     expect(s.unplayedCourtValue).toBe(681);
+  });
+
+  it('groups real top-ups by the admin who approved them', () => {
+    const s = summarizeClubFund(base);
+    expect(s.approvals).toEqual([
+      { id: 'p-holder', total: 100, cash: 0, count: 1 },
+      { id: 'p-a', total: 80, cash: 80, count: 1 },
+    ]);
+    expect(s.unapprovedIn).toBe(0);
+    expect(summarizeClubFund({ ...base, topUps: [{ amount: 20, created_at: '2026-11-01' }] }).unapprovedIn).toBe(20);
   });
 
   it('groups money in and out by month, newest first', () => {

@@ -3,7 +3,7 @@ import { AlertCircle, Download, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getClubTimeZone } from '../lib/cutoff';
 import { useFunds } from '../hooks/useFunds';
-import { readPaymentConfig, formatMoney } from '../lib/payments';
+import { readPaymentConfig, formatMoney, METHOD_LABELS, type MethodType } from '../lib/payments';
 import {
   summarizeClubFund, courtPaymentsToSpend, miscChargesToSpend, categoryOfMisc, myMonthSummary,
   type ClubFundSummary, type SpendCategory,
@@ -63,6 +63,8 @@ interface Transaction {
   created_at: string;
   note?: string;
   session_id?: string;
+  approved_by?: string | null;
+  method?: string | null;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -202,21 +204,25 @@ function CourtHoursCard({ courtHours, threshold, showAlert }: CourtHoursCardProp
 
 interface TopUpModalProps {
   player: PlayerBalance;
-  onConfirm: (id: string, amount: number, note: string) => Promise<void>;
+  approverName: string;
+  onConfirm: (id: string, amount: number, note: string, method: MethodType) => Promise<void>;
   onClose: () => void;
 }
-function TopUpModal({ player, onConfirm, onClose }: TopUpModalProps) {
+const TOP_UP_METHODS: MethodType[] = ['cash', 'interac', 'zelle', 'upi', 'paypal', 'venmo', 'bank', 'other'];
+function TopUpModal({ player, approverName, onConfirm, onClose }: TopUpModalProps) {
   const [amount, setAmount] = useState('');
   const [note, setNote]     = useState('');
+  const [method, setMethod] = useState<MethodType>('cash');
   const [busy, setBusy]     = useState(false);
   const [err, setErr]       = useState('');
 
   const handleSubmit = async () => {
     const val = parseFloat(amount);
     if (!val || val <= 0) return setErr('Enter a valid positive amount');
+    if (Math.round(val * 100) !== Math.round(val * 1000) / 10) return setErr('Use dollars and cents only (e.g. 50 or 50.25)');
     setBusy(true); setErr('');
     try {
-      await onConfirm(player.id, val, note.trim());
+      await onConfirm(player.id, val, note.trim(), method);
       onClose();
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
@@ -227,10 +233,17 @@ function TopUpModal({ player, onConfirm, onClose }: TopUpModalProps) {
       <div className="backdrop-blur-sm border border-violet-400/20 rounded-xl p-6 w-full max-w-sm flex flex-col gap-4" style={{background:"linear-gradient(155deg,var(--card-border),rgba(255,255,255,0.03) 45%,rgba(196,77,219,0.07))"}}>
         <div>
           <h2 className="text-white font-semibold text-lg">Top Up</h2>
-          <p className="text-gray-400 text-sm">{player.name}</p>
+          <p className="text-gray-400 text-sm">From {player.name} · approved by {approverName || 'you'}</p>
         </div>
         <Field label="Amount ($)" type="number" value={amount}
                onChange={setAmount} placeholder="0.00" />
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-gray-400">Paid by</span>
+          <select value={method} onChange={e => setMethod(e.target.value as MethodType)}
+                  className="bg-white/[0.06] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none">
+            {TOP_UP_METHODS.map(m => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
+          </select>
+        </label>
         <Field label="Note (optional)" value={note}
                onChange={setNote} placeholder="e.g. Cash received" />
         {err && <p className="text-red-400 text-xs">{err}</p>}
@@ -686,8 +699,8 @@ function RecordSpendingSection({ courtPayments, miscCharges, players, holderName
 
 // ── Club Fund: money in, money out, fund holder ───────────────────────────────
 
-function ClubFundView({ s, holderName, hoursLeft, money }: {
-  s: ClubFundSummary; holderName: string; hoursLeft: number; money: (n: number) => string;
+function ClubFundView({ s, holderName, hoursLeft, money, nameOf }: {
+  s: ClubFundSummary; holderName: string; hoursLeft: number; money: (n: number) => string; nameOf: (id?: string | null) => string;
 }) {
   const holder = holderName || 'The fund holder';
   const owed = s.holderPosition < -0.005;
@@ -728,6 +741,26 @@ function ClubFundView({ s, holderName, hoursLeft, money }: {
           {s.membersSpent > 0.005 && ` Members paid ${money(s.membersSpent)} themselves and got it back as wallet credit.`}
         </p>
       </Card>
+
+      {s.approvals.length > 0 && (
+        <Card>
+          <SectionTitle title="Who approved the money in" />
+          {s.approvals.map(a => (
+            <div key={a.id} className="flex justify-between gap-3 py-1.5 text-sm border-b border-white/5 last:border-none">
+              <span className="text-slate-300 min-w-0">
+                <span className="truncate block">{nameOf(a.id)}</span>
+                <span className="block text-[11px] text-slate-500">
+                  {a.count} {a.count === 1 ? 'top-up' : 'top-ups'}{a.cash > 0.005 ? ` · ${money(a.cash)} in cash` : ''}
+                </span>
+              </span>
+              <span className="tabular-nums text-emerald-400 flex-shrink-0">{money(a.total)}</span>
+            </div>
+          ))}
+          {s.unapprovedIn > 0.005 && (
+            <p className="text-[11px] text-slate-500 mt-2">{money(s.unapprovedIn)} of older top-ups has no approver recorded.</p>
+          )}
+        </Card>
+      )}
 
       <Card>
         <SectionTitle title="Where it went" />
@@ -781,12 +814,24 @@ function ClubFundView({ s, holderName, hoursLeft, money }: {
 
 // ── My Wallet: balance, pay, this month, history ──────────────────────────────
 
-function MyWalletView({ transactions, money, myName }: { transactions: Transaction[]; money: (n: number) => string; myName: string }) {
+function topUpDetail(t: Transaction, nameOf: (id?: string | null) => string): string {
+  if (t.type !== 'top_up' || Number(t.amount) <= 0) return '';
+  const parts: string[] = [];
+  if (t.method) parts.push(METHOD_LABELS[t.method as MethodType] ?? t.method);
+  if (t.approved_by) parts.push(`approved by ${nameOf(t.approved_by)}`);
+  return parts.join(' · ');
+}
+
+function MyWalletView({ transactions, money, myName, nameOf }: {
+  transactions: Transaction[]; money: (n: number) => string; myName: string; nameOf: (id?: string | null) => string;
+}) {
   const [showAll, setShowAll] = useState(false);
   // Your own history as a spreadsheet, with a running balance column.
   const exportMine = () => {
     const csv = buildLedgerCsv(transactions.map(t => ({
       created_at: t.created_at, player_name: myName, type: t.type, amount: Number(t.amount), note: t.note ?? '',
+      method: t.method ? (METHOD_LABELS[t.method as MethodType] ?? t.method) : '',
+      approved_by: t.approved_by ? nameOf(t.approved_by) : '',
     })));
     const slug = myName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'my';
     downloadCsv(`${slug}-wallet_${new Date().toLocaleDateString('en-CA')}.csv`, csv);
@@ -825,7 +870,7 @@ function MyWalletView({ transactions, money, myName }: { transactions: Transacti
             <div key={t.id} className="flex justify-between gap-3 py-2 border-b border-white/5 last:border-none">
               <span className="min-w-0">
                 <span className="text-sm text-slate-100 flex items-center gap-1.5"><span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: color }} /><span className="truncate">{label}</span></span>
-                <span className="text-[11px] text-slate-500">{fmtDateShort(t.created_at)}</span>
+                <span className="text-[11px] text-slate-500">{fmtDateShort(t.created_at)}{topUpDetail(t, nameOf) && ` · ${topUpDetail(t, nameOf)}`}</span>
               </span>
               <span className={`text-sm font-semibold tabular-nums flex-shrink-0 ${amt >= 0 ? 'text-emerald-400' : 'text-slate-200'}`}>{amt >= 0 ? '+' : '−'}{money(Math.abs(amt))}</span>
             </div>
@@ -876,6 +921,7 @@ export default function FeesTab() {
   const holderName = settings.fund_manager || '';
   const treasurerName = settings.treasurer || '';
   const holderId = playerBalances.find(p => p.name === holderName)?.id ?? null;
+  const nameOf = (id?: string | null) => (id ? playerBalances.find(p => p.id === id)?.name ?? 'An admin' : '');
   const payCfg = readPaymentConfig(settings);
   const money = (n: number) => formatMoney(n, payCfg.currency);
   const splitCount = playerBalances.filter(p =>
@@ -939,10 +985,10 @@ export default function FeesTab() {
         ))}
       </div>
 
-      {view === 'mine' && <MyWalletView transactions={myTransactions} money={money} myName={currentUser?.name || 'my'} />}
+      {view === 'mine' && <MyWalletView transactions={myTransactions} money={money} myName={currentUser?.name || 'my'} nameOf={nameOf} />}
 
       {view === 'club' && (
-        <ClubFundView s={summary} holderName={holderName} hoursLeft={courtHours.remaining} money={money} />
+        <ClubFundView s={summary} holderName={holderName} hoursLeft={courtHours.remaining} money={money} nameOf={nameOf} />
       )}
 
       {view === 'manage' && canManageFunds && (
@@ -978,6 +1024,7 @@ export default function FeesTab() {
       {topUpTarget && (
         <TopUpModal
           player={topUpTarget}
+          approverName={currentUser?.name || ''}
           onConfirm={addTopUp}
           onClose={() => setTopUpTarget(null)}
         />

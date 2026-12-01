@@ -141,7 +141,7 @@ Deno.serve(async (req: Request) => {
         if (!email) continue;
         eligible++;
         const guestCount = sessionGuests.filter(g => g.brought_by === name).length;
-        const totalDeducted = Math.round((chargedById[nameToId[name]] ?? 0) * 1000) / 1000;
+        const totalDeducted = Math.round((chargedById[nameToId[name]] ?? 0) * 100) / 100;
         const newBalance = balanceMap[nameToId[name]] ?? 0;
         const oldBalance = newBalance + totalDeducted;
 

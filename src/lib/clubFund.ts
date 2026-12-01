@@ -8,7 +8,18 @@
 
 export type SpendCategory = 'courts' | 'birdies' | 'other';
 
-export interface TopUpRow { amount: number; created_at: string; note?: string | null }
+export interface TopUpRow {
+  amount: number;
+  created_at: string;
+  note?: string | null;
+  /** Admin who approved the top-up (player id); missing on older rows. */
+  approved_by?: string | null;
+  /** How the member paid: cash, interac, ... */
+  method?: string | null;
+}
+
+/** Top-ups one admin approved: total, and how much of it was cash in hand. */
+export interface ApproverRow { id: string; total: number; cash: number; count: number }
 
 export interface SpendRow {
   category: SpendCategory;
@@ -43,6 +54,10 @@ export interface ClubFundSummary {
   /** Value of court hours already paid for but not played yet. */
   unplayedCourtValue: number;
   months: MonthRow[];
+  /** Real top-ups grouped by the admin who approved them, biggest first. */
+  approvals: ApproverRow[];
+  /** Real top-ups with no approver recorded (older rows). */
+  unapprovedIn: number;
 }
 
 /**
@@ -138,7 +153,24 @@ export function summarizeClubFund(input: {
     .sort((a, b) => b.month.localeCompare(a.month))
     .slice(0, input.monthsBack ?? 6);
 
+  const byApprover = new Map<string, ApproverRow>();
+  let unapprovedIn = 0;
+  for (const t of real) {
+    const a = Number(t.amount);
+    if (!t.approved_by) { unapprovedIn += a; continue; }
+    let row = byApprover.get(t.approved_by);
+    if (!row) { row = { id: t.approved_by, total: 0, cash: 0, count: 0 }; byApprover.set(t.approved_by, row); }
+    row.total += a;
+    row.count += 1;
+    if (t.method === 'cash') row.cash += a;
+  }
+  const approvals = [...byApprover.values()]
+    .map(r => ({ ...r, total: round2(r.total), cash: round2(r.cash) }))
+    .sort((a, b) => b.total - a.total);
+
   return {
+    approvals,
+    unapprovedIn: round2(unapprovedIn),
     moneyIn,
     spent,
     totalSpent,
