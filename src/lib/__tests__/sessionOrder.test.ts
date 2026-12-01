@@ -34,3 +34,15 @@ describe('nearest session first', () => {
     expect(sortExtraSessionsByDate(list).map(s => s.id)).toEqual([3, 2, 1]);
   });
 });
+
+import { formatDeadline, timeZoneCityLabel } from '../cutoff';
+
+describe('cancel-by label', () => {
+  it('shows date, hour and the club time zone', () => {
+    expect(formatDeadline(new Date(2026, 11, 3, 18, 0))).toBe('Thu Dec 3, 6 PM');
+    expect(formatDeadline(new Date(2026, 11, 3, 9, 30))).toBe('Thu Dec 3, 9:30 AM');
+    expect(timeZoneCityLabel('America/Vancouver')).toBe('Vancouver time');
+    expect(timeZoneCityLabel('America/New_York')).toBe('New York time');
+    expect(timeZoneCityLabel('Etc/UTC')).toBe('UTC');
+  });
+});
