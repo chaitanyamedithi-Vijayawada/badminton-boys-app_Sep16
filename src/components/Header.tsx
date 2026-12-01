@@ -4,7 +4,8 @@ import { homeAdmins } from '../lib/homeAdmins';
 import { uploadAvatarFor, removeAvatarFor } from '../lib/avatar';
 import { getPushStatus, enablePush, onPushStatusChange, type PushStatus } from '../lib/notifications';
 import { makeInitials, THEMES, getSavedTheme, applyTheme, type ThemeId } from '../lib/constants';
-import { Delete, Pencil, Mail } from 'lucide-react';
+import { Delete, Pencil, Mail, X } from 'lucide-react';
+import { useDialog } from '../hooks/useDialog';
 import { canUseBiometrics, biometricLabel, hasPasskeyOnDevice, disablePasskeyOnDevice } from '../lib/passkeys';
 import type { TabId } from '../types';
 import { isRetiredTab } from '../lib/navGroups';
@@ -222,6 +223,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
   };
 
   const closeModal = () => { setShowModal(false); resetPinState(); };
+  const dialogRef = useDialog<HTMLDivElement>(showModal, closeModal);
 
   // Auto-advance once a PIN is complete (4 or 6 digits)
   const myPinLength = players.find(p => p.name === myName)?.pinLength ?? 4;
@@ -329,15 +331,37 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
           onClick={closeModal}
         >
           <div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Profile"
+            tabIndex={-1}
             onClick={e => e.stopPropagation()}
             style={{
               background: '#0f172a', border: '1px solid #1e293b',
-              borderRadius: 20, padding: 24, width: '100%', maxWidth: 320,
+              // Extra top padding gives the Close button its own row.
+              borderRadius: 20, padding: '52px 24px 24px', width: '100%', maxWidth: 320,
               display: 'flex', flexDirection: 'column', gap: 16,
               margin: 'auto',
               position: 'relative',
+              outline: 'none',
             }}
           >
+            <button
+              type="button"
+              data-autofocus
+              onClick={closeModal}
+              aria-label="Close profile"
+              style={{
+                position: 'absolute', top: 10, right: 10, zIndex: 1,
+                display: 'flex', alignItems: 'center', gap: 4,
+                padding: '6px 10px', borderRadius: 10,
+                background: '#1e293b', border: '1px solid #334155',
+                color: '#cbd5e1', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+              }}
+            >
+              <X size={14} aria-hidden="true" /> Close
+            </button>
      {/* Player info */}
      {myName && currentPlayer && (
               <div style={{ paddingBottom: 16, borderBottom: '1px solid #1e293b' }}>
