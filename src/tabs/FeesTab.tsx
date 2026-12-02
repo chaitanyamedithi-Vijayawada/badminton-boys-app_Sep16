@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AlertCircle, Download, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { getClubTimeZone } from '../lib/cutoff';
 import { useFunds } from '../hooks/useFunds';
 import { readPaymentConfig, formatMoney, METHOD_LABELS, type MethodType } from '../lib/payments';
 import {
@@ -13,6 +12,8 @@ import PayCard from '../components/wallet/PayCard';
 import { lowBalanceRule } from '../lib/lowBalance';
 import LedgerExport, { downloadCsv } from '../components/LedgerExport';
 import { buildLedgerCsv } from '../lib/ledgerCsv';
+import { monthKeyOf, monthLabelOf, fmtDateShort } from '../lib/ledgerMonths';
+import LedgerTable, { type LedgerRow } from '../components/wallet/LedgerTable';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -524,29 +525,6 @@ function classifySubject(t: Transaction): { label: string; color: string } {
   return { label: LABELS[t.type] ?? t.type, color: SUBJECT_COLOR.misc };
 }
 
-// Compact "Oct 3" date (Pacific), handling both full timestamps and date-only notes.
-const fmtDateShort = (d: string): string => {
-  const m = d.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  const date = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(d);
-  return date.toLocaleDateString('en-US', {
-    month: 'short', day: 'numeric', ...(m ? {} : { timeZone: getClubTimeZone() }),
-  });
-};
-
-// Pacific "YYYY-MM" bucket for a timestamp, so months group by the club's TZ.
-const monthKeyOf = (iso: string): string => {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: getClubTimeZone(), year: 'numeric', month: '2-digit',
-  }).formatToParts(new Date(iso));
-  const y = parts.find(p => p.type === 'year')?.value ?? '';
-  const m = parts.find(p => p.type === 'month')?.value ?? '';
-  return `${y}-${m}`;
-};
-const monthLabelOf = (mk: string): string => {
-  const [y, m] = mk.split('-').map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-};
-
 // ── Club spending: courts, birdies, other ─────────────────────────────────────
 // One form for everything the club buys. Each purchase says who paid, so the
 // Club Fund can show whether the fund holder is being paid back. A member who
@@ -577,7 +555,6 @@ function RecordSpendingSection({ courtPayments, miscCharges, players, holderName
   const [paidBy, setPaidBy] = useState('');
   const [busy, setBusy]     = useState(false);
   const [err, setErr]       = useState('');
-  const [month, setMonth]   = useState('all');
   const nameOf = (id?: string | null) => (id ? players.find(p => p.id === id)?.name ?? 'A member' : (holderName || 'Fund holder'));
 
   type Row = { id: string; kind: SpendKind; date: string; what: string; amount: number; hours?: number; paidBy?: string | null; miscId?: string };
@@ -590,9 +567,26 @@ function RecordSpendingSection({ courtPayments, miscCharges, players, holderName
       id: `m-${mc.id}`, kind: categoryOfMisc(mc.category, mc.note), date: mc.created_at, what: mc.note || 'Misc',
       amount: Number(mc.total_amount), paidBy: mc.paid_by, miscId: mc.id,
     })),
-  ].sort((a, b) => b.date.localeCompare(a.date));
-  const monthOpts = monthOptionsOf(rows.map(r => r.date));
-  const filtered = month === 'all' ? rows : rows.filter(r => monthKeyOf(r.date) === month);
+  ];
+  const ledgerRows: LedgerRow[] = rows.map(r => ({
+    id: r.id,
+    date: r.date,
+    label: `${SPEND_LABEL[r.kind]}${r.what && r.what !== SPEND_LABEL[r.kind] ? ` · ${r.what}` : ''}`,
+    color: SPEND_COLOR[r.kind],
+    amount: -r.amount,
+    detail: `${r.amount > 0 ? `paid by ${nameOf(r.paidBy)}` : 'hours correction'}${r.kind === 'courts' && r.hours ? ` · ${r.hours > 0 ? '+' : ''}${r.hours} hrs` : ''}`,
+    action: r.miscId ? (
+      <button
+        onClick={() => {
+          if (!window.confirm(`Undo "${r.what}"? Everyone's share is given back.`)) return;
+          onReset(r.miscId!);
+        }}
+        className="text-[10px] text-red-400 bg-transparent border-none p-0 cursor-pointer"
+      >
+        ↩ Undo
+      </button>
+    ) : undefined,
+  }));
 
   const handleSubmit = async () => {
     const val = parseFloat(amount);
@@ -615,12 +609,9 @@ function RecordSpendingSection({ courtPayments, miscCharges, players, holderName
     <Card>
       <div className="flex items-center justify-between mb-3">
         <SectionTitle title="Club spending" />
-        <div className="flex items-center gap-2">
-          <MonthSelect value={month} onChange={setMonth} options={monthOpts} />
-          <Btn size="sm" variant="ghost" onClick={() => setOpen(v => !v)}>
-            {open ? 'Cancel' : '+ Record'}
-          </Btn>
-        </div>
+        <Btn size="sm" variant="ghost" onClick={() => setOpen(v => !v)}>
+          {open ? 'Cancel' : '+ Record'}
+        </Btn>
       </div>
       {open && (
         <div className="flex flex-col gap-3 mb-4 p-3 bg-white/[0.05] border border-violet-400/10 rounded-lg">
@@ -661,39 +652,8 @@ function RecordSpendingSection({ courtPayments, miscCharges, players, holderName
           <Btn onClick={handleSubmit} disabled={busy}>{busy ? 'Saving…' : 'Save'}</Btn>
         </div>
       )}
-      {rows.length === 0 && !open ? (
-        <p className="text-gray-500 text-sm text-center py-2">Nothing recorded yet</p>
-      ) : (
-        <div className="flex flex-col">
-          {filtered.map(r => (
-            <div key={r.id} className="flex items-start justify-between gap-3 py-2 border-b border-white/5 last:border-none">
-              <div className="min-w-0">
-                <div className="text-sm text-slate-100 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: SPEND_COLOR[r.kind] }} />
-                  <span className="truncate">{SPEND_LABEL[r.kind]}{r.what && r.what !== SPEND_LABEL[r.kind] ? ` · ${r.what}` : ''}</span>
-                </div>
-                <div className="text-[11px] text-slate-500">
-                  {fmtDateShort(r.date)} · {r.amount > 0 ? `paid by ${nameOf(r.paidBy)}` : 'hours correction'}
-                  {r.kind === 'courts' && r.hours ? ` · ${r.hours > 0 ? '+' : ''}${r.hours} hrs` : ''}
-                </div>
-              </div>
-              <div className="text-right flex-shrink-0">
-                <div className="text-sm font-semibold text-slate-100 tabular-nums">{r.amount > 0 ? fmtAmt(r.amount) : '—'}</div>
-                {r.miscId && (
-                  <button
-                    onClick={() => {
-                      if (!window.confirm(`Undo "${r.what}"? Everyone's share is given back.`)) return;
-                      onReset(r.miscId!);
-                    }}
-                    className="text-[10px] text-red-400 bg-transparent border-none p-0 cursor-pointer"
-                  >
-                    ↩ Undo
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+      {!(rows.length === 0 && open) && (
+        <LedgerTable rows={ledgerRows} mode="spent" totalLabel="Total" emptyText="Nothing recorded yet" />
       )}
     </Card>
   );
@@ -874,10 +834,9 @@ function topUpDetail(t: Transaction, nameOf: (id?: string | null) => string): st
   return parts.join(' · ');
 }
 
-function MyWalletView({ transactions, money, myName, nameOf }: {
-  transactions: Transaction[]; money: (n: number) => string; myName: string; nameOf: (id?: string | null) => string;
+function MyWalletView({ transactions, myName, nameOf }: {
+  transactions: Transaction[]; myName: string; nameOf: (id?: string | null) => string;
 }) {
-  const [showAll, setShowAll] = useState(false);
   // Your own history as a spreadsheet, with a running balance column.
   const exportMine = () => {
     const csv = buildLedgerCsv(transactions.map(t => ({
@@ -893,7 +852,19 @@ function MyWalletView({ transactions, money, myName, nameOf }: {
   const thisMonth = transactions.some(t => monthKeyOf(t.created_at) === nowMonth) || transactions.length === 0
     ? nowMonth : monthKeyOf(transactions[0].created_at);
   const m = myMonthSummary(transactions, thisMonth, monthKeyOf);
-  const list = showAll ? transactions : transactions.slice(0, 8);
+  // Same ledger as the old "My Transactions" table, with a running balance.
+  const ledgerRows: LedgerRow[] = transactions
+    .filter(t => ['match_charge', 'misc_charge', 'top_up', 'adjustment'].includes(t.type))
+    .slice()
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .map((t, i) => {
+      const { label, color } = classifySubject(t);
+      return {
+        id: t.id, date: t.created_at, label, color, amount: Number(t.amount) || 0,
+        detail: topUpDetail(t, nameOf) || undefined,
+        isOpening: i === 0 && t.type === 'top_up' && /opening balance/i.test(t.note ?? ''),
+      };
+    });
   return (
     <div className="flex flex-col gap-4">
       <PayCard />
@@ -906,33 +877,15 @@ function MyWalletView({ transactions, money, myName, nameOf }: {
         )}
       </Card>
       <Card>
-        <div className="flex items-start justify-between gap-2">
-          <SectionTitle title="History" />
-          {transactions.length > 0 && (
+        <SectionTitle title="History" />
+        <LedgerTable
+          rows={ledgerRows}
+          toolbar={transactions.length > 0 && (
             <button onClick={exportMine} className="flex items-center gap-1 text-[11px] font-semibold text-slate-300 border border-white/10 rounded-lg px-2 py-1 bg-transparent cursor-pointer">
               <Download size={12} /> CSV
             </button>
           )}
-        </div>
-        {transactions.length === 0 && <p className="text-gray-500 text-sm text-center py-2">Nothing yet</p>}
-        {list.map(t => {
-          const { label, color } = classifySubject(t);
-          const amt = Number(t.amount);
-          return (
-            <div key={t.id} className="flex justify-between gap-3 py-2 border-b border-white/5 last:border-none">
-              <span className="min-w-0">
-                <span className="text-sm text-slate-100 flex items-center gap-1.5"><span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: color }} /><span className="truncate">{label}</span></span>
-                <span className="text-[11px] text-slate-500">{fmtDateShort(t.created_at)}{topUpDetail(t, nameOf) && ` · ${topUpDetail(t, nameOf)}`}</span>
-              </span>
-              <span className={`text-sm font-semibold tabular-nums flex-shrink-0 ${amt >= 0 ? 'text-emerald-400' : 'text-slate-200'}`}>{amt >= 0 ? '+' : '−'}{money(Math.abs(amt))}</span>
-            </div>
-          );
-        })}
-        {transactions.length > 8 && (
-          <button onClick={() => setShowAll(v => !v)} className="mt-2 text-xs text-violet-300 bg-transparent border-none cursor-pointer p-0">
-            {showAll ? 'Show less' : `Show all ${transactions.length}`}
-          </button>
-        )}
+        />
       </Card>
     </div>
   );
@@ -1064,7 +1017,7 @@ export default function FeesTab() {
         ))}
       </div>
 
-      {view === 'mine' && <MyWalletView transactions={myTransactions} money={money} myName={currentUser?.name || 'my'} nameOf={nameOf} />}
+      {view === 'mine' && <MyWalletView transactions={myTransactions} myName={currentUser?.name || 'my'} nameOf={nameOf} />}
 
       {view === 'club' && (
         <ClubFundView s={summary} topUps={topUps} spend={fundSpend} holderId={holderId} holderName={holderName} hoursLeft={courtHours.remaining} money={money} nameOf={nameOf} recovery={recovery} />
