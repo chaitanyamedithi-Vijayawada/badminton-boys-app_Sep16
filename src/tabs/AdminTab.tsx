@@ -22,6 +22,8 @@ import {
 } from '../lib/passkeys';
 import { notifyBroadcast, notifyTopUpConfirmed } from '../lib/notifications';
 import { methodKeyOf } from '../lib/payments';
+import { lowBalanceRule, isLowBalance } from '../lib/lowBalance';
+import { ADMIN_SECTIONS, readAdminSection, saveAdminSection, type AdminSection } from '../lib/adminSections';
 
 const TRANSFER_ALERT_STYLES = `
   @keyframes heartbeat {
@@ -320,12 +322,7 @@ function PendingPayments() {
     showToast(`Payment rejected for ${playerName}`);
   };
 
-  if (pendingPayments.length === 0) return (
-    <div className="neon-card mb-4">
-      <div className="text-sm font-semibold text-slate-200 mb-2">Pending Payments</div>
-      <div className="text-sm text-slate-500 text-center py-2">No pending payments</div>
-    </div>
-  );
+  if (pendingPayments.length === 0) return null;
 
   return (
     <div className="neon-card mb-4">
@@ -441,7 +438,9 @@ function TransferHistory({ transfers, players }: { transfers: HistoryRow[]; play
   );
 }
 
-function PendingTransfers() {
+// 'pending' shows only transfers waiting for an admin (nothing when there are
+// none); 'history' shows the month-by-month record of handled ones.
+function PendingTransfers({ view }: { view: 'pending' | 'history' }) {
   const { playerTransfers, loadPlayerTransfers, myName, showToast, players, loadWallets } = useApp();
   const approverId = players.find(p => p.name === myName)?.id;
 
@@ -502,19 +501,28 @@ function PendingTransfers() {
     showToast(`Transfer rejected for ${playerName}`);
   };
 
+  if (view === 'history') {
+    if (recentTransfers.length === 0) return null;
+    return (
+      <div className="neon-card mb-4">
+        <div className="text-sm font-semibold text-slate-200 mb-1">Transfer history</div>
+        <p className="text-[11px] text-slate-500 mb-2">Confirmed and rejected transfers, plus top-ups added by admins.</p>
+        <TransferHistory transfers={recentTransfers} players={players} />
+      </div>
+    );
+  }
+  if (!hasAlert) return null;
+
   const cardContent = (
-    <div className="neon-card" style={{ background:'var(--card-bg)', border:'1px solid var(--card-border)', borderRadius:'20px', marginBottom: hasAlert ? 0 : '1rem' }}>
+    <div className="neon-card" style={{ background:'var(--card-bg)', border:'1px solid var(--card-border)', borderRadius:'20px', marginBottom: 0 }}>
       <div style={{ padding: '14px 16px' }}>
         <div className="flex items-center gap-2 mb-2.5">
           <DollarSign size={13} className="text-violet-400" />
           <span style={{ fontSize: 12, fontWeight: 600 }} className="text-slate-200">Player Transfers</span>
-          {hasAlert && (
-            <span className="ml-auto bg-red-900/50 text-red-400 font-bold px-2 py-0.5 rounded-full" style={{ fontSize: 10 }}>
-              {pendingTransfers.length} pending
-            </span>
-          )}
+          <span className="ml-auto bg-red-900/50 text-red-400 font-bold px-2 py-0.5 rounded-full" style={{ fontSize: 10 }}>
+            {pendingTransfers.length} pending
+          </span>
         </div>
-        {!hasAlert && <div style={{ fontSize: 11 }} className="text-slate-500 text-center py-1.5">No pending transfers</div>}
         {pendingTransfers.map(t => {
           const tplayer = players.find(p => p.name === t.player_name);
           return (
@@ -529,9 +537,6 @@ function PendingTransfers() {
           </div>
           );
         })}
-        {recentTransfers.length > 0 && (
-          <TransferHistory transfers={recentTransfers} players={players} />
-        )}
       </div>
     </div>
   );
@@ -539,48 +544,64 @@ function PendingTransfers() {
   return (
     <>
       <style>{TRANSFER_ALERT_STYLES}</style>
-      {hasAlert ? (
-        <div className="transfer-alert-wrapper"><div className="transfer-alert-inner">{cardContent}</div></div>
-      ) : cardContent}
+      <div className="transfer-alert-wrapper"><div className="transfer-alert-inner">{cardContent}</div></div>
     </>
   );
 }
 
 function AllBalances() {
-  const { players, settings, resetPlayerPin, verifyAdminPin, showToast } = useApp();
-  const sorted = useMemo(() => [...players].sort((a, b) => a.balance - b.balance), [players]);
+  const { players, settings } = useApp();
+  const rule = useMemo(() => lowBalanceRule(settings), [settings]);
+  const sorted = useMemo(() => players.filter(p => !p.archived).sort((a, b) => a.balance - b.balance), [players]);
 
   return (
     <div className="neon-card card-rose mb-4">
-      <div className="text-sm font-semibold text-slate-200 mb-3">All Balances</div>
+      <div className="text-sm font-semibold text-slate-200 mb-1">All balances</div>
+      <p className="text-[11px] text-slate-500 mb-3">Lowest first. Red means under ${rule.threshold.toFixed(2)}.</p>
       <div className="flex flex-col gap-1.5">
         {sorted.map(p => {
-          const isLow = p.balance < 15;
+          const isLow = isLowBalance(p, rule);
           const isFundHolder = !!settings.fund_manager && p.name === settings.fund_manager;
           return (
             <div key={p.name} className="flex items-center gap-2">
               <PlayerAvatar player={p} size={28} />
               <div className="flex-1 flex flex-col">
                 <span className="text-sm text-slate-300">{p.name}</span>
-                {isFundHolder && p.balance > 0 && <span className="text-[10px] text-violet-400 font-medium">Reimbursed via Credit</span>}
+                {isFundHolder && <span className="text-[10px] text-violet-400 font-medium">Fund holder</span>}
               </div>
               <span className={`text-sm font-bold ${isLow ? 'text-red-400' : 'text-emerald-400'}`}>${p.balance.toFixed(2)}</span>
               {isLow && <AlertCircle size={12} className="text-red-400" />}
-              <button
-                onClick={async () => {
-                  if (!verifyAdminPin()) return;
-                  if (!window.confirm(`Reset PIN for ${p.name}? They will need to set a new PIN on next login.`)) return;
-                  if (p.id) await resetPlayerPin(p.id);
-                  showToast(`${p.name}'s PIN reset ✓`);
-                }}
-                className="text-xs text-slate-600 hover:text-red-400 transition-colors ml-1"
-                title={`Reset ${p.name}'s PIN`}
-              >
-                <KeyRound size={14} />
-              </button>
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+// Clear a player's PIN so they set a new one at their next login.
+function ResetPlayerPin() {
+  const { players, resetPlayerPin, verifyAdminPin, showToast } = useApp();
+  const [name, setName] = useState('');
+  const reset = async () => {
+    const p = players.find(x => x.name === name);
+    if (!p?.id) return;
+    if (!verifyAdminPin()) return;
+    if (!window.confirm(`Reset PIN for ${p.name}? They will need to set a new PIN on next login.`)) return;
+    await resetPlayerPin(p.id);
+    setName('');
+    showToast(`${p.name}'s PIN reset ✓`);
+  };
+  return (
+    <div className="neon-card card-rose mb-4">
+      <div className="text-sm font-semibold text-slate-200 mb-1 flex items-center gap-2"><KeyRound size={14} className="text-rose-400" /> Reset a player's PIN</div>
+      <p className="text-[11px] text-slate-500 mb-3">For a player who is locked out and has no email on file. Players with an email can use "Forgot PIN" themselves.</p>
+      <div className="flex gap-2">
+        <select value={name} onChange={e => setName(e.target.value)} className="flex-1 min-w-0 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none">
+          <option value="">Choose a player</option>
+          {players.filter(p => !p.archived).map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
+        </select>
+        <button onClick={reset} disabled={!name} className="px-4 rounded-xl bg-rose-700/60 hover:bg-rose-600/70 disabled:opacity-40 text-rose-100 text-sm font-semibold border border-rose-600/40 transition-colors">Reset</button>
       </div>
     </div>
   );
@@ -940,7 +961,7 @@ function AdminFaceIdCard({ variant }: { variant: 'offer' | 'setting' }) {
 }
 
 export default function AdminTab() {
-  const { myName, settings, adminNames, showToast, loadSettings, loadPlayers, loadPendingPayments, loadPlayerTransfers, pinVerified, changeAdminPin, completedSessions, completeSession, completeExtraSession, extraSessions, players, logout, handleSendSessionEmails, handleSendExtraSessionEmails, playDays } = useApp();
+  const { myName, settings, adminNames, showToast, loadSettings, loadPlayers, loadPendingPayments, loadPlayerTransfers, pendingPayments, playerTransfers, pinVerified, changeAdminPin, completedSessions, completeSession, completeExtraSession, extraSessions, players, logout, handleSendSessionEmails, handleSendExtraSessionEmails, playDays } = useApp();
   const CLUB_FIELDS = ['club_name', 'club_location', 'app_url', 'email_from', 'preview_host_suffix'] as const;
   const clubFromSettings = () => Object.fromEntries(CLUB_FIELDS.map(k => [k, settings[k] || ''])) as Record<typeof CLUB_FIELDS[number], string>;
   const [club, setClub] = useState(clubFromSettings);
@@ -956,6 +977,8 @@ export default function AdminTab() {
   const [finalizingExtra, setFinalizingExtra] = useState<number | null>(null);
   const [emailingKey, setEmailingKey] = useState<string | null>(null);
   const [newPin, setNewPin] = useState('');
+  const [section, setSection] = useState<AdminSection>(() => readAdminSection());
+  const openSection = (id: AdminSection) => { setSection(id); saveAdminSection(id); };
 
   useEffect(() => {
     if (pinVerified) { loadPendingPayments(); loadPlayerTransfers(); }
@@ -1102,101 +1125,116 @@ export default function AdminTab() {
     showToast(`Admin PIN updated. ${biometricLabel()} unlock was turned off on every device.`);
   };
 
+  // ── Things that need an admin now ─────────────────────────────────
+  // Shown above the sections so they are never hidden behind a tap.
+  const readyToFinalize: { day: Day; label: string }[] = [];
+  playDays.forEach(pd => {
+    // Each play day's most recent ended session (the one completeSession()
+    // records), only within this Mon–Sun week, 2 hours after it ended.
+    const d = pd.id;
+    const date = getLastEndedSessionDate(d);
+    if (!inThisWeek(ymd(date))) return;
+    const week = weekKeyForDate(date);
+    if (completedSessions.some(s => s.day === d && !s.is_extra && s.week === week)) return;
+    const end = sessionEndAt(date, getPlayDay(d));
+    if (getPacificNow().getTime() >= end.getTime() + 2 * 60 * 60 * 1000) {
+      readyToFinalize.push({ day: d, label: getSessionLabel(d) });
+    }
+  });
+  const pendingExtra = extraSessions.filter(s => isExtraSessionEnded(s.session_date, s.end_time) && !s.auto_deducted && !s.cancelled);
+  const pendingTransferCount = playerTransfers.filter(t => t.status === 'pending').length;
+  const todoCount = readyToFinalize.length + pendingExtra.length + pendingTransferCount + pendingPayments.length;
+
   return (
     <div className="px-4 pt-4 pb-6">
       <AdminFaceIdCard variant="offer" />
-      <PendingTransfers />
 
-      {/* Finalize-ready reminder — shown when a regular Sat/Wed session ended
-          more than 2 hours ago but hasn't been finalized (auto_deducted=true)
-          yet. Prompts the admin to confirm with one tap. Never fires
-          automatically; the admin must always be the one who commits money. */}
-      {(() => {
-        // For each play day, look at its most recent session that has ended
-        // (the same one completeSession() would record). Only this Mon–Sun
-        // week's sessions are offered, as before.
-        const ready: { day: Day; label: string }[] = [];
-        playDays.forEach(pd => {
-          const d = pd.id;
-          const date = getLastEndedSessionDate(d);
-          if (!inThisWeek(ymd(date))) return;
-          const week = weekKeyForDate(date);
-          const finalized = completedSessions.some(s =>
-            s.day === d && !s.is_extra && s.week === week
-          );
-          if (finalized) return;
-          const end = sessionEndAt(date, getPlayDay(d));
-          if (getPacificNow().getTime() >= end.getTime() + 2 * 60 * 60 * 1000) {
-            ready.push({ day: d, label: getSessionLabel(d) });
-          }
-        });
-        if (ready.length === 0) return null;
-        return (
-          <div className="neon-card mb-4" style={{ borderColor: 'rgba(245, 158, 11, 0.4)', background: 'rgba(245,158,11,0.06)' }}>
-            <div className="text-xs uppercase tracking-wide text-amber-400 font-semibold mb-2">
-              Ready to finalize
-            </div>
-            <div className="text-[11px] text-slate-400 mb-3">
-              {ready.length > 1 ? 'Sessions have' : 'Session has'} ended more than 2 hours ago. Tap to finalize and apply charges.
-            </div>
-            {ready.map(r => (
-              <button
-                key={r.day}
-                disabled={completing === r.day}
-                onClick={() => handleCompleteSessionManual(r.day)}
-                className="w-full mb-2 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2"
-              >
-                {completing === r.day ? 'Finalizing…' : `✓ Finalize ${r.label} session`}
-              </button>
-            ))}
-          </div>
-        );
-      })()}
-
-      <CreateExtraSession />
-
-{/* ── Finalize Extra Sessions ──────────────────────────────────── */}
-{(() => {
-  const pendingExtra = extraSessions.filter(s => {
-    return isExtraSessionEnded(s.session_date, s.end_time) && !s.auto_deducted && !s.cancelled;
-  });
-  if (pendingExtra.length === 0) return null;
-  return (
-    <div className="neon-card card-purple mb-4" style={{ border: '1px solid rgba(168,85,247,0.3)' }}>
       <div className="flex items-center gap-2 mb-3">
-        <CheckCircle size={15} className="text-purple-400" />
-        <span className="text-sm font-semibold text-slate-200">Finalize Extra Sessions</span>
+        <span className="text-xs uppercase tracking-wide font-semibold text-slate-400">Needs you</span>
+        {todoCount > 0
+          ? <span className="bg-red-900/50 text-red-400 font-bold px-2 py-0.5 rounded-full text-[10px]">{todoCount}</span>
+          : <span className="text-xs text-emerald-400 flex items-center gap-1"><CheckCircle size={12} /> All caught up</span>}
       </div>
-      <div className="text-xs text-slate-500 mb-3">
-        These sessions have ended but fees have not been deducted yet. Tap Finalize to deduct fees and send emails.
-      </div>
-      {pendingExtra.map(s => (
-        <div key={s.id} className="flex items-center justify-between bg-slate-800/50 rounded-xl px-4 py-3 mb-2">
-          <div>
-            <div className="text-sm font-medium text-slate-200">{s.title}</div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              {new Date(s.session_date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {s.start_time} – {s.end_time}
-            </div>
-          </div>
-          <button
-            onClick={async () => {
-              if (!window.confirm(`Finalize "${s.title}" and deduct fees from all going players?`)) return;
-              setFinalizingExtra(s.id);
-              try { await completeExtraSession(s.id); }
-              catch (err: unknown) { showToast(`Error: ${err instanceof Error ? err.message : String(err)}`); }
-              finally { setFinalizingExtra(null); }
-            }}
-            disabled={finalizingExtra === s.id}
-            className="text-xs px-3 py-1.5 rounded-lg bg-purple-700/60 hover:bg-purple-600/70 text-purple-200 font-semibold border border-purple-600/40 transition-colors disabled:opacity-50"
-          >
-            {finalizingExtra === s.id ? 'Finalizing...' : 'Finalize'}
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-})()}
 
+      <PendingTransfers view="pending" />
+      <PendingPayments />
+
+      {/* Finalizing charges money, so it never runs on its own: the admin taps. */}
+      {readyToFinalize.length > 0 && (
+        <div className="neon-card mb-4" style={{ borderColor: 'rgba(245, 158, 11, 0.4)', background: 'rgba(245,158,11,0.06)' }}>
+          <div className="text-xs uppercase tracking-wide text-amber-400 font-semibold mb-2">
+            Ready to finalize
+          </div>
+          <div className="text-[11px] text-slate-400 mb-3">
+            {readyToFinalize.length > 1 ? 'Sessions have' : 'Session has'} ended more than 2 hours ago. Tap to finalize and apply charges.
+          </div>
+          {readyToFinalize.map(r => (
+            <button
+              key={r.day}
+              disabled={completing === r.day}
+              onClick={() => handleCompleteSessionManual(r.day)}
+              className="w-full mb-2 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2"
+            >
+              {completing === r.day ? 'Finalizing…' : `✓ Finalize ${r.label} session`}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {pendingExtra.length > 0 && (
+        <div className="neon-card card-purple mb-4" style={{ border: '1px solid rgba(168,85,247,0.3)' }}>
+          <div className="flex items-center gap-2 mb-3">
+            <CheckCircle size={15} className="text-purple-400" />
+            <span className="text-sm font-semibold text-slate-200">Finalize extra sessions</span>
+          </div>
+          <div className="text-xs text-slate-500 mb-3">
+            These sessions have ended but fees have not been deducted yet. Tap Finalize to deduct fees and send emails.
+          </div>
+          {pendingExtra.map(s => (
+            <div key={s.id} className="flex items-center justify-between bg-slate-800/50 rounded-xl px-4 py-3 mb-2">
+              <div>
+                <div className="text-sm font-medium text-slate-200">{s.title}</div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  {new Date(s.session_date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {s.start_time} – {s.end_time}
+                </div>
+              </div>
+              <button
+                onClick={async () => {
+                  if (!window.confirm(`Finalize "${s.title}" and deduct fees from all going players?`)) return;
+                  setFinalizingExtra(s.id);
+                  try { await completeExtraSession(s.id); }
+                  catch (err: unknown) { showToast(`Error: ${err instanceof Error ? err.message : String(err)}`); }
+                  finally { setFinalizingExtra(null); }
+                }}
+                disabled={finalizingExtra === s.id}
+                className="text-xs px-3 py-1.5 rounded-lg bg-purple-700/60 hover:bg-purple-600/70 text-purple-200 font-semibold border border-purple-600/40 transition-colors disabled:opacity-50"
+              >
+                {finalizingExtra === s.id ? 'Finalizing...' : 'Finalize'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="sticky top-0 z-10 -mx-4 px-4 pt-1 pb-3 mt-2" style={{ background: 'var(--bg-gradient)' }}>
+        <div className="fl-seg" role="tablist" aria-label="Admin sections">
+          {ADMIN_SECTIONS.map(s => (
+            <button
+              key={s.id}
+              role="tab"
+              aria-selected={section === s.id}
+              aria-pressed={section === s.id}
+              onClick={() => openSection(s.id)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {section === 'sessions' && (
+        <div className="fl-tab-in">
+          <CreateExtraSession />
       {/* ── Send Session Emails (always available — no time limit) ──────── */}
       {(latestRegular.length > 0 || finalizedExtraSessions.length > 0) && (
         <div className="neon-card card-cyan mb-4">
@@ -1236,13 +1274,12 @@ export default function AdminTab() {
       )}
 
       <div className="neon-card card-amber mb-4">
-        <div className="text-sm font-semibold text-slate-200 mb-3 flex items-center gap-2"><Lock size={14} /> Voting control</div>
+        <div className="text-sm font-semibold text-slate-200 mb-1 flex items-center gap-2"><Lock size={14} /> Lock voting</div>
+        <p className="text-[11px] text-slate-500 mb-3">Stop players changing their vote for a session.</p>
         {playDays.map(pd => <VotingLockToggle key={pd.id} day={pd.id} />)}
-        <MinVoteBalanceConfig />
-        <LowBalanceReminders />
       </div>
       <div className="neon-card card-sky mb-4">
-        <div className="text-sm font-semibold text-slate-200 mb-3">Court Management</div>
+        <div className="text-sm font-semibold text-slate-200 mb-3">Courts</div>
         <CourtHoursAlert />
         <div className="text-[11px] text-slate-500 mb-3 bg-white/[0.03] border border-white/[0.06] rounded-lg p-2">
           Courts open automatically as players vote — 1 court per 4 voters (max 4 courts, 20 accepted).
@@ -1253,7 +1290,7 @@ export default function AdminTab() {
       <div className="neon-card mb-4">
         <div className="flex items-center gap-2 mb-3">
           <CheckCircle size={15} className="text-violet-400" />
-          <span className="text-sm font-semibold text-slate-200">Complete Session</span>
+          <span className="text-sm font-semibold text-slate-200">Complete a session by hand</span>
         </div>
         <div className="text-xs text-slate-500 mb-3">Manually complete a session, deduct fees, and send emails to all players. Use this if auto-completion didn't trigger.</div>
         {playDays.map(pd => pd.id).map(day => {
@@ -1276,28 +1313,76 @@ export default function AdminTab() {
           );
         })}
       </div>
-      <PlayDaysConfig />
-      <div className="neon-card card-cyan mb-4">
-        <div className="text-sm font-semibold text-slate-200 mb-1">Club Details</div>
-        <p className="text-[11px] text-slate-500 mb-3">Shown in emails, push alerts, calendar invites and PDFs.</p>
-        {([
-          ['club_name', 'Club name', 'e.g. Riverside Badminton'],
-          ['club_location', 'Town', 'e.g. Springfield'],
-          ['app_url', 'Web address', 'https://yourclub.com'],
-          ['email_from', 'Email sender', 'Club name <notifications@yourclub.com>'],
-          ['preview_host_suffix', 'Test-link ending (optional)', 'e.g. -yourteam.vercel.app'],
-        ] as const).map(([k, label, ph]) => (
-          <div key={k}>
-            <label className="text-[11px] text-slate-400 block mb-1">{label}</label>
-            <input
-              value={club[k]}
-              onChange={e => setClub(c => ({ ...c, [k]: e.target.value }))}
-              placeholder={ph}
-              className="w-full bg-slate-800/60 border border-slate-700/40 rounded-xl px-3 py-2 text-sm text-slate-100 outline-none mb-2"
-            />
+        </div>
+      )}
+
+      {section === 'money' && (
+        <div className="fl-tab-in">
+          <AllBalances />
+          <div className="neon-card card-amber mb-4">
+            <div className="text-sm font-semibold text-slate-200 mb-1">Balance rules</div>
+            <p className="text-[11px] text-slate-500">Who gets reminded to top up, and who can still vote.</p>
+            <LowBalanceReminders />
+            <MinVoteBalanceConfig />
           </div>
-        ))}
-        <button onClick={handleSaveClub} className="w-full mt-1 bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save Club Details</button>
+          <PendingTransfers view="history" />
+      <div className="neon-card card-rose mb-4">
+        <div className="text-sm font-semibold text-slate-200 mb-1">Fund holder</div>
+        <p className="text-[11px] text-slate-500 mb-3">The player who collects members' payments and pays for courts and birdies. Wallet → Club Fund shows whether they are owed money. They get no low-balance reminders.</p>
+        <div className="flex gap-2">
+          <select value={fundHolder} onChange={e => setFundHolder(e.target.value)} className="flex-1 min-w-0 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none">
+            <option value="">No fund holder</option>
+            {players.filter(p => !p.archived).map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
+          </select>
+          <button onClick={handleSaveFundHolder} className="px-4 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 text-sm font-semibold border border-slate-700/40 transition-colors">Save</button>
+        </div>
+      </div>
+          <PaymentSettings />
+      <div className="neon-card card-cyan mb-4">
+        <div className="flex items-center gap-2 mb-3">
+          <span className="text-sm font-semibold text-slate-200">Payment recipient</span>
+        </div>
+        <p className="text-[11px] text-slate-500 mb-3">Who players send Interac e-Transfers to. Shown on the Home tab top-up screen.</p>
+        <label className="text-[11px] text-slate-400 block mb-1">Name</label>
+        <input
+          value={payName}
+          onChange={e => setPayName(e.target.value)}
+          placeholder="Recipient name"
+          className="w-full bg-slate-800/60 border border-slate-700/40 rounded-xl px-3 py-2 text-sm text-slate-100 outline-none mb-2"
+        />
+        <label className="text-[11px] text-slate-400 block mb-1">Interac email</label>
+        <input
+          value={payEmail}
+          onChange={e => setPayEmail(e.target.value)}
+          placeholder="email@example.com"
+          inputMode="email"
+          className="w-full bg-slate-800/60 border border-slate-700/40 rounded-xl px-3 py-2 text-sm text-slate-100 outline-none mb-3"
+        />
+        <button onClick={handleSavePaymentRecipient} className="w-full bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save Recipient</button>
+      </div>
+        </div>
+      )}
+
+      {section === 'players' && (
+        <div className="fl-tab-in">
+      <div className="neon-card card-cyan mb-4">
+        <div className="flex items-center gap-2 mb-3">
+          <Send size={16} className="text-violet-400" />
+          <span className="text-sm font-semibold text-slate-200">Message the club</span>
+        </div>
+        <div className="flex flex-col gap-2">
+          <button onClick={handleScheduleReminder} className="w-full bg-slate-800/50 border border-slate-700/40 text-slate-200 rounded-xl py-2.5 text-sm font-medium text-left px-4 hover:bg-slate-700/50 transition-colors">Send session reminder</button>
+          <button onClick={() => setShowBroadcast(v => !v)} className="w-full bg-slate-800/50 border border-slate-700/40 text-slate-200 rounded-xl py-2.5 text-sm font-medium text-left px-4 hover:bg-slate-700/50 transition-colors">Write a message to everyone</button>
+          {showBroadcast && (
+            <div className="bg-slate-900/60 border border-slate-700/40 rounded-xl p-3 space-y-2">
+              <textarea value={broadcastMsg} onChange={e => setBroadcastMsg(e.target.value)} placeholder="Type your message..." rows={3} className="w-full bg-slate-800/60 border border-slate-700/40 rounded-lg px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none resize-none" />
+              <div className="flex gap-2">
+                <button onClick={() => { setShowBroadcast(false); setBroadcastMsg(''); }} className="flex-1 py-2 rounded-lg bg-slate-700/50 text-slate-300 text-sm border border-slate-600/40">Cancel</button>
+                <button onClick={handleBroadcastSend} disabled={!broadcastMsg.trim() || broadcasting} className="flex-1 py-2 rounded-lg bg-violet-600 disabled:opacity-40 text-white text-sm font-semibold flex items-center justify-center gap-1.5"><Send size={14} />{broadcasting ? 'Sending...' : 'Send'}</button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
       <div className="neon-card card-rose mb-4">
         <div className="text-sm font-semibold text-slate-200 mb-1">Admins</div>
@@ -1328,19 +1413,37 @@ export default function AdminTab() {
           <button onClick={() => newAdmin && setAdmin(newAdmin, true)} disabled={!newAdmin || savingAdmin} className="px-4 rounded-xl bg-rose-700/60 hover:bg-rose-600/70 disabled:opacity-40 text-rose-100 text-sm font-semibold border border-rose-600/40 transition-colors">Add</button>
         </div>
       </div>
-      <div className="neon-card card-rose mb-4">
-        <div className="text-sm font-semibold text-slate-200 mb-1">Fund Holder</div>
-        <p className="text-[11px] text-slate-500 mb-3">The player who collects members' payments and pays for courts and birdies. Wallet → Club Fund shows whether they are owed money. They get no low-balance reminders.</p>
-        <div className="flex gap-2">
-          <select value={fundHolder} onChange={e => setFundHolder(e.target.value)} className="flex-1 min-w-0 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none">
-            <option value="">No fund holder</option>
-            {players.filter(p => !p.archived).map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
-          </select>
-          <button onClick={handleSaveFundHolder} className="px-4 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 text-sm font-semibold border border-slate-700/40 transition-colors">Save</button>
+          <ResetPlayerPin />
         </div>
+      )}
+
+      {section === 'club' && (
+        <div className="fl-tab-in">
+      <div className="neon-card card-cyan mb-4">
+        <div className="text-sm font-semibold text-slate-200 mb-1">Club details</div>
+        <p className="text-[11px] text-slate-500 mb-3">Shown in emails, push alerts, calendar invites and PDFs.</p>
+        {([
+          ['club_name', 'Club name', 'e.g. Riverside Badminton'],
+          ['club_location', 'Town', 'e.g. Springfield'],
+          ['app_url', 'Web address', 'https://yourclub.com'],
+          ['email_from', 'Email sender', 'Club name <notifications@yourclub.com>'],
+          ['preview_host_suffix', 'Test-link ending (optional)', 'e.g. -yourteam.vercel.app'],
+        ] as const).map(([k, label, ph]) => (
+          <div key={k}>
+            <label className="text-[11px] text-slate-400 block mb-1">{label}</label>
+            <input
+              value={club[k]}
+              onChange={e => setClub(c => ({ ...c, [k]: e.target.value }))}
+              placeholder={ph}
+              className="w-full bg-slate-800/60 border border-slate-700/40 rounded-xl px-3 py-2 text-sm text-slate-100 outline-none mb-2"
+            />
+          </div>
+        ))}
+        <button onClick={handleSaveClub} className="w-full mt-1 bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save club details</button>
       </div>
+          <PlayDaysConfig />
       <div className="neon-card card-rose mb-4">
-        <div className="text-sm font-semibold text-slate-200 mb-1 flex items-center gap-2"><Lock size={14} className="text-rose-400" /> Admin PIN</div>
+        <div className="text-sm font-semibold text-slate-200 mb-1 flex items-center gap-2"><Lock size={14} className="text-rose-400" /> Admin PIN and {biometricLabel()}</div>
         <p className="text-[11px] text-slate-500 mb-3">Stored in the database so it survives every deploy. Use 4–8 digits.</p>
         <div className="flex gap-2">
           <input
@@ -1356,50 +1459,9 @@ export default function AdminTab() {
         </div>
         <AdminFaceIdCard variant="setting" />
       </div>
-      <PaymentSettings />
-      <div className="neon-card card-cyan mb-4">
-        <div className="flex items-center gap-2 mb-3">
-          <span className="text-sm font-semibold text-slate-200">Payment recipient</span>
         </div>
-        <p className="text-[11px] text-slate-500 mb-3">Who players send Interac e-Transfers to. Shown on the Home tab top-up screen.</p>
-        <label className="text-[11px] text-slate-400 block mb-1">Name</label>
-        <input
-          value={payName}
-          onChange={e => setPayName(e.target.value)}
-          placeholder="Recipient name"
-          className="w-full bg-slate-800/60 border border-slate-700/40 rounded-xl px-3 py-2 text-sm text-slate-100 outline-none mb-2"
-        />
-        <label className="text-[11px] text-slate-400 block mb-1">Interac email</label>
-        <input
-          value={payEmail}
-          onChange={e => setPayEmail(e.target.value)}
-          placeholder="email@example.com"
-          inputMode="email"
-          className="w-full bg-slate-800/60 border border-slate-700/40 rounded-xl px-3 py-2 text-sm text-slate-100 outline-none mb-3"
-        />
-        <button onClick={handleSavePaymentRecipient} className="w-full bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save Recipient</button>
-      </div>
-      <div className="neon-card card-cyan mb-4">
-        <div className="flex items-center gap-2 mb-3">
-          <Send size={16} className="text-violet-400" />
-          <span className="text-sm font-semibold text-slate-200">Notifications</span>
-        </div>
-        <div className="flex flex-col gap-2">
-          <button onClick={handleScheduleReminder} className="w-full bg-slate-800/50 border border-slate-700/40 text-slate-200 rounded-xl py-2.5 text-sm font-medium text-left px-4 hover:bg-slate-700/50 transition-colors">Schedule Session Reminder</button>
-          <button onClick={() => setShowBroadcast(v => !v)} className="w-full bg-slate-800/50 border border-slate-700/40 text-slate-200 rounded-xl py-2.5 text-sm font-medium text-left px-4 hover:bg-slate-700/50 transition-colors">Broadcast Message</button>
-          {showBroadcast && (
-            <div className="bg-slate-900/60 border border-slate-700/40 rounded-xl p-3 space-y-2">
-              <textarea value={broadcastMsg} onChange={e => setBroadcastMsg(e.target.value)} placeholder="Type your message..." rows={3} className="w-full bg-slate-800/60 border border-slate-700/40 rounded-lg px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none resize-none" />
-              <div className="flex gap-2">
-                <button onClick={() => { setShowBroadcast(false); setBroadcastMsg(''); }} className="flex-1 py-2 rounded-lg bg-slate-700/50 text-slate-300 text-sm border border-slate-600/40">Cancel</button>
-                <button onClick={handleBroadcastSend} disabled={!broadcastMsg.trim() || broadcasting} className="flex-1 py-2 rounded-lg bg-violet-600 disabled:opacity-40 text-white text-sm font-semibold flex items-center justify-center gap-1.5"><Send size={14} />{broadcasting ? 'Sending...' : 'Send'}</button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-      <PendingPayments />
-      <AllBalances />
+      )}
+
       <button
         onClick={() => {
           if (!window.confirm('Log out?')) return;
