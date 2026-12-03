@@ -1,15 +1,16 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Send, CheckCircle, Clock, AlertCircle } from 'lucide-react';
+import { Send, Check, Clock, AlertCircle, X, List } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabase';
 import { notifyTransferSubmitted } from '../../lib/notifications';
 import { readPaymentConfig, formatMoney, suggestedAmount, METHOD_LABELS } from '../../lib/payments';
 import PayNow from '../PayNow';
+import { transferToTrack, transferSteps, type TransferLike, type StepState } from '../../lib/transferStatus';
 
 // The member's balance with the club's ways to pay and the "I paid" button.
 // Lives in Wallet → My Wallet; Home shows a small summary that links here.
-export default function PayCard() {
+export default function PayCard({ onShowHistory }: { onShowHistory?: () => void } = {}) {
   const {
     myName, players, showToast, playerTransfers, loadPlayerTransfers, isLoggedIn, settings,
   } = useApp();
@@ -38,11 +39,11 @@ export default function PayCard() {
   const myPendingTransfer = playerTransfers.find(
     t => t.player_name === myName && t.status === 'pending'
   );
-  const myRecentConfirmed = playerTransfers.find(
-    t => t.player_name === myName &&
-      t.status === 'confirmed' &&
-      (Date.now() - new Date(t.confirmed_at || t.created_at).getTime()) < 24 * 60 * 60 * 1000
-  );
+  // The "I paid" tracker: the waiting payment, or the latest one for 3 days.
+  const tracked = transferToTrack(playerTransfers, myName);
+  // The pay form is open by default only when they owe or are running low.
+  const [panelOpen, setPanelOpen] = useState(isLow);
+  useEffect(() => { if (isLow) setPanelOpen(true); }, [isLow]);
 
   const handleSubmitTransfer = async () => {
     if (!myName || submitting) return;
@@ -59,6 +60,7 @@ export default function PayCard() {
     await loadPlayerTransfers();
     notifyTransferSubmitted(myName, parsed);
     setSubmitting(false);
+    setPanelOpen(false);
     showToast(`Payment of ${money(parsed)} submitted! Admin will confirm soon.`);
   };
 
@@ -66,34 +68,48 @@ export default function PayCard() {
     <>
       {myName && myPlayer && isLoggedIn && payCfg.mode !== 'off' && (
         <div className={`neon-card !rounded-2xl mb-3`}>
-          <div className="flex items-center justify-between mb-3">
-            <div>
-              <div className="text-xs text-slate-400 mb-0.5">
-                {perSession ? (owed > 0.005 ? 'You owe' : 'All paid up') : 'My Balance'} -- <span className="uppercase">{myName}</span>
-              </div>
-              <div className={`text-2xl font-bold ${isLow ? 'text-red-400 blink' : 'text-emerald-400'}`}>
-                {perSession ? money(owed) : money(myBalance)}
-              </div>
-              {perSession && myBalance > 0.005 && (
-                <div className="text-[11px] text-emerald-400/80">{money(myBalance)} credit</div>
-              )}
-            </div>
-            {myPendingTransfer && (
-              <div className="flex items-center gap-1.5 bg-amber-900/30 border border-amber-700/30 text-amber-400 text-xs font-semibold px-3 py-1.5 rounded-lg">
-                <Clock size={12} /> Pending
-              </div>
-            )}
+          {/* Balance first, big, with the two things people come here for under it. */}
+          <div className="text-xs text-slate-400 mb-0.5">
+            {perSession ? (owed > 0.005 ? 'You owe' : 'All paid up') : 'My balance'}
           </div>
-
+          <div className={`text-4xl font-bold tabular-nums tracking-tight ${isLow ? 'text-red-400' : 'text-emerald-400'}`}>
+            {perSession ? money(owed) : money(myBalance)}
+          </div>
+          {perSession && myBalance > 0.005 && (
+            <div className="text-[11px] text-emerald-400/80">{money(myBalance)} credit</div>
+          )}
           {isLow && (
-            <div className="text-xs text-red-400 mb-2 flex items-center gap-1.5">
+            <div className="text-xs text-red-400 mt-1 flex items-center gap-1.5">
               <AlertCircle size={12} className="flex-shrink-0" />
               {perSession ? 'Please pay for your recent sessions.' : 'Balance low! Top up soon.'}
             </div>
           )}
 
-          {!myPendingTransfer && (
-            <div className="border-t border-slate-700/40 pt-3">
+          <div className="flex gap-2 mt-3">
+            <button
+              onClick={() => {
+                if (myPendingTransfer) { showToast('Your last payment is still waiting for the organiser'); return; }
+                setPanelOpen(o => !o);
+              }}
+              aria-expanded={panelOpen && !myPendingTransfer}
+              className={`flex-1 flex items-center justify-center gap-1.5 rounded-full py-2 text-sm font-semibold transition-all ${
+                myPendingTransfer ? 'bg-white/5 text-slate-400 border border-white/10' : 'btn-gradient text-white hover:brightness-110'
+              }`}
+            >
+              {myPendingTransfer ? <><Clock size={14} /> Waiting</> : <><Send size={14} /> I paid</>}
+            </button>
+            {onShowHistory && (
+              <button
+                onClick={onShowHistory}
+                className="flex-1 flex items-center justify-center gap-1.5 rounded-full py-2 text-sm font-semibold bg-white/5 text-slate-200 border border-white/10 hover:bg-white/10 transition-all"
+              >
+                <List size={14} /> History
+              </button>
+            )}
+          </div>
+
+          {panelOpen && !myPendingTransfer && (
+            <div className="border-t border-slate-700/40 pt-3 mt-3">
               <div className="text-xs text-slate-500 mb-2">
                 Pay {firstMethod?.payee || settings.payment_recipient_name || 'an admin'} directly, then tap Notify Admin
               </div>
@@ -124,17 +140,7 @@ export default function PayCard() {
             </div>
           )}
 
-          {myPendingTransfer && (
-            <div className="text-xs text-amber-400 mt-2 flex items-center gap-1.5">
-              <Clock size={12} />
-              Payment of {money(Number(myPendingTransfer.amount))} submitted -- waiting for admin confirmation
-            </div>
-          )}
-          {myRecentConfirmed && !myPendingTransfer && (
-            <div className="text-xs text-emerald-400 mt-2 flex items-center gap-1.5">
-              <CheckCircle size={12} /> Last transfer confirmed!
-            </div>
-          )}
+          {tracked && <TransferTracker transfer={tracked} money={money} />}
         </div>
       )}
       {/* Payment confirmation modal */}
@@ -214,5 +220,57 @@ export default function PayCard() {
         document.body
       )}
     </>
+  );
+}
+
+const fmtWhen = (iso?: string | null) => (iso
+  ? new Date(iso).toLocaleString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  : '');
+
+const DOT: Record<StepState, { bg: string; fg: string; border: string }> = {
+  done:    { bg: '#10b981', fg: '#fff', border: '#10b981' },
+  current: { bg: 'rgba(251,191,36,0.15)', fg: '#fbbf24', border: '#fbbf24' },
+  todo:    { bg: 'transparent', fg: '#475569', border: '#334155' },
+  failed:  { bg: '#ef4444', fg: '#fff', border: '#ef4444' },
+};
+
+// Sent → Organiser confirmed → Added to balance, as a small vertical timeline.
+function TransferTracker({ transfer, money }: { transfer: TransferLike; money: (n: number) => string }) {
+  const steps = transferSteps(transfer);
+  return (
+    <div className="border-t border-slate-700/40 pt-3 mt-3" aria-label="Your last payment">
+      <div className="text-xs text-slate-400 mb-2">
+        Your payment of <span className="text-slate-200 font-semibold tabular-nums">{money(Number(transfer.amount))}</span>
+      </div>
+      <ol className="list-none m-0 p-0">
+        {steps.map((st, i) => {
+          const d = DOT[st.state];
+          const last = i === steps.length - 1;
+          return (
+            <li key={st.key} className="flex gap-3">
+              <div className="flex flex-col items-center" style={{ width: 18 }}>
+                <span className="flex items-center justify-center rounded-full flex-shrink-0"
+                  style={{ width: 18, height: 18, background: d.bg, border: `1.5px solid ${d.border}`, color: d.fg }}>
+                  {st.state === 'done' && <Check size={11} strokeWidth={3} />}
+                  {st.state === 'failed' && <X size={11} strokeWidth={3} />}
+                  {st.state === 'current' && <Clock size={10} strokeWidth={2.5} />}
+                </span>
+                {!last && <span style={{ width: 1.5, flex: 1, minHeight: 14, background: st.state === 'done' ? '#10b981' : '#334155' }} />}
+              </div>
+              <div className={`min-w-0 ${last ? '' : 'pb-2.5'}`}>
+                <div className={`text-[13px] leading-[18px] font-semibold ${
+                  st.state === 'todo' ? 'text-slate-500' : st.state === 'failed' ? 'text-red-400' : st.state === 'current' ? 'text-amber-300' : 'text-slate-100'
+                }`}>{st.title}</div>
+                {(st.at || st.detail) && (
+                  <div className="text-[11px] text-slate-500 leading-snug">
+                    {[fmtWhen(st.at), st.detail].filter(Boolean).join(' · ')}
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }

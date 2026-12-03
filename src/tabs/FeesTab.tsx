@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { AlertCircle, Download, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useFunds } from '../hooks/useFunds';
@@ -14,6 +14,7 @@ import LedgerExport, { downloadCsv } from '../components/LedgerExport';
 import { buildLedgerCsv } from '../lib/ledgerCsv';
 import { monthKeyOf, monthLabelOf, fmtDateShort } from '../lib/ledgerMonths';
 import LedgerTable, { type LedgerRow } from '../components/wallet/LedgerTable';
+import { kindOfAmount } from '../lib/transferStatus';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -837,6 +838,8 @@ function topUpDetail(t: Transaction, nameOf: (id?: string | null) => string): st
 function MyWalletView({ transactions, myName, nameOf }: {
   transactions: Transaction[]; myName: string; nameOf: (id?: string | null) => string;
 }) {
+  const { playerTransfers, myName: me } = useApp();
+  const historyRef = useRef<HTMLDivElement>(null);
   // Your own history as a spreadsheet, with a running balance column.
   const exportMine = () => {
     const csv = buildLedgerCsv(transactions.map(t => ({
@@ -863,11 +866,20 @@ function MyWalletView({ transactions, myName, nameOf }: {
         id: t.id, date: t.created_at, label, color, amount: Number(t.amount) || 0,
         detail: topUpDetail(t, nameOf) || undefined,
         isOpening: i === 0 && t.type === 'top_up' && /opening balance/i.test(t.note ?? ''),
+        kind: kindOfAmount(Number(t.amount) || 0),
       };
     });
+  // "I paid" still waiting for the organiser: listed, but not in the balance yet.
+  playerTransfers
+    .filter(p => p.status === 'pending' && p.player_name === me)
+    .forEach(p => ledgerRows.push({
+      id: `pending-${p.id}`, date: p.created_at, label: 'Payment (waiting)', color: '#fbbf24',
+      amount: Number(p.amount) || 0, detail: 'Not in your balance until the organiser confirms',
+      kind: 'pending', isPending: true,
+    }));
   return (
     <div className="flex flex-col gap-4">
-      <PayCard />
+      <PayCard onShowHistory={() => historyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />
       <Card>
         <SectionTitle title={monthLabelOf(thisMonth)} />
         <div className="flex justify-between py-1 text-sm"><span className="text-slate-300">Topped up</span><span className="tabular-nums text-emerald-400">{fmtSigned(m.toppedUp)}</span></div>
@@ -876,10 +888,12 @@ function MyWalletView({ transactions, myName, nameOf }: {
           <div className="flex justify-between py-1 text-sm"><span className="text-slate-300">Birdies and other</span><span className={`tabular-nums ${m.other < 0 ? 'text-red-400' : 'text-emerald-400'}`}>{fmtSigned(m.other)}</span></div>
         )}
       </Card>
+      <div ref={historyRef} style={{ scrollMarginTop: 12 }}>
       <Card>
         <SectionTitle title="History" />
         <LedgerTable
           rows={ledgerRows}
+          filters
           toolbar={transactions.length > 0 && (
             <button onClick={exportMine} className="flex items-center gap-1 text-[11px] font-semibold text-slate-300 border border-white/10 rounded-lg px-2 py-1 bg-transparent cursor-pointer">
               <Download size={12} /> CSV
@@ -887,6 +901,7 @@ function MyWalletView({ transactions, myName, nameOf }: {
           )}
         />
       </Card>
+      </div>
     </div>
   );
 }
