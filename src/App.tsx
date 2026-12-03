@@ -11,6 +11,7 @@ import SplashScreen from './components/SplashScreen';
 import RegularSessionAutoFinalizer from './components/RegularSessionAutoFinalizer';
 import MascotOverlay from './components/mascot/MascotOverlay';
 import ConfirmSheet from './components/ConfirmSheet';
+import WelcomeBack from './components/mascot/WelcomeBack';
 import HomeTab from './tabs/HomeTab';
 // Code-split: only HomeTab (the landing tab) ships in the main bundle.
 // Each other tab downloads on first visit; the PWA service worker still
@@ -130,6 +131,7 @@ function AppInner() {
           <Toast />
           <MascotOverlay />
           <ConfirmSheet />
+          <WelcomeBack />
           <RegularSessionAutoFinalizer />
           {showNamePicker && <Suspense fallback={null}><NamePicker /></Suspense>}
         </div>
