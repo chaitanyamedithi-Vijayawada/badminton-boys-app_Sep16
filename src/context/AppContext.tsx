@@ -1,5 +1,6 @@
 // @refresh reset
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { useLiveTables } from '../lib/realtime';
 import { loginWithPasskey, prepareEnableAdminPasskey, unlockAdminWithPasskey, type PreparedPasskey } from '../lib/passkeys';
 import { loadBalanceMap } from '../lib/balances';
 import { fetchAllRows } from '../lib/fetchAll';
@@ -14,6 +15,7 @@ import { computeSessionCost, computePerPerson, computeFinalizeCharges, computeAd
 import { readPaymentConfig, applyPaymentRules, splitEqually } from '../lib/payments';
 import { notifySessionComplete, sendSessionEmail, registerPlayerForNotifications } from '../lib/notifications';
 import { computeWaitlist, type Attendee } from '../lib/waitlist';
+import { readAlertPrefs } from '../lib/alertPrefs';
 import type {
   Player, Day, RsvpData, GuestData, GuestEntry, CourtData, AttendanceRecord,
   CompletedSession, Payment, PlayerTransfer, CourtPayment, MiscExpense,
@@ -184,6 +186,7 @@ function buildPlayerFromRow(
     archived?: boolean | null;
     shirt_size?: string | null;
     avatar_url?: string | null;
+    notify_prefs?: unknown;
   },
   index: number,
   balanceMap: Record<string, number>
@@ -206,6 +209,7 @@ function buildPlayerFromRow(
     archived: row.archived ?? false,
     shirt_size: row.shirt_size ?? null,
     avatar_url: row.avatar_url ?? null,
+    notifyPrefs: readAlertPrefs(row.notify_prefs),
   };
 }
 
@@ -383,9 +387,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadPlayers = useCallback(async () => {
     type PlayerRow = typeof playerRowsRef.current[number];
-    // pin_length is new; if the database doesn't have it yet, read without it
-    // (every PIN is then treated as 4 digits).
+    // pin_length and notify_prefs are newer; if the database (or this login)
+    // can't read them, read without them (4-digit PINs, every alert on).
     const readPlayers = async (cols: string) => {
+      const withPrefs = await supabase.from('players').select(`${cols}, pin_length, notify_prefs`).order('name');
+      if (!withPrefs.error) return withPrefs;
       const res = await supabase.from('players').select(`${cols}, pin_length`).order('name');
       return res.error ? await supabase.from('players').select(cols).order('name') : res;
     };
@@ -1461,32 +1467,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     loadFinanceHistory, loadExtraSessions, loadExtraSessionRsvps, loadExtraSessionGuests,
   ]);
 
-  // ── Realtime Alignment channel ───────────────────────────────────────────────
-  useEffect(() => {
-    const channel = supabase
-      .channel('app_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, () => loadWallets())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, () => loadPlayers())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'rsvps' }, () => loadRSVPs())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'guests' }, () => loadRSVPs())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, () => loadSettings())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'completed_sessions' }, () => loadCompletedSessions())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'player_transfers' }, () => loadPlayerTransfers())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, () => loadAttendance())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'extra_sessions' }, () => loadExtraSessions())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'extra_session_rsvps' }, () => loadExtraSessionRsvps())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'extra_session_guests' }, () => loadExtraSessionGuests())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments' }, () => loadPendingPayments())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'court_payments' }, () => loadCourtPayments())
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
-  }, [
-    loadWallets, loadPlayers, loadRSVPs, loadSettings, loadCompletedSessions,
-    loadPlayerTransfers, loadAttendance, loadExtraSessions,
-    loadExtraSessionRsvps, loadExtraSessionGuests,
-    loadPendingPayments, loadCourtPayments,
-  ]);
+  // ── Live updates ─────────────────────────────────────────────────────────────
+  // Paused while the app sits in the background (saves battery), bursts are
+  // coalesced, and everything reloads once when the player comes back.
+  useLiveTables('app_realtime', [
+    { table: 'transactions', onChange: () => loadWallets() },
+    { table: 'players', onChange: () => loadPlayers() },
+    { table: 'rsvps', group: 'rsvps', onChange: () => loadRSVPs() },
+    { table: 'guests', group: 'rsvps', onChange: () => loadRSVPs() },
+    { table: 'settings', onChange: () => loadSettings() },
+    { table: 'completed_sessions', onChange: () => loadCompletedSessions() },
+    { table: 'player_transfers', onChange: () => loadPlayerTransfers() },
+    { table: 'attendance', onChange: () => loadAttendance() },
+    { table: 'extra_sessions', onChange: () => loadExtraSessions() },
+    { table: 'extra_session_rsvps', onChange: () => loadExtraSessionRsvps() },
+    { table: 'extra_session_guests', onChange: () => loadExtraSessionGuests() },
+    { table: 'payments', onChange: () => loadPendingPayments() },
+    { table: 'court_payments', onChange: () => loadCourtPayments() },
+  ], {
+    onResume: () => { void reloadAllRef.current?.(); void loadWallets(); },
+  });
 
   // ── Name picker trigger ───────────────────────────────────────────────────────
   useEffect(() => {

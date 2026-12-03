@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { useLiveTables } from '../lib/realtime';
 import {
   generateRoundRobin,
   generateKnockout,
@@ -70,15 +71,11 @@ export function useTournament() {
   useEffect(() => { load(); }, [load]);
 
   // Live sync — any change to teams/matches/tournaments reloads everything.
-  useEffect(() => {
-    const channel = supabase
-      .channel('tournament_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tournament_matches' }, () => load())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tournament_teams' }, () => load())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tournaments' }, () => load())
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [load]);
+  useLiveTables('tournament_realtime',
+    ['tournament_matches', 'tournament_teams', 'tournaments']
+      .map(table => ({ table, group: 'tournament', onChange: () => load() })),
+    { onResume: () => load() },
+  );
 
   // ── Admin actions ───────────────────────────────────────────────────────────
 

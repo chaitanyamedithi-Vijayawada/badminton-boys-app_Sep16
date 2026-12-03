@@ -2,7 +2,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import {
   readPlayDays, readTimeZone, wallClockNow, upcomingWeekKey, sessionDateForWeek,
-  cutoffAt, wallToInstantMs, sessionLabel, formatClock, ymd,
+  cutoffAt, wallToInstantMs, sessionLabel, formatClock, formatTimeRange, ymd,
+  sessionStartAt, dayLabel,
 } from "../_shared/schedule.ts";
 
 const supabase = createClient(
@@ -15,11 +16,17 @@ const SEND_NOTIFICATION_URL = `${Deno.env.get('SUPABASE_URL')}/functions/v1/send
 // send-email refuse the public anon key.
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
-const REMINDER_LEAD_MS = 3 * 60 * 60 * 1000; // remind 3h before the voting cutoff
+const REMINDER_LEAD_MS = 2 * 60 * 60 * 1000; // "cancel by" alert: 2h before the withdraw cutoff
+// "See you tomorrow" alert: about a day before the session starts. Cron runs
+// every 15 min; the wide window means a missed run still sends (once).
+const DAY_BEFORE_MS = 24 * 60 * 60 * 1000;
+const DAY_BEFORE_WINDOW_MS = 12 * 60 * 60 * 1000;
+
+type AlertKind = 'reminder' | 'cancel_by';
 
 // Send a single targeted push via the existing send-notification function
 // (same player_name-tag filter the client uses, so delivery behaves identically).
-async function pushToPlayer(playerName: string, title: string, message: string) {
+async function pushToPlayer(playerName: string, title: string, message: string, kind: AlertKind) {
   try {
     await fetch(SEND_NOTIFICATION_URL, {
       method: 'POST',
@@ -27,6 +34,7 @@ async function pushToPlayer(playerName: string, title: string, message: string) 
       body: JSON.stringify({
         headings: { en: title },
         contents: { en: message },
+        kind,
         filters: [{ field: 'tag', key: 'player_name', relation: '=', value: playerName }],
       }),
     });
@@ -74,7 +82,7 @@ Deno.serve(async (req: Request) => {
     const results: Record<string, unknown>[] = [];
 
     // Regular weekly sessions (Admin → Play days; default Sat + Wed).
-    // Each reminder goes out 3 h before that session's withdraw cutoff, in
+    // Each cancel-by alert goes out 2 h before that session's withdraw cutoff, in
     // the club's time zone.
     const tz = readTimeZone(settings);
     const playDays = readPlayDays(settings);
@@ -107,12 +115,55 @@ Deno.serve(async (req: Request) => {
       }
 
       const when = ymd(cutoffWall) === ymd(nowWall) ? 'today' : 'tomorrow';
-      const title = '🏸 Voting closes soon';
-      const message = `${sessionLabel(pd, playDays)} voting closes at ${formatClock(pd.cutoffTime)} ${when} — vote now, or cancel if your plans changed.`;
-      await Promise.all(recipients.map(n => pushToPlayer(n, title, message)));
+      const title = '⏰ Cancel-by in 2 hours';
+      const message = `${sessionLabel(pd, playDays)}: changes close at ${formatClock(pd.cutoffTime)} ${when}. Vote now, or cancel if your plans changed.`;
+      await Promise.all(recipients.map(n => pushToPlayer(n, title, message, 'cancel_by')));
 
       await supabase.from('reminders_sent').insert({ reminder_key: key, recipients: recipients.length });
       results.push({ day: pd.id, week: weekKey, sent: recipients.length });
+    }
+
+    // "See you tomorrow": a day before each weekly session, tell the players
+    // who said they're going whether they're in or on the waitlist. The
+    // in/waitlist split comes from waitlist_state, which waitlist-notify keeps
+    // fresh every few minutes; without it everyone going gets the plain text.
+    for (const pd of playDays) {
+      const weekKey = upcomingWeekKey(pd, nowWall);
+      const startMs = wallToInstantMs(sessionStartAt(sessionDateForWeek(weekKey, pd.id), pd), tz);
+      const sendFrom = startMs - DAY_BEFORE_MS;
+      const inWindow = nowMs >= sendFrom && nowMs < sendFrom + DAY_BEFORE_WINDOW_MS;
+      const key = `daybefore-${pd.id}-${weekKey}`;
+      const cancelled = settings[`cancelled_${pd.id}`] === 'true';
+
+      if (!dryRun) {
+        if (cancelled || !inWindow) continue;
+        if (await alreadySent(key)) continue;
+      }
+
+      const [{ data: going }, { data: state }] = await Promise.all([
+        supabase.from('rsvps').select('player_name').eq('week', weekKey).eq('day', pd.id).eq('status', 'going'),
+        supabase.from('waitlist_state').select('waitlisted').eq('week', weekKey).eq('day', pd.id).maybeSingle(),
+      ]);
+      const goingNames = (going ?? []).map((r: { player_name: string }) => r.player_name);
+      const waitlisted: string[] = (state?.waitlisted as string[] | null) ?? [];
+
+      if (dryRun) {
+        results.push({ dayBefore: pd.id, week: weekKey, key, cancelled, inWindow, sendAt: new Date(sendFrom).toISOString(), going: goingNames, waitlisted });
+        continue;
+      }
+
+      const label = dayLabel(pd.day);
+      const time = formatTimeRange(pd);
+      await Promise.all(goingNames.map((n: string) => {
+        return waitlisted.includes(n)
+          ? pushToPlayer(n, '📋 Tomorrow: you\'re on the waitlist',
+              `${label} ${time}. We'll tell you if a spot opens.`, 'reminder')
+          : pushToPlayer(n, '🏸 See you tomorrow!',
+              `${label} ${time}. You're in, see you on court!`, 'reminder');
+      }));
+
+      await supabase.from('reminders_sent').insert({ reminder_key: key, recipients: goingNames.length });
+      results.push({ dayBefore: pd.id, week: weekKey, sent: goingNames.length });
     }
 
     // Extra sessions (only those with a cutoff_time set).
@@ -149,9 +200,9 @@ Deno.serve(async (req: Request) => {
       }
 
       const closeLocal = new Date(cutoffMs).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
-      const title = '🏸 Voting closes soon';
-      const message = `${s.title} voting closes at ${closeLocal} — vote now, or cancel if your plans changed.`;
-      await Promise.all(recipients.map((n: string) => pushToPlayer(n, title, message)));
+      const title = '⏰ Cancel-by in 2 hours';
+      const message = `${s.title}: changes close at ${closeLocal}. Vote now, or cancel if your plans changed.`;
+      await Promise.all(recipients.map((n: string) => pushToPlayer(n, title, message, 'cancel_by')));
 
       await supabase.from('reminders_sent').insert({ reminder_key: key, recipients: recipients.length });
       results.push({ extra: s.id, sent: recipients.length });

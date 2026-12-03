@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { monthKeyOf, monthLabelOf, fmtDateShort, currentMonthKey } from '../../lib/ledgerMonths';
+import { LEDGER_FILTERS, matchesFilter, type LedgerFilter, type LedgerKind } from '../../lib/transferStatus';
 
 // The "My Transactions" ledger: a month filter, then Date, Description (with
 // a colour dot), Debit (red), Credit (green) and a running total column.
@@ -19,6 +20,10 @@ export interface LedgerRow {
   action?: React.ReactNode;
   /** Opening-balance row: shown highlighted, amount only in the total. */
   isOpening?: boolean;
+  /** Which filter chip shows this row (Top-ups / Charges / Pending). */
+  kind?: LedgerKind;
+  /** Not in the balance yet (an "I paid" waiting for the organiser). */
+  isPending?: boolean;
 }
 
 interface LedgerTableProps {
@@ -34,6 +39,8 @@ interface LedgerTableProps {
   emptyText?: string;
   /** Shown left of the month filter, e.g. an export button. */
   toolbar?: React.ReactNode;
+  /** Show the All / Top-ups / Charges / Pending chips. */
+  filters?: boolean;
 }
 
 const num2 = (n: number) => Math.abs(n).toFixed(2);
@@ -43,7 +50,8 @@ const SELECT_STYLE: React.CSSProperties = {
   color: '#cbd5e1', fontSize: 12, fontWeight: 600, borderRadius: 8, padding: '4px 8px', maxWidth: '100%',
 };
 
-export default function LedgerTable({ rows, mode = 'balance', totalLabel = 'Balance', emptyText = 'No transactions yet', toolbar }: LedgerTableProps) {
+export default function LedgerTable({ rows, mode = 'balance', totalLabel = 'Balance', emptyText = 'No transactions yet', toolbar, filters = false }: LedgerTableProps) {
+  const [chip, setChip] = useState<LedgerFilter>('all');
   // Opens on this month, or on the latest month with anything in it early in
   // a new month. "All months" is one tap away.
   const [month, setMonth] = useState<string>(() => {
@@ -56,12 +64,14 @@ export default function LedgerTable({ rows, mode = 'balance', totalLabel = 'Bala
   const sorted = [...rows].sort((a, b) => a.date.localeCompare(b.date));
   let running = 0;
   const allRows = sorted.map(r => {
-    if (mode === 'balance') running += r.amount;
+    if (mode === 'balance' && !r.isPending) running += r.amount;
     return { ...r, mk: monthKeyOf(r.date), running };
   });
 
   const months = Array.from(new Set([currentMonthKey(), ...allRows.map(r => r.mk)])).sort().reverse();
-  const scoped = month === 'all' ? allRows : allRows.filter(r => r.mk === month);
+  const inMonth = month === 'all' ? allRows : allRows.filter(r => r.mk === month);
+  const scoped = inMonth.filter(r => matchesFilter(r.kind, chip));
+  const chipLabel = LEDGER_FILTERS.find(f => f.id === chip)?.label.toLowerCase() ?? '';
 
   if (mode === 'spent') {
     let spent = 0;
@@ -70,7 +80,7 @@ export default function LedgerTable({ rows, mode = 'balance', totalLabel = 'Bala
 
   // One month shown: carry in the balance from before so it still adds up.
   let broughtForward: number | null = null;
-  if (mode === 'balance' && month !== 'all') {
+  if (mode === 'balance' && month !== 'all' && chip === 'all') {
     const before = allRows.filter(r => r.mk < month);
     if (before.length > 0) broughtForward = before[before.length - 1].running;
   }
@@ -82,6 +92,21 @@ export default function LedgerTable({ rows, mode = 'balance', totalLabel = 'Bala
 
   return (
     <>
+      {filters && rows.length > 0 && (
+        <div role="tablist" aria-label="Show" style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 8, paddingBottom: 2 }}>
+          {LEDGER_FILTERS.map(f => {
+            const on = chip === f.id;
+            return (
+              <button key={f.id} role="tab" aria-selected={on} onClick={() => setChip(f.id)} style={{
+                flex: '0 0 auto', fontSize: 12, fontWeight: 600, borderRadius: 999, padding: '5px 12px', cursor: 'pointer',
+                background: on ? 'var(--accent)' : 'rgba(255,255,255,0.05)',
+                color: on ? '#fff' : '#cbd5e1',
+                border: on ? '1px solid var(--accent)' : '1px solid var(--card-border)',
+              }}>{f.label}</button>
+            );
+          })}
+        </div>
+      )}
       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginBottom: 8 }}>
         {toolbar}
         <select value={month} onChange={e => setMonth(e.target.value)} aria-label="Filter by month" style={SELECT_STYLE}>
@@ -113,7 +138,7 @@ export default function LedgerTable({ rows, mode = 'balance', totalLabel = 'Bala
               {display.length === 0 && (
                 <tr>
                   <td colSpan={5} style={{ padding: '12px 3px', textAlign: 'center', fontSize: 12, color: '#64748b', borderBottom: cellBorder }}>
-                    Nothing in {monthLabelOf(month)}
+                    {chip === 'all' ? `Nothing in ${monthLabelOf(month)}` : `No ${chipLabel}${month === 'all' ? '' : ` in ${monthLabelOf(month)}`}`}
                   </td>
                 </tr>
               )}
@@ -134,10 +159,10 @@ export default function LedgerTable({ rows, mode = 'balance', totalLabel = 'Bala
                     {!r.isOpening && r.amount < 0 ? num2(r.amount) : ''}
                   </td>
                   <td style={{ padding: '7px 3px', textAlign: 'right', fontSize: 11, color: '#34d399', borderBottom: cellBorder, fontVariantNumeric: 'tabular-nums', verticalAlign: 'top' }}>
-                    {!r.isOpening && r.amount > 0 ? num2(r.amount) : ''}
+                    {!r.isOpening && r.amount > 0 ? <span style={r.isPending ? { color: '#fbbf24', fontStyle: 'italic' } : undefined}>{num2(r.amount)}</span> : ''}
                   </td>
                   <td style={{ padding: '7px 3px', textAlign: 'right', fontSize: 11, fontWeight: 700, color: totalColor(r.running), borderBottom: cellBorder, fontVariantNumeric: 'tabular-nums', verticalAlign: 'top' }}>
-                    {totalText(r.running)}
+                    {r.isPending ? <span style={{ color: '#64748b', fontWeight: 500 }}>—</span> : totalText(r.running)}
                   </td>
                 </tr>
               ))}

@@ -3,6 +3,20 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: {
+        // Libraries change far less often than our code. Keeping them in their
+        // own files means an app update only re-downloads the app's code.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'vendor-react';
+          if (id.includes('node_modules/@supabase/')) return 'vendor-supabase';
+          return undefined;
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({
@@ -13,7 +27,6 @@ export default defineConfig({
       // the new SW from installing (so update banners never fired and users had
       // to hard-refresh). Listing real assets only avoids that.
       includeAssets: [
-        'icon-48.png', 'icon-72.png', 'icon-96.png', 'icon-144.png',
         'icon-192.png', 'icon-512.png', 'icon-192-maskable.png', 'icon-512-maskable.png',
         'apple-touch-icon.png',
         'apple-touch-icon-57x57.png', 'apple-touch-icon-60x60.png',
@@ -21,7 +34,6 @@ export default defineConfig({
         'apple-touch-icon-114x114.png', 'apple-touch-icon-120x120.png',
         'apple-touch-icon-144x144.png', 'apple-touch-icon-152x152.png',
         'apple-touch-icon-167x167.png', 'apple-touch-icon-180x180.png',
-        'badminton-logo.png',
         'fonts/**/*',
       ],
       workbox: {
@@ -36,8 +48,20 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,woff,ttf,jpg,mp4,webm}'],
         // splash video must be cached so it plays instantly offline
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
-        // full-size brand masters are for stores/printing, not the app
-        globIgnores: ['**/brand/courtcrew-*'],
+        // Not downloaded at install:
+        //  - full-size brand masters (stores/printing) and old logos the app
+        //    doesn't show (kept on the site in case something links them)
+        //  - the PDF export libraries (~800 KB); they load the first time
+        //    someone exports a PDF
+        globIgnores: [
+          '**/brand/courtcrew-*',
+          'badminton-logo.png',
+          'logo-mark.png',
+          'assets/jspdf*',
+          'assets/html2canvas*',
+          'assets/purify*',
+          'assets/index.es-*',
+        ],
         
         // Static Asset cache policies
         runtimeCaching: [
