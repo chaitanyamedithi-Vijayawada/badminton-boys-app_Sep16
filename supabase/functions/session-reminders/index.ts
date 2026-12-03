@@ -82,7 +82,7 @@ Deno.serve(async (req: Request) => {
     const results: Record<string, unknown>[] = [];
 
     // Regular weekly sessions (Admin → Play days; default Sat + Wed).
-    // Each reminder goes out 3 h before that session's withdraw cutoff, in
+    // Each cancel-by alert goes out 2 h before that session's withdraw cutoff, in
     // the club's time zone.
     const tz = readTimeZone(settings);
     const playDays = readPlayDays(settings);
