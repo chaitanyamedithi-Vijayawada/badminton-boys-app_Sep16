@@ -42,6 +42,7 @@ async function pushToPlayer(playerName: string, title: string, message: string) 
       body: JSON.stringify({
         headings: { en: title },
         contents: { en: message },
+        kind: 'waitlist',
         filters: [{ field: 'tag', key: 'player_name', relation: '=', value: playerName }],
       }),
     });

@@ -142,6 +142,7 @@ Deno.serve(async (req: Request) => {
         const pushed = await callFunction("send-notification", {
           headings: { en: title },
           contents: { en: body },
+          kind: "low_balance",
           filters: [{ field: "tag", key: "player_name", relation: "=", value: p.name }],
         });
         const emailed = p.email

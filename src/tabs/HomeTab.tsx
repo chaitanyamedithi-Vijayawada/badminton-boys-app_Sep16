@@ -9,6 +9,7 @@ import type { Day, RsvpStatus, GuestLevel } from '../types';
 import { notifyRsvp } from '../lib/notifications';
 import ExtraSessionCard from '../components/ExtraSessionCard';
 import BroadcastBanner from '../components/BroadcastBanner';
+import PushNudge from '../components/PushNudge';
 import PlayerAvatar from '../components/PlayerAvatar';
 import { getUpcomingSessionDate, sortPlayDaysByUpcoming, sortExtraSessionsByDate, formatDate, getUpcomingSessionWeekKey, makeInitials, parseCourtSplit, courtSplitCourtHours } from '../lib/constants';
 import { useWaitlist } from '../hooks/useWaitlist';
@@ -1260,6 +1261,7 @@ export default function HomeTab() {
 
 
       <BroadcastBanner />
+      <PushNudge />
 
       {!myName && (
         <button

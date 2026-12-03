@@ -1,3 +1,4 @@
+import type { AlertPrefs } from '../lib/alertPrefs';
 // A weekly session id: "saturday", "wednesday", "saturday-2", … (see lib/schedule.ts).
 export type Day = string;
 export type RsvpStatus = 'going' | 'skip';
@@ -51,6 +52,8 @@ export interface Player {
   archived?: boolean;
   shirt_size?: string | null;
   avatar_url?: string | null;
+  /** Push alerts this player turned off (missing = on). */
+  notifyPrefs?: AlertPrefs;
 }
 
 // Keyed by play day ('saturday', 'monday', …). Days with no data may be missing.

@@ -14,6 +14,7 @@ import { computeSessionCost, computePerPerson, computeFinalizeCharges, computeAd
 import { readPaymentConfig, applyPaymentRules, splitEqually } from '../lib/payments';
 import { notifySessionComplete, sendSessionEmail, registerPlayerForNotifications } from '../lib/notifications';
 import { computeWaitlist, type Attendee } from '../lib/waitlist';
+import { readAlertPrefs } from '../lib/alertPrefs';
 import type {
   Player, Day, RsvpData, GuestData, GuestEntry, CourtData, AttendanceRecord,
   CompletedSession, Payment, PlayerTransfer, CourtPayment, MiscExpense,
@@ -184,6 +185,7 @@ function buildPlayerFromRow(
     archived?: boolean | null;
     shirt_size?: string | null;
     avatar_url?: string | null;
+    notify_prefs?: unknown;
   },
   index: number,
   balanceMap: Record<string, number>
@@ -206,6 +208,7 @@ function buildPlayerFromRow(
     archived: row.archived ?? false,
     shirt_size: row.shirt_size ?? null,
     avatar_url: row.avatar_url ?? null,
+    notifyPrefs: readAlertPrefs(row.notify_prefs),
   };
 }
 
@@ -383,9 +386,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadPlayers = useCallback(async () => {
     type PlayerRow = typeof playerRowsRef.current[number];
-    // pin_length is new; if the database doesn't have it yet, read without it
-    // (every PIN is then treated as 4 digits).
+    // pin_length and notify_prefs are newer; if the database (or this login)
+    // can't read them, read without them (4-digit PINs, every alert on).
     const readPlayers = async (cols: string) => {
+      const withPrefs = await supabase.from('players').select(`${cols}, pin_length, notify_prefs`).order('name');
+      if (!withPrefs.error) return withPrefs;
       const res = await supabase.from('players').select(`${cols}, pin_length`).order('name');
       return res.error ? await supabase.from('players').select(cols).order('name') : res;
     };
