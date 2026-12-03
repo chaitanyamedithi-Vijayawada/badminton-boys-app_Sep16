@@ -736,7 +736,7 @@ function SessionCard({ day }: { day: Day }) {
               left: `${Math.min(96, progressPercent)}%`,
               top: '-10px',
               fontSize: progressPercent >= 75 ? '20px' : '16px',
-              animation: 'runnerBounce 0.5s ease-in-out infinite',
+              animation: 'runnerBounce 0.5s ease-in-out 6', // a few hops, then rest (battery)
               pointerEvents: 'none',
               lineHeight: 1,
               zIndex: 10,
