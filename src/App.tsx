@@ -4,7 +4,6 @@ import Header from './components/Header';
 import BottomNav from './components/BottomNav';
 import SubTabBar from './components/SubTabBar';
 import Toast from './components/Toast';
-import NamePicker from './components/NamePicker';
 import DemoBanner from './components/DemoBanner';
 import ContentSkeleton from './components/ContentSkeleton';
 import PullToRefresh from './components/PullToRefresh';
@@ -15,6 +14,8 @@ import HomeTab from './tabs/HomeTab';
 // Code-split: only HomeTab (the landing tab) ships in the main bundle.
 // Each other tab downloads on first visit; the PWA service worker still
 // precaches the chunks in the background for offline use.
+// The login screen is only needed by players who aren't signed in yet.
+const NamePicker = lazy(() => import('./components/NamePicker'));
 const PlayersTab = lazy(() => import('./tabs/PlayersTab'));
 const FeesTab = lazy(() => import('./tabs/FeesTab'));
 const AdminTab = lazy(() => import('./tabs/AdminTab'));
@@ -128,7 +129,7 @@ function AppInner() {
           <Toast />
           <MascotOverlay />
           <RegularSessionAutoFinalizer />
-          {showNamePicker && <NamePicker />}
+          {showNamePicker && <Suspense fallback={null}><NamePicker /></Suspense>}
         </div>
       </div>
     </>

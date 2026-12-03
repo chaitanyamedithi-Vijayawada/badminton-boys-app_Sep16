@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Trophy, Plus, Trash2, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { useLiveTables } from '../lib/realtime';
 import { useApp } from '../context/AppContext';
 import { notifyTournamentWinners } from '../lib/notifications';
 import { cupResult, playersOf, type CupResult, type CupTournament, type CupTeam, type CupMatch } from '../lib/cupResult';
@@ -85,14 +86,8 @@ export default function TournamentWinners() {
     setLoading(false);
   }, []);
 
-  useEffect(() => {
-    load();
-    const ch = supabase
-      .channel('tournament_winners')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tournament_winners' }, () => load())
-      .subscribe();
-    return () => { supabase.removeChannel(ch); };
-  }, [load]);
+  useEffect(() => { load(); }, [load]);
+  useLiveTables('tournament_winners', [{ table: 'tournament_winners', onChange: () => load() }], { onResume: () => load() });
 
   const remove = async (row: WinnerRow) => {
     setBusy(true);

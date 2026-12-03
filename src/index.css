@@ -516,7 +516,10 @@ h1, h2, h3, h4, h5, h6 {
     0 0 24px -6px var(--card-accent-2),
     0 10px 30px -12px var(--card-shadow),
     inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  animation: cardGlowPulse 4s ease-in-out infinite;
+  /* One glow pulse when the card appears, then still. Every card used to
+     pulse forever; an animated box-shadow on a blurred card repaints every
+     frame, so a screen full of them kept the GPU busy and drained batteries. */
+  animation: cardGlowPulse 4s ease-in-out 1;
 }
 
 /* The card-* variants now just tint the border using the theme's accent so
