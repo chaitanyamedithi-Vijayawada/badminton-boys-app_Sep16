@@ -20,7 +20,7 @@ import {
   enableAdminPasskey, disableAdminPasskey, adminPasskeyOfferDismissed, dismissAdminPasskeyOffer,
   type PreparedPasskey,
 } from '../lib/passkeys';
-import { notifyBroadcast, notifyTopUpConfirmed } from '../lib/notifications';
+import { notifyBroadcast, notifyTopUpConfirmed, notifyPaymentConfirmedPush } from '../lib/notifications';
 import { methodKeyOf } from '../lib/payments';
 
 const TRANSFER_ALERT_STYLES = `
@@ -295,6 +295,7 @@ function PendingPayments() {
     }
     await loadPendingPayments();
     await loadWallets();
+    void notifyPaymentConfirmedPush(playerName, amount, newBalance);
     if (targetPlayer.email) {
       const emailed = await notifyTopUpConfirmed({
         to: targetPlayer.email,
@@ -477,6 +478,7 @@ function PendingTransfers() {
     }
     await loadPlayerTransfers();
     await loadWallets();
+    void notifyPaymentConfirmedPush(playerName, amount, newBalance);
     if (targetPlayer.email) {
       const emailed = await notifyTopUpConfirmed({
         to: targetPlayer.email,

@@ -90,6 +90,12 @@ npm test           # vitest, all tests must pass
   `*.netlify.app` / `*.vercel.app` address (send-notification rewrites them).
   Combining several `player_name` tag filters with OR in one push did not
   deliver; send one push per player, or use the `is_admin` tag for admins.
+  A push to one player can carry `kind` (`reminder`, `cancel_by`, `waitlist`,
+  `low_balance`, `payment`, see `src/lib/alertPrefs.ts`, copied to `_shared`);
+  send-notification skips it if that player turned the alert off
+  (`players.notify_prefs`, Profile → Notifications → Choose alerts).
+  `session-reminders` sends the day-before reminder and the cancel-by alert
+  (2 h before the cutoff).
 - **Face ID login = passkeys** (`passkey-auth` function, `player_passkeys`
   table, server-only). The relying party is `badmintonboys.net`; changing the
   domain would orphan everyone's passkeys.
