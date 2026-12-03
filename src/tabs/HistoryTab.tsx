@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
-import { CheckCircle, Zap, UserPlus, X, Users, Clock, Plus, Share2 } from 'lucide-react';
+import { CheckCircle, Zap, UserPlus, X, Users, Clock, Plus, Share2, CalendarCheck } from 'lucide-react';
+import EmptyState from '../components/EmptyState';
 import { useApp } from '../context/AppContext';
 import { makeInitials } from '../lib/constants';
 import { sessionDateForWeek, weekdayOfId } from '../lib/schedule';
@@ -226,7 +227,7 @@ export default function HistoryTab() {
     completedSessions, guestData, currentUser, myName,
     loadAttendance, loadPlayers, loadCompletedSessions, verifyAdminPin, showToast,
     extraSessions, extraSessionRsvps, extraSessionGuests, loadExtraSessions, handleUpdateSessionPlayerHours, handleUpdateSessionCourts,
-    settings,
+    settings, setActiveTab,
   } = useApp();
 
   const isAdmin = currentUser?.role === 'admin';
@@ -1608,9 +1609,15 @@ export default function HistoryTab() {
 
       {/* Session list */}
       {(selectedPlayer ? timeline.length === 0 : filtered.length === 0) ? (
-        <div className="text-center text-slate-500 py-10">
-          <div className="text-sm">No historical sessions stored yet</div>
-        </div>
+        <EmptyState
+          icon={CalendarCheck}
+          title={selectedPlayer ? 'Nothing here for this player yet' : 'No sessions played yet'}
+          text={selectedPlayer
+            ? 'Sessions and payments for this player will show up here.'
+            : 'After each session wraps up, you will see who played and what it cost here.'}
+          actionLabel={selectedPlayer ? undefined : 'See upcoming sessions'}
+          onAction={() => setActiveTab('sessions')}
+        />
       ) : (
         <div className="flex flex-col gap-3">
           {selectedPlayer ? (

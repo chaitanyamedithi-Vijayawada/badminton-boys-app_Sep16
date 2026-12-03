@@ -1,6 +1,7 @@
 import { lowBalanceRule, isLowBalance } from '../lib/lowBalance';
 import { useState, useRef, useMemo, useCallback } from 'react';
-import { Plus, Trash2, Mail, Check, X, Archive, ArchiveRestore, Camera, ChevronDown, Receipt } from 'lucide-react';
+import { Plus, Trash2, Mail, Check, X, Archive, ArchiveRestore, Camera, ChevronDown, Receipt, Users } from 'lucide-react';
+import EmptyState from '../components/EmptyState';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 
@@ -265,6 +266,15 @@ export default function PlayersTab() {
       </div>
 
       {/* ROSTER LIST */}
+      {sorted.length === 0 && (
+        <EmptyState
+          icon={Users}
+          title="No players yet"
+          text={isAdmin
+            ? 'Type a name above and tap Add. Each player can then log in and RSVP.'
+            : 'Your organiser will add players here.'}
+        />
+      )}
       <div className="flex flex-col gap-2.5">
         {sorted.map(p => {
           const isLow = isAdmin && isLowBalance(p, lowRule);
