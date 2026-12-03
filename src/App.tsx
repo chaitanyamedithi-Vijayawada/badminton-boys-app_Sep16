@@ -104,7 +104,7 @@ function AppInner() {
           /* Pinned to the screen edges (see .app-frame in index.css) and never
              animates its size, so the bottom bar snaps into place when the
              keyboard or browser toolbar changes the screen height. */
-          className="app-shell text-slate-100 flex flex-col w-full h-full max-w-[480px] mx-auto relative bg-transparent backdrop-blur-none"
+          className="app-shell text-slate-100 flex flex-col lg:flex-row w-full h-full max-w-[480px] lg:max-w-[940px] mx-auto relative bg-transparent backdrop-blur-none"
           style={{
             overflowX: 'hidden',
             overflowY: 'hidden',
@@ -113,14 +113,19 @@ function AppInner() {
             borderColor: 'var(--card-border)'
           }}
         >
-          <Header showAdmins={activeTab === 'sessions' || activeTab === 'match'} />
-          <DemoBanner />
-          <PullToRefresh onRefresh={refreshTab}>
-  <div className="app-content">
-    <TabContent />
-  </div>
-</PullToRefresh>
-<BottomNav />
+          {/* Phones: this column fills the screen above the bottom bar.
+              Wide screens (lg, 1024px+): the bar becomes a side menu on the
+              left (see .bottom-nav in index.css) and this column sits beside it. */}
+          <div className="app-main flex flex-col flex-1 min-h-0 min-w-0">
+            <Header showAdmins={activeTab === 'sessions' || activeTab === 'match'} />
+            <DemoBanner />
+            <PullToRefresh onRefresh={refreshTab}>
+              <div className="app-content">
+                <TabContent />
+              </div>
+            </PullToRefresh>
+          </div>
+          <BottomNav />
           <Toast />
           <MascotOverlay />
           <ConfirmSheet />
