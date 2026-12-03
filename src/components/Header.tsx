@@ -3,6 +3,15 @@ import { useApp } from '../context/AppContext';
 import { homeAdmins } from '../lib/homeAdmins';
 import { uploadAvatarFor, removeAvatarFor } from '../lib/avatar';
 import { getPushStatus, enablePush, onPushStatusChange, type PushStatus } from '../lib/notifications';
+import type { AlertKind, AlertPrefs } from '../lib/alertPrefs';
+
+const ALERT_OPTIONS: { kind: AlertKind; label: string; hint: string }[] = [
+  { kind: 'reminder',    label: 'Session reminder',   hint: 'The day before a session you said you\'re going to' },
+  { kind: 'cancel_by',   label: 'Cancel-by warning',  hint: '2 hours before changes close' },
+  { kind: 'waitlist',    label: 'Waitlist',           hint: 'When you get a spot, or move back to the waitlist' },
+  { kind: 'low_balance', label: 'Low balance',        hint: 'When your wallet runs low' },
+  { kind: 'payment',     label: 'Payments & charges', hint: 'Payment confirmed, session charges' },
+];
 import { makeInitials, THEMES, getSavedTheme, applyTheme, type ThemeId } from '../lib/constants';
 import { Delete, Pencil, Mail, X } from 'lucide-react';
 import { useDialog } from '../hooks/useDialog';
@@ -84,6 +93,29 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
   // can see whether they'll get reminders and turn them on themselves.
   const [pushStatus, setPushStatus] = useState<PushStatus | 'loading'>('loading');
   const [enablingPush, setEnablingPush] = useState(false);
+  // Which alerts this player wants (saved on their player row, so it follows
+  // them to every device). Missing = on.
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [alertPrefs, setAlertPrefs] = useState<AlertPrefs>({});
+  const [alertSaveError, setAlertSaveError] = useState<string | null>(null);
+  useEffect(() => { setAlertPrefs(currentPlayer?.notifyPrefs ?? {}); }, [currentPlayer?.notifyPrefs]);
+
+  const toggleAlert = async (kind: AlertKind) => {
+    if (!myName) return;
+    const prev = alertPrefs;
+    const next: AlertPrefs = { ...prev };
+    if (next[kind] === false) delete next[kind]; else next[kind] = false;
+    setAlertPrefs(next);
+    setAlertSaveError(null);
+    const { supabase } = await import('../lib/supabase');
+    const { error } = await supabase.from('players').update({ notify_prefs: next }).eq('name', myName);
+    if (error) {
+      setAlertPrefs(prev);
+      setAlertSaveError('Could not save. Try again in a moment.');
+      return;
+    }
+    await loadPlayers();
+  };
 
   useEffect(() => {
     if (!showModal || !myName) return;
@@ -577,8 +609,49 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                   )}
                   {pushStatus === 'unavailable' && (
                     <div style={{ fontSize: 11, color: '#64748b', padding: '0 2px 8px' }}>
-                      Add CourtCrew to your Home Screen to get notifications.
+                      Add CourtCrew to your Home Screen to get notifications. On iPhone: Share → Add to Home Screen, then open it from the new icon.
                     </div>
+                  )}
+                  {pushStatus === 'on' && (
+                    <>
+                      <button onClick={() => setAlertsOpen(o => !o)} style={settingRowStyle}>
+                        <span style={settingLabelStyle}>Choose alerts</span>
+                        <span style={{ ...settingValueStyle, color: alertsOpen ? 'var(--accent)' : '#8b93a7' }}>
+                          {ALERT_OPTIONS.filter(o => alertPrefs[o.kind] !== false).length} of {ALERT_OPTIONS.length} on
+                          <span style={{ fontSize: 10 }}>{alertsOpen ? '▲' : '▼'}</span>
+                        </span>
+                      </button>
+                      {alertsOpen && (
+                        <div style={{ padding: '0 2px 8px' }}>
+                          {ALERT_OPTIONS.map(o => {
+                            const on = alertPrefs[o.kind] !== false;
+                            return (
+                              <button
+                                key={o.kind}
+                                onClick={() => toggleAlert(o.kind)}
+                                role="switch"
+                                aria-checked={on}
+                                style={{ ...settingRowStyle, borderTop: 'none', padding: '7px 2px', alignItems: 'flex-start' }}
+                              >
+                                <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                  <span style={{ fontSize: 13, color: '#cbd5e1' }}>{o.label}</span>
+                                  <span style={{ fontSize: 11, color: '#64748b' }}>{o.hint}</span>
+                                </span>
+                                <span style={{ ...settingValueStyle, color: on ? 'var(--accent)' : '#8b93a7', fontWeight: 700, flexShrink: 0, marginLeft: 8 }}>
+                                  {on ? 'On' : 'Off'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                          {alertSaveError && (
+                            <div style={{ fontSize: 11, color: '#f87171' }}>{alertSaveError}</div>
+                          )}
+                          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+                            Club announcements always come through. Emails are not affected.
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
 

@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { CheckCircle, Zap, UserPlus, X, Users, Clock, Plus, CalendarCheck } from 'lucide-react';
+import { CheckCircle, Zap, UserPlus, X, Users, Clock, Plus, Share2, CalendarCheck } from 'lucide-react';
 import EmptyState from '../components/EmptyState';
 import { useApp } from '../context/AppContext';
 import { makeInitials } from '../lib/constants';
@@ -10,6 +10,8 @@ import { getSessionLabel } from '../lib/cutoff';
 import { supabase } from '../lib/supabase';
 import type { Day, GuestLevel, GuestEntry } from '../types';
 import LogPastSessionModal from '../components/history/LogPastSessionModal';
+import SessionRecapSheet from '../components/history/SessionRecapSheet';
+import { buildSessionRecap, longDateLabel, type SessionRecap } from '../lib/sessionRecap';
 
 
 // Supabase returns errors instead of throwing; this turns them into throws
@@ -224,7 +226,8 @@ export default function HistoryTab() {
     attendanceData, players, ratePerCourt, courtData,
     completedSessions, guestData, currentUser, myName,
     loadAttendance, loadPlayers, loadCompletedSessions, verifyAdminPin, showToast,
-    extraSessions, extraSessionRsvps, extraSessionGuests, loadExtraSessions, handleUpdateSessionPlayerHours, handleUpdateSessionCourts, setActiveTab,
+    extraSessions, extraSessionRsvps, extraSessionGuests, loadExtraSessions, handleUpdateSessionPlayerHours, handleUpdateSessionCourts,
+    settings, setActiveTab,
   } = useApp();
 
   const isAdmin = currentUser?.role === 'admin';
@@ -336,6 +339,38 @@ export default function HistoryTab() {
     return [...regularSessions, ...completedExtraSessions]
       .sort((a, b) => b.sortDate.localeCompare(a.sortDate));
   }, [regularSessions, completedExtraSessions]);
+
+  // ── Shareable recap ─────────────────────────────────────────────────────────
+  const [recap, setRecap] = useState<SessionRecap | null>(null);
+  const openRecap = (session: UnifiedSession) => {
+    const history = allSessions
+      .filter(s => s.isDeducted)
+      .map(s => ({ id: s.key, date: s.sortDate, players: s.players, guestsCount: s.guests.length }));
+    setRecap(buildSessionRecap({
+      session: {
+        id: session.key,
+        date: session.sortDate,
+        players: session.players,
+        guestsCount: session.guests.length,
+        courtsCount: session.courts.length,
+        hours: session.type === 'extra' ? session.hours : session.sessionHours,
+        perPerson: session.perPerson,
+        totalCost: session.totalCost,
+      },
+      history,
+      title: session.type === 'extra' ? session.title : getSessionLabel(session.day),
+      dateLabel: longDateLabel(session.sortDate),
+      clubName: settings.club_name || '',
+    }));
+  };
+  const shareChip = (session: UnifiedSession) => (
+    <button
+      onClick={() => openRecap(session)}
+      className="text-xs ml-auto px-2 py-0.5 rounded-full border border-pink-400/30 text-pink-300 bg-pink-900/20 hover:bg-pink-900/40 transition-colors flex items-center gap-1"
+    >
+      <Share2 size={10} /> Share recap
+    </button>
+  );
 
   const months = useMemo(() => {
     const set = new Set<string>();
@@ -869,6 +904,7 @@ export default function HistoryTab() {
               </span>
             </>
           )}
+          {session.isDeducted && session.players.length > 0 && shareChip(session)}
       </div>
 
         {/* Fees deducted card */}
@@ -1060,6 +1096,7 @@ export default function HistoryTab() {
               </span>
             </>
           )}
+          {session.isDeducted && session.players.length > 0 && shareChip(session)}
           {isAdmin && !compact && session.isDeducted && editingCourtsFor !== session.key && (
             <button
               onClick={() => { setEditingCourtsFor(session.key); setPendingCourts(session.courts.length); }}
@@ -1459,6 +1496,15 @@ export default function HistoryTab() {
             <Plus size={14} /> Log past session
           </button>
         </div>
+      )}
+
+      {recap && (
+        <SessionRecapSheet
+          recap={recap}
+          link={settings.app_url || undefined}
+          onClose={() => setRecap(null)}
+          showToast={showToast}
+        />
       )}
 
       {showLogPast && (

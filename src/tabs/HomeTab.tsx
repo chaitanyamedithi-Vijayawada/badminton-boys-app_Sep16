@@ -1,14 +1,17 @@
 import { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, UserPlus, X, Send, CheckCircle, Clock, AlertCircle, Lock, Users } from 'lucide-react';
+import { ChevronRight, UserPlus, X, CheckCircle, Clock, AlertCircle, Lock, Share2, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { getCutoffInfo, isVotingClosed, isSessionEndPassed, fetchServerTimeOffset, isDayVotingOpen, getPlayDay, getSessionLabel, getClubTimeZone, defaultSessionHours } from '../lib/cutoff';
-import { formatTimeRange, votingOpensDayShort, dayLabel, WEEKDAYS, weekdayIndex } from '../lib/schedule';
+import { formatTimeRange, votingOpensDayShort, dayLabel, WEEKDAYS, weekdayIndex, sessionDateStringForWeek } from '../lib/schedule';
+import SessionRecapSheet from '../components/history/SessionRecapSheet';
+import { buildSessionRecap, longDateLabel, recapHistoryFromCompleted, type SessionRecap } from '../lib/sessionRecap';
 import type { Day, RsvpStatus, GuestLevel } from '../types';
 import { notifyRsvp } from '../lib/notifications';
 import ExtraSessionCard from '../components/ExtraSessionCard';
 import BroadcastBanner from '../components/BroadcastBanner';
+import PushNudge from '../components/PushNudge';
 import PlayerAvatar from '../components/PlayerAvatar';
 import EmptyState from '../components/EmptyState';
 import NextUpCard from '../components/home/NextUpCard';
@@ -70,6 +73,7 @@ function SessionCard({ day }: { day: Day }) {
   // FIX: admin detection based on currentUser.role (currentUser is an object, not a name string)
   const isAdmin = currentUser?.role === 'admin';
   const [costOverride, setCostOverride] = useState<string>('');
+  const [recap, setRecap] = useState<SessionRecap | null>(null);
 
   const goingPlayers = Object.entries(rsvps).filter(([, s]) => s === 'going').map(([n]) => n);
   const notComingPlayers = Object.entries(rsvps).filter(([, s]) => s === 'skip').map(([n]) => n);
@@ -607,22 +611,45 @@ function SessionCard({ day }: { day: Day }) {
                       ${newBal.toFixed(2)}
                     </span>
                   </div>
-                  <button
-                    onClick={async () => {
-                      const txt = `🏸 ${settings.club_name || 'Session'} — ${sessionName} wrapped!\n${completedSession?.players_count ?? goingCount} players · ${completedSession?.courts_count ?? courts.length} courts\nMy share: −$${totalDeducted.toFixed(2)} · Balance: $${newBal.toFixed(2)}`;
-                      try {
-                        if (navigator.share) await navigator.share({ title: 'Session wrapped', text: txt });
-                        else { await navigator.clipboard.writeText(txt); showToast('Recap copied'); }
-                      } catch { /* share cancelled */ }
-                    }}
-                    className="mt-3 w-full py-2 rounded-xl btn-gradient hover:brightness-110 text-white text-xs font-semibold transition-all flex items-center justify-center gap-1.5"
-                  >
-                    <Send size={12} /> Share recap
-                  </button>
                 </div>
               )}
               {myName && !wasGoing && (
                 <div className="text-xs text-slate-500 mt-1">You were not in this session</div>
+              )}
+              {completedSession && (completedSession.players?.length ?? 0) > 0 && (
+                <button
+                  onClick={() => {
+                    const cs = completedSession;
+                    const date = cs.session_date || sessionDateStringForWeek(cs.week, cs.day);
+                    setRecap(buildSessionRecap({
+                      session: {
+                        id: cs.id,
+                        date,
+                        players: cs.players ?? [],
+                        guestsCount: cs.guests?.length ?? 0,
+                        courtsCount: cs.courts_count ?? cs.courts?.length ?? 0,
+                        hours: cs.session_hours ?? 2,
+                        perPerson: cs.per_person ?? 0,
+                        totalCost: cs.total_cost ?? 0,
+                      },
+                      history: recapHistoryFromCompleted(completedSessions),
+                      title: getSessionLabel(day),
+                      dateLabel: longDateLabel(date),
+                      clubName: settings.club_name || '',
+                    }));
+                  }}
+                  className="mt-3 w-full py-2 rounded-xl btn-gradient hover:brightness-110 text-white text-xs font-semibold transition-all flex items-center justify-center gap-1.5"
+                >
+                  <Share2 size={12} /> Share session recap
+                </button>
+              )}
+              {recap && (
+                <SessionRecapSheet
+                  recap={recap}
+                  link={settings.app_url || undefined}
+                  onClose={() => setRecap(null)}
+                  showToast={showToast}
+                />
               )}
               {isAdmin && (
                 <button
@@ -859,7 +886,7 @@ function SessionCard({ day }: { day: Day }) {
               left: `${Math.min(96, progressPercent)}%`,
               top: '-10px',
               fontSize: progressPercent >= 75 ? '20px' : '16px',
-              animation: 'runnerBounce 0.5s ease-in-out infinite',
+              animation: 'runnerBounce 0.5s ease-in-out 6', // a few hops, then rest (battery)
               pointerEvents: 'none',
               lineHeight: 1,
               zIndex: 10,
@@ -1296,6 +1323,7 @@ export default function HomeTab() {
 
 
       <BroadcastBanner />
+      <PushNudge />
 
       {!myName && (
         <button

@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Megaphone, X, ChevronDown, ChevronUp } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { useLiveTables } from '../lib/realtime';
 
 interface BroadcastMessage {
   id: number;
@@ -40,7 +41,7 @@ export default function BroadcastBanner() {
   const [dismissed, setDismissed] = useState<Set<number>>(getDismissed);
   const [expanded, setExpanded] = useState(false);
 
-  useEffect(() => {
+  const loadMessages = useCallback(() => {
     supabase
       .from('broadcast_messages')
       .select('id, content, sent_by, created_at')
@@ -49,16 +50,19 @@ export default function BroadcastBanner() {
       .then(({ data }) => {
         if (data) setMessages(data);
       });
-
-    const channel = supabase
-      .channel('broadcast_messages_realtime')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'broadcast_messages' }, (payload) => {
-        setMessages(prev => [payload.new as BroadcastMessage, ...prev].slice(0, 10));
-      })
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
   }, []);
+
+  useEffect(() => { loadMessages(); }, [loadMessages]);
+
+  useLiveTables('broadcast_messages_realtime', [{
+    table: 'broadcast_messages',
+    event: 'INSERT',
+    debounceMs: 0, // each new message's payload is added to the list
+    onChange: (payload) => {
+      const row = (payload as { new: BroadcastMessage }).new;
+      setMessages(prev => [row, ...prev.filter(m => m.id !== row.id)].slice(0, 10));
+    },
+  }], { onResume: loadMessages });
 
   const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
   const visible = messages.filter(m => {

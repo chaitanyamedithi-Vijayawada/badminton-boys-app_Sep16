@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { useLiveTables } from '../lib/realtime';
 import { loadPlayerBalances } from '../lib/balances';
 import { fetchAllRows } from '../lib/fetchAll';
 import { splitCents, type SessionCostRow } from '../lib/clubFund';
@@ -353,18 +354,11 @@ export function useFunds(currentUser: CurrentUser | null) {
   useEffect(() => { loadAll(); }, [loadAll]);
 
   // ── Realtime ───────────────────────────────────────────────
-  useEffect(() => {
-    const channel = supabase
-      .channel('funds_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, () => loadAll())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'court_payments' }, () => loadAll())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'misc_charges' }, () => loadAll())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'completed_sessions' }, () => loadAll())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'settings' }, () => loadAll())
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
-  }, [loadAll]);
+  useLiveTables('funds_realtime',
+    ['transactions', 'court_payments', 'misc_charges', 'completed_sessions', 'settings']
+      .map(table => ({ table, group: 'funds', onChange: () => loadAll() })),
+    { onResume: () => loadAll() },
+  );
 
   // ── Mutations ──────────────────────────────────────────────
 

@@ -1,5 +1,6 @@
 import { functionHeaders } from './auth';
 import { getSessionLabel } from './cutoff';
+import type { AlertKind } from './alertPrefs';
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
 
 async function postNotification(body: Record<string, unknown>) {
@@ -29,10 +30,12 @@ async function sendPush(title: string, message: string, adminOnly = false) {
 
 // Targeted push to a single player, matched by the player_name tag that
 // registerPlayerForNotifications sets on each device.
-async function sendPushToPlayer(playerName: string, title: string, message: string) {
+// `kind` lets the server skip players who turned that alert off.
+async function sendPushToPlayer(playerName: string, title: string, message: string, kind?: AlertKind) {
   await postNotification({
     headings: { en: title },
     contents: { en: message },
+    ...(kind ? { kind } : {}),
     filters: [{ field: 'tag', key: 'player_name', relation: '=', value: playerName }],
   });
 }
@@ -44,6 +47,7 @@ export async function notifyWaitlistPromoted(playerName: string, day: string) {
     playerName,
     "🏸 You're in!",
     `A spot opened up — you're off the waitlist for ${label}'s session.`,
+    'waitlist',
   );
 }
 
@@ -55,6 +59,7 @@ export async function notifyWaitlistDemoted(playerName: string, day: string) {
     playerName,
     '📋 Moved to the waitlist',
     `${label}'s lineup changed and a court closed — you're back on the waitlist for now.`,
+    'waitlist',
   );
 }
 
@@ -110,6 +115,7 @@ export async function notifySessionComplete(params: {
       body: JSON.stringify({
         headings: { en: `🏸 ${dayLabel} session done!` },
         contents: { en: body },
+        kind: 'payment',
         filters: [{ field: 'tag', key: 'player_name', relation: '=', value: p.name }],
       }),
     }).catch(() => {});
@@ -329,6 +335,17 @@ export async function notifyTransferSubmitted(playerName: string, amount: number
     '💸 Payment Notification',
     `${playerName} sent $${amount.toFixed(2)} via Interac — please confirm`,
     true
+  );
+}
+
+// Push to the player when an admin confirms their payment or transfer.
+export async function notifyPaymentConfirmedPush(playerName: string, amount: number, newBalance: number) {
+  const bal = newBalance < 0 ? `-$${Math.abs(newBalance).toFixed(2)}` : `$${newBalance.toFixed(2)}`;
+  await sendPushToPlayer(
+    playerName,
+    '✅ Payment confirmed',
+    `$${amount.toFixed(2)} added to your wallet. New balance: ${bal}.`,
+    'payment',
   );
 }
 

@@ -1,6 +1,32 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { getCaller, isTrustedAdmin, type Caller } from "../_shared/security.ts";
 import { getClub } from "../_shared/club.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { isAlertKind, wantsAlert } from "../_shared/alertPrefs.ts";
+
+const admin = createClient(
+  Deno.env.get("SUPABASE_URL")!,
+  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+);
+
+// A push to ONE player that names its alert kind (body.kind) is skipped when
+// that player turned the alert off in Profile → Notifications. Club-wide and
+// admin pushes carry no kind and always go out. If the prefs can't be read
+// (e.g. the column isn't there yet) the push goes out as before.
+async function playerOptedOut(body: Record<string, unknown>): Promise<boolean> {
+  if (!isAlertKind(body.kind)) return false;
+  const filters = body.filters as Filter[] | undefined;
+  if (!Array.isArray(filters) || filters.length !== 1) return false;
+  const f = filters[0];
+  if (f.key !== "player_name" || typeof f.value !== "string") return false;
+  try {
+    const { data, error } = await admin.from("players").select("notify_prefs").eq("name", f.value).maybeSingle();
+    if (error || !data) return false;
+    return !wantsAlert((data as { notify_prefs?: unknown }).notify_prefs, body.kind);
+  } catch {
+    return false;
+  }
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -69,6 +95,13 @@ Deno.serve(async (req: Request) => {
         JSON.stringify({ ok: false, error: caller.kind === "none" ? "login_required" : "not_allowed" }),
         { status: caller.kind === "none" ? 401 : 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
+    }
+
+    if (await playerOptedOut(body)) {
+      console.log("Push skipped (player turned this alert off):", JSON.stringify({ kind: body.kind, target: body.filters }));
+      return new Response(JSON.stringify({ ok: true, skipped: "opted_out" }), {
+        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     const club = await getClub();
