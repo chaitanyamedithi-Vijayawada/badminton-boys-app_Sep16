@@ -1,8 +1,14 @@
-// CourtCrew mascot ("Chunky Buddy"): which reaction to play, and when.
+// CourtCrew mascot: which reaction to play, and when.
 // The overlay (components/mascot/MascotOverlay) listens for MASCOT_EVENT.
 // Each player can turn it off in Settings; the choice is saved per device.
 
-export type MascotState = 'cheer' | 'win' | 'sad' | 'reminder';
+export type MascotState = 'cheer' | 'win' | 'sad' | 'reminder' | 'welcome';
+
+/** What the overlay receives: the reaction, plus an optional speech bubble. */
+export interface MascotPlay {
+  state: MascotState;
+  message?: string;
+}
 
 export const MASCOT_EVENT = 'cc:mascot';
 const OFF_KEY = 'cc_mascot_off';
@@ -13,6 +19,7 @@ export const MASCOT_DURATION: Record<MascotState, number> = {
   sad: 2200,
   win: 3000,
   reminder: 3000,
+  welcome: 2200,
 };
 
 export function isMascotEnabled(): boolean {
@@ -27,9 +34,9 @@ export function setMascotEnabled(on: boolean): void {
 }
 
 /** Ask the overlay to play a reaction. Does nothing when the player turned it off. */
-export function playMascot(state: MascotState): void {
+export function playMascot(state: MascotState, message?: string): void {
   if (typeof window === 'undefined' || !isMascotEnabled()) return;
-  window.dispatchEvent(new CustomEvent<MascotState>(MASCOT_EVENT, { detail: state }));
+  window.dispatchEvent(new CustomEvent<MascotPlay>(MASCOT_EVENT, { detail: { state, message } }));
 }
 
 /**
@@ -55,14 +62,59 @@ export function gameWinner(score1: number, score2: number): 1 | 2 | null {
  * device. Returns true when the caller should play it now (and records that).
  */
 let remindedThisLoad = false;
+let welcomedThisLoad = false;
 
 export function shouldRemindOnce(sessionKey: string, today: string): boolean {
-  if (remindedThisLoad) return false;
+  // The welcome-back wave goes first; the reminder waits for the next open.
+  if (remindedThisLoad || welcomedThisLoad) return false;
   const key = `cc_mascot_remind_${sessionKey}`;
   try {
     if (localStorage.getItem(key) === today) return false;
     localStorage.setItem(key, today);
     remindedThisLoad = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ── Welcome back ────────────────────────────────────────────────────────────
+// When a player opens the app after 12+ hours away, the mascot waves and says
+// "Hi <first name>, welcome back!". At most once a day per device.
+
+export const WELCOME_AWAY_MS = 12 * 60 * 60 * 1000;
+const SEEN_KEY = 'cc_last_seen';
+const WELCOMED_KEY = 'cc_mascot_welcomed';
+
+/** Pure rule: is a welcome due, given when the app was last seen and last greeted? */
+export function isWelcomeDue(lastSeen: number | null, now: number, lastWelcomeDay: string | null, today: string): boolean {
+  if (!lastSeen || !Number.isFinite(lastSeen)) return false; // first ever open: no "back"
+  if (now - lastSeen < WELCOME_AWAY_MS) return false;
+  return lastWelcomeDay !== today;
+}
+
+/** First word of the player's name, for a friendly greeting. */
+export function firstName(name: string): string {
+  return name.trim().split(/\s+/)[0] ?? '';
+}
+
+/** Remember that the app was open just now. */
+export function markSeen(now: number = Date.now()): void {
+  try { localStorage.setItem(SEEN_KEY, String(now)); } catch { /* ignore */ }
+}
+
+/**
+ * Check (and record) whether to greet the player now. Always updates the
+ * last-seen time, so the 12-hour gap restarts from this open.
+ */
+export function takeWelcomeBack(now: number, today: string): boolean {
+  try {
+    const raw = localStorage.getItem(SEEN_KEY);
+    const due = isWelcomeDue(raw ? Number(raw) : null, now, localStorage.getItem(WELCOMED_KEY), today);
+    localStorage.setItem(SEEN_KEY, String(now));
+    if (!due) return false;
+    localStorage.setItem(WELCOMED_KEY, today);
+    welcomedThisLoad = true;
     return true;
   } catch {
     return false;

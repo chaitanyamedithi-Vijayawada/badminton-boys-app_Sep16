@@ -1,25 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import mascotSvg from '../../assets/mascot.svg?raw';
 import './mascot.css';
-import { MASCOT_EVENT, MASCOT_DURATION, type MascotState } from '../../lib/mascot';
+import { MASCOT_EVENT, MASCOT_DURATION, type MascotPlay } from '../../lib/mascot';
 
 // The mascot pops up big in the middle of the screen for a second or two when
-// something happens (vote, win, drop-out, reminder). It never takes taps:
-// pointer-events are off, so buttons underneath keep working.
+// something happens (vote, win, drop-out, reminder, welcome back). It never
+// takes taps, so buttons underneath keep working, except while a speech bubble
+// shows: then one tap dismisses it.
 export default function MascotOverlay() {
-  const hostRef = useRef<HTMLDivElement>(null);
+  const artRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const hideTimer = useRef<number>();
 
   useEffect(() => {
     const onPlay = (e: Event) => {
-      const state = (e as CustomEvent<MascotState>).detail;
-      const svg = hostRef.current?.querySelector('svg');
+      const { state, message: text } = (e as CustomEvent<MascotPlay>).detail;
+      const svg = artRef.current?.querySelector('svg');
       if (!svg) return;
       // Restart the animation even if the same state plays twice in a row.
       svg.setAttribute('data-state', '');
       void svg.getBoundingClientRect();
       svg.setAttribute('data-state', state);
+      setMessage(text ?? null);
       setVisible(true);
       window.clearTimeout(hideTimer.current);
       hideTimer.current = window.setTimeout(() => setVisible(false), MASCOT_DURATION[state]);
@@ -31,13 +34,23 @@ export default function MascotOverlay() {
     };
   }, []);
 
+  const dismiss = () => {
+    window.clearTimeout(hideTimer.current);
+    setVisible(false);
+  };
+
+  const tappable = visible && !!message;
   return (
     <div
-      ref={hostRef}
-      aria-hidden="true"
       className="cc-mascot"
       data-visible={visible ? 'true' : 'false'}
-      dangerouslySetInnerHTML={{ __html: mascotSvg }}
-    />
+      data-tappable={tappable ? 'true' : 'false'}
+      onClick={tappable ? dismiss : undefined}
+      role={tappable ? 'status' : undefined}
+      aria-hidden={tappable ? undefined : true}
+    >
+      {message && <div className="cc-mascot-bubble">{message}</div>}
+      <div ref={artRef} className="cc-mascot-art" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mascotSvg }} />
+    </div>
   );
 }
