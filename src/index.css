@@ -25,6 +25,7 @@
 /* Plain flex item at the bottom of the frame: no sticky position and no
    backdrop blur, both of which flicker on iPhones while the keyboard moves. */
 .bottom-nav {
+  border-top: 1px solid var(--nav-border);
   position: relative;
   z-index: 50;
   width: 100%;
@@ -46,6 +47,22 @@
 .app-scroll {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Wide screens (desktop, iPad landscape): the bottom bar turns into a side
+   menu on the left and the content column widens. Phones never match this. */
+@media (min-width: 1024px) {
+  .bottom-nav {
+    order: -1;
+    width: 200px;
+    border-top: none;
+    border-right: 1px solid var(--nav-border);
+    padding-top: 16px;
+    padding-bottom: 16px;
+  }
+  .app-main {
+    max-width: 740px;
+  }
 }
 
 .app-content {
