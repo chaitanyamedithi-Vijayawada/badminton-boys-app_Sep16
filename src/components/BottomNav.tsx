@@ -30,10 +30,9 @@ export default function BottomNav() {
       aria-label="Main"
       style={{
         background: 'var(--nav-bg)',
-        borderTop: '1px solid var(--nav-border)',
       }}
     >
-      <div className="flex">
+      <div className="flex lg:flex-col lg:gap-1 lg:p-3">
         {groups.map(group => {
           const isActive = activeGroup.id === group.id;
           const Icon = ICONS[group.id];
@@ -47,13 +46,13 @@ export default function BottomNav() {
                 setActiveTab(tabForGroup(group, hiddenTabs, lastOpen.current[group.id]));
               }}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex-1 flex flex-col items-center gap-1 pt-2.5 pb-3 px-0.5 border-none bg-transparent cursor-pointer transition-colors duration-200 ${
-                isActive ? '' : 'text-slate-500 hover:text-slate-300'
+              className={`flex-1 lg:flex-none flex flex-col lg:flex-row items-center gap-1 lg:gap-3 pt-2.5 pb-3 px-0.5 lg:px-3 lg:py-2.5 lg:rounded-xl border-none bg-transparent cursor-pointer transition-colors duration-200 ${
+                isActive ? 'lg:!bg-white/[0.06]' : 'text-slate-500 hover:text-slate-300 lg:hover:bg-white/[0.03]'
               }`}
               style={isActive ? { color: 'var(--accent)' } : undefined}
             >
               <Icon size={23} strokeWidth={isActive ? 2.2 : 1.8} />
-              <span className="text-[11px] font-semibold leading-tight">{group.label}</span>
+              <span className="text-[11px] lg:text-sm font-semibold leading-tight">{group.label}</span>
             </button>
           );
         })}
