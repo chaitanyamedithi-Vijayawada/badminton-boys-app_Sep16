@@ -6,6 +6,7 @@ import { makeInitials } from '../lib/constants';
 import { isExtraSessionEnded, isExtraCutoffPassed } from '../lib/cutoff';
 import type { ExtraSession, GuestLevel } from '../types';
 import AddToCalendar from './AddToCalendar';
+import { showConfirmation } from '../lib/confirm';
 import { playMascot } from '../lib/mascot';
 
 const LEVEL_COLORS: Record<GuestLevel, string> = {
@@ -77,9 +78,11 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
       { onConflict: 'session_id,player_name' }
     );
     await loadExtraSessionRsvps();
-    showToast(status === 'going' ? "You're in!" : "Marked as not coming");
+    showConfirmation(status === 'going'
+      ? { tone: 'success', title: "You're in!", lines: [`${session.title} · ${session.start_time} – ${session.end_time}`] }
+      : { tone: 'neutral', title: 'Got it, you can’t make it', lines: [session.title] });
     playMascot(status === 'going' ? 'cheer' : 'sad');
-  }, [myName, session.id, cutoffPassed, showToast, loadExtraSessionRsvps]);
+  }, [myName, session.id, session.title, session.start_time, session.end_time, cutoffPassed, showToast, loadExtraSessionRsvps]);
 
   const handleAddGuest = useCallback(() => {
     if (!myName || myGuestCount >= MAX_EXTRA_GUESTS) return;

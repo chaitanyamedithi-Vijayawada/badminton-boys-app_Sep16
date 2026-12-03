@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, UserPlus, X, Send, CheckCircle, Clock, AlertCircle, Lock } from 'lucide-react';
+import { ChevronRight, UserPlus, X, Send, CheckCircle, Clock, AlertCircle, Lock, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { getCutoffInfo, isVotingClosed, isSessionEndPassed, fetchServerTimeOffset, isDayVotingOpen, getPlayDay, getSessionLabel, getClubTimeZone, defaultSessionHours } from '../lib/cutoff';
@@ -10,12 +10,15 @@ import { notifyRsvp } from '../lib/notifications';
 import ExtraSessionCard from '../components/ExtraSessionCard';
 import BroadcastBanner from '../components/BroadcastBanner';
 import PlayerAvatar from '../components/PlayerAvatar';
+import EmptyState from '../components/EmptyState';
+import NextUpCard from '../components/home/NextUpCard';
 import { getUpcomingSessionDate, sortPlayDaysByUpcoming, sortExtraSessionsByDate, formatDate, getUpcomingSessionWeekKey, makeInitials, parseCourtSplit, courtSplitCourtHours } from '../lib/constants';
 import { useWaitlist } from '../hooks/useWaitlist';
 import { usePlayerLedger } from '../hooks/usePlayerLedger';
 import { sessionBalanceChange } from '../lib/ledger';
 import { MAX_COURTS, capacityFor, courtsOpenFor } from '../lib/waitlist';
 import { playMascot, shouldRemindOnce } from '../lib/mascot';
+import { showConfirmation } from '../lib/confirm';
 import { readPaymentConfig, canRsvp, formatMoney } from '../lib/payments';
 
 // LEVEL_LABELS is only used inside the guest modal — colocated with LEVEL_COLORS for clarity
@@ -86,7 +89,7 @@ function SessionCard({ day }: { day: Day }) {
     : waitlist.isWaitlisted(myName) ? 'waitlisted'
     : 'none'
     : 'none';
-  const { passed: cutoffPassed, label: cutoffLabel } = getCutoffInfo(day);
+  const { passed: cutoffPassed, label: cutoffLabel, deadline: cutoffDeadline } = getCutoffInfo(day);
   const myGuests = guests.filter(g => g.brought_by === myName);
   const myGuestCount = myGuests.length;
 
@@ -252,14 +255,20 @@ function SessionCard({ day }: { day: Day }) {
       const wasAlreadyGoing = (targetDayRsvps ?? {})[myName] === 'going';
       const projectedTotal = currentGoingBefore + currentGuestCount + (wasAlreadyGoing ? 0 : 1);
       const projectedCapacity = capacityFor(courtsOpenFor(projectedTotal));
+      const when = `${sessionName}, ${dateStr} · ${timeStr}`;
+      const cancelLine = cutoffPassed ? 'The cancel deadline has passed.' : `Cancel by ${cutoffDeadline} if plans change.`;
       if (projectedTotal > projectedCapacity) {
-        showToast(`You're on the waitlist (#${projectedTotal - projectedCapacity})`);
+        showConfirmation({
+          tone: 'waiting',
+          title: `You're on the waitlist (#${projectedTotal - projectedCapacity})`,
+          lines: [when, "You'll move in automatically if a spot opens."],
+        });
       } else {
-        showToast("You're in!");
+        showConfirmation({ tone: 'success', title: "You're in!", lines: [when, cancelLine] });
       }
       playMascot('cheer');
     } else {
-      showToast('Marked as not coming');
+      showConfirmation({ tone: 'neutral', title: 'Got it, you can’t make it', lines: [`${sessionName}, ${dateStr}`, 'Tap “Actually, I’m coming” if that changes.'] });
       playMascot('sad');
     }
 
@@ -269,7 +278,7 @@ function SessionCard({ day }: { day: Day }) {
     const guestsCount = (guestData[day] ?? []).length;
     notifyRsvp(myName, day, status, nextGoingPlayers + guestsCount);
 
-      }, [myName, day, cutoffPassed, showToast, loadRSVPs, targetDayRsvps, guestData, blockedFromGoing, gateMsg]);
+  }, [myName, day, cutoffPassed, cutoffDeadline, sessionName, dateStr, timeStr, showToast, loadRSVPs, targetDayRsvps, guestData, blockedFromGoing, gateMsg]);
 
   // -------------------------------------------------------------------------
   // Guest management
@@ -645,6 +654,147 @@ function SessionCard({ day }: { day: Day }) {
         </div>
       )}
 
+      {/* RSVP controls — kept near the top so the answer button is on the
+          first screen. NextUpCard scrolls here. */}
+      <div id={`rsvp-${day}`} className="scroll-mt-24">
+      {!isCancelled && !autoCancel && !alreadyCompleted && (
+        <>
+          {!dayVotingOpen ? (
+            <div className="rounded-xl px-4 py-3 mb-3 flex items-center gap-2 border bg-violet-400/8 border-violet-400/30">
+              <Clock size={16} className="flex-shrink-0 text-violet-400" />
+              <div>
+                <div className="text-sm font-semibold text-violet-400">
+                  {`Voting opens ${dayLabel(WEEKDAYS[(weekdayIndex(playDay.day) + 1) % 7])} 4:00 AM`}
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  {`${sessionName} RSVP resumes the morning after this week's session`}
+                </div>
+              </div>
+            </div>
+          ) : !isLoggedIn ? (
+            <button
+              onClick={() => setShowNamePicker(true)}
+              className="w-full mb-3 py-3 px-4 bg-violet-400/6 border border-violet-400/20 hover:border-violet-400/50 rounded-xl text-violet-400 text-sm font-semibold transition-all text-center"
+            >
+              <Lock size={14} className="inline-block align-[-2px] mr-1.5" />Login to vote
+            </button>
+          ) : ((votingLocked || votingClosed) && !isAdmin) ? (
+            <div className={`rounded-xl px-4 py-3 mb-3 flex items-center gap-2 border ${
+              votingClosed
+                ? 'bg-red-500/8 border-red-500/30'
+                : 'bg-amber-400/8 border-amber-400/30'
+            }`}>
+              <AlertCircle
+                size={16}
+                className={`flex-shrink-0 ${votingClosed ? 'text-red-400' : 'text-amber-400'}`}
+              />
+              <div>
+                <div className={`text-sm font-semibold ${votingClosed ? 'text-red-400' : 'text-amber-400'}`}>
+                  {votingClosed ? 'Voting closed — 24h before session' : 'Voting locked by admin'}
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  {votingClosed
+                    ? 'RSVP is no longer available for this session'
+                    : 'Admin has disabled voting for this session'}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Admin-only override banner shown when admin is bypassing a lock/close */}
+              {(votingLocked || votingClosed) && isAdmin && (
+                <div className="rounded-xl px-3 py-2 mb-2 flex items-center gap-2 bg-amber-400/8 border border-amber-400/30">
+                  <AlertCircle size={14} className="flex-shrink-0 text-amber-400" />
+                  <span className="text-xs text-amber-300">
+                    {votingClosed ? 'Voting closed' : 'Voting locked'} · admin override
+                  </span>
+                </div>
+              )}
+              {/* One clear answer per state: a big primary button for the
+                  thing you most likely want, the other choice as a quieter
+                  secondary button underneath. */}
+              {blockedFromGoing ? (
+                <div className="mb-3 rounded-xl px-4 py-3 bg-amber-400/10 border border-amber-400/25">
+                  <div className="flex items-start gap-1.5 text-xs text-amber-300">
+                    <AlertCircle size={13} className="flex-shrink-0 mt-0.5" />
+                    <span>{gateMsg}</span>
+                  </div>
+                  <button
+                    onClick={() => setActiveTab('fees')}
+                    className="mt-3 w-full py-3 rounded-xl btn-gradient text-white text-sm font-bold active:scale-[0.98] transition-transform"
+                  >
+                    {payCfg.mode === 'per_session' ? 'Pay to vote' : 'Top up to vote'}
+                  </button>
+                  {!cutoffPassed && myStatus !== 'skip' && (
+                    <button
+                      onClick={() => handleRsvp('skip')}
+                      className="mt-2 w-full py-2 text-xs font-semibold text-slate-400 hover:text-slate-200"
+                    >
+                      Can't make it
+                    </button>
+                  )}
+                </div>
+              ) : myStatus === 'going' ? (
+                <div className="mb-3">
+                  {myWaitState === 'waitlisted' ? (
+                    <div className="flex items-start gap-2 text-sm text-amber-300 bg-amber-400/10 border border-amber-400/30 rounded-xl px-4 py-3">
+                      <Clock size={16} className="flex-shrink-0 mt-0.5" />
+                      <div>
+                        <div className="font-bold">You're on the waitlist #{waitlist.waitlisted.findIndex(a => !a.isGuest && a.name === myName) + 1}</div>
+                        <div className="text-xs text-amber-300/80 mt-0.5">If someone drops or a new court opens, you'll be moved in automatically.</div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-sm font-bold text-emerald-300 bg-emerald-400/10 border border-emerald-400/30 rounded-xl px-4 py-3">
+                      <CheckCircle size={16} className="flex-shrink-0" />
+                      <span>You're in for this session</span>
+                    </div>
+                  )}
+                  {!cutoffPassed && (
+                    <button
+                      onClick={() => handleRsvp('skip')}
+                      className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-slate-700 text-slate-300 hover:border-red-500/50 hover:text-red-300 transition-colors"
+                    >
+                      Can't make it anymore
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="mb-3">
+                  {myStatus === 'skip' && (
+                    <div className="flex items-center gap-2 text-xs text-slate-400 mb-2">
+                      <X size={13} className="flex-shrink-0" />
+                      <span>You said you can't make it.</span>
+                    </div>
+                  )}
+                  <button
+                    onClick={() => handleRsvp('going')}
+                    className="w-full py-3.5 rounded-xl btn-gradient text-white text-base font-bold shadow-lg shadow-[#7c5cff]/25 active:scale-[0.98] transition-transform"
+                  >
+                    {myStatus === 'skip' ? "Actually, I'm coming" : "I'm coming"}
+                  </button>
+                  {!cutoffPassed && myStatus !== 'skip' && (
+                    <button
+                      onClick={() => handleRsvp('skip')}
+                      className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-slate-700 text-slate-300 hover:border-slate-500 transition-colors"
+                    >
+                      Can't make it
+                    </button>
+                  )}
+                </div>
+              )}
+              {cutoffPassed && myStatus !== 'going' && (
+                <div className="flex items-start gap-1.5 mb-3 text-xs text-amber-400/80">
+                  <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />
+                  <span>You can still join, but you cannot cancel after cutoff.</span>
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+      </div>
+
       {/* Courts — auto-opened by voter count under the waitlist system.
           Shows how many courts are currently active for this session. */}
       {autoCourtsOpen > 0 && (
@@ -726,120 +876,6 @@ function SessionCard({ day }: { day: Day }) {
         <div className="text-xs text-slate-400 mb-3">
           Est. cost: <span className="text-violet-400 font-semibold">${perPersonCost.toFixed(2)}/person</span>
         </div>
-      )}
-
-      {/* RSVP controls */}
-      {!isCancelled && !autoCancel && !alreadyCompleted && (
-        <>
-          {!dayVotingOpen ? (
-            <div className="rounded-xl px-4 py-3 mb-3 flex items-center gap-2 border bg-violet-400/8 border-violet-400/30">
-              <Clock size={16} className="flex-shrink-0 text-violet-400" />
-              <div>
-                <div className="text-sm font-semibold text-violet-400">
-                  {`Voting opens ${dayLabel(WEEKDAYS[(weekdayIndex(playDay.day) + 1) % 7])} 4:00 AM`}
-                </div>
-                <div className="text-xs text-slate-500 mt-0.5">
-                  {`${sessionName} RSVP resumes the morning after this week's session`}
-                </div>
-              </div>
-            </div>
-          ) : !isLoggedIn ? (
-            <button
-              onClick={() => setShowNamePicker(true)}
-              className="w-full mb-3 py-3 px-4 bg-violet-400/6 border border-violet-400/20 hover:border-violet-400/50 rounded-xl text-violet-400 text-sm font-semibold transition-all text-center"
-            >
-              <Lock size={14} className="inline-block align-[-2px] mr-1.5" />Login to vote
-            </button>
-          ) : ((votingLocked || votingClosed) && !isAdmin) ? (
-            <div className={`rounded-xl px-4 py-3 mb-3 flex items-center gap-2 border ${
-              votingClosed
-                ? 'bg-red-500/8 border-red-500/30'
-                : 'bg-amber-400/8 border-amber-400/30'
-            }`}>
-              <AlertCircle
-                size={16}
-                className={`flex-shrink-0 ${votingClosed ? 'text-red-400' : 'text-amber-400'}`}
-              />
-              <div>
-                <div className={`text-sm font-semibold ${votingClosed ? 'text-red-400' : 'text-amber-400'}`}>
-                  {votingClosed ? 'Voting closed — 24h before session' : 'Voting locked by admin'}
-                </div>
-                <div className="text-xs text-slate-500 mt-0.5">
-                  {votingClosed
-                    ? 'RSVP is no longer available for this session'
-                    : 'Admin has disabled voting for this session'}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <>
-              {/* Admin-only override banner shown when admin is bypassing a lock/close */}
-              {(votingLocked || votingClosed) && isAdmin && (
-                <div className="rounded-xl px-3 py-2 mb-2 flex items-center gap-2 bg-amber-400/8 border border-amber-400/30">
-                  <AlertCircle size={14} className="flex-shrink-0 text-amber-400" />
-                  <span className="text-xs text-amber-300">
-                    {votingClosed ? 'Voting closed' : 'Voting locked'} · admin override
-                  </span>
-                </div>
-              )}
-              <div className="flex gap-2 mb-2">
-                <button
-                  onClick={() => handleRsvp('going')}
-                  disabled={blockedFromGoing}
-                  className={`flex-1 py-2.5 rounded-xl text-sm font-semibold border transition-all ${
-                    blockedFromGoing
-                      ? 'bg-transparent border-slate-800 text-slate-600 cursor-not-allowed'
-                      : myStatus === 'going'
-                      ? 'bg-violet-500 border-violet-500 text-white shadow-[0_0_12px_rgba(124,92,255,0.3)]'
-                      : 'bg-transparent border-slate-700 text-slate-300 hover:border-violet-500/50'
-                  }`}
-                >
-                  Going
-                </button>
-                {!cutoffPassed && (
-                  <button
-                    onClick={() => handleRsvp('skip')}
-                    className={`flex-1 py-2.5 rounded-xl text-sm font-semibold border transition-all ${
-                      myStatus === 'skip'
-                        ? 'bg-red-500/80 border-red-500 text-white shadow-[0_0_12px_rgba(124,92,255,0.3)]'
-                        : 'bg-transparent border-slate-700 text-slate-300 hover:border-red-500/50'
-                    }`}
-                  >
-                    Not coming
-                  </button>
-                )}
-              </div>
-              {blockedFromGoing && (
-                <div className="flex items-start gap-1.5 mb-3 text-xs text-amber-400 bg-amber-400/8 border border-amber-400/25 rounded-lg px-3 py-2">
-                  <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />
-                  <span>
-                    {gateMsg}{' '}
-                    <button onClick={() => setActiveTab('fees')} className="underline font-semibold text-amber-300">{payCfg.mode === 'per_session' ? 'Pay →' : 'Top up →'}</button>
-                  </span>
-                </div>
-              )}
-              {/* Personal status — accepted or waitlisted */}
-              {myStatus === 'going' && myWaitState === 'waitlisted' && (
-                <div className="flex items-center gap-1.5 mb-3 text-xs text-amber-400 bg-amber-400/8 border border-amber-400/25 rounded-lg px-3 py-2">
-                  <Clock size={12} className="flex-shrink-0" />
-                  <span>You're on the waitlist. If someone drops or a new court opens, you'll be moved in automatically.</span>
-                </div>
-              )}
-              {myStatus === 'going' && myWaitState === 'accepted' && (
-                <div className="flex items-center gap-1.5 mb-3 text-xs text-emerald-400 bg-emerald-400/8 border border-emerald-400/25 rounded-lg px-3 py-2">
-                  <CheckCircle size={12} className="flex-shrink-0" />
-                  <span>You're in for this session.</span>
-                </div>
-              )}
-              {cutoffPassed && (
-                <div className="flex items-start gap-1.5 mb-3 text-xs text-amber-400/80">
-                  <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />
-                  <span>You can still join, but you cannot cancel after cutoff.</span>
-                </div>
-              )}
-            </>
-          )}
-        </>
       )}
 
       {/* Admin-only: Add guest on behalf of another player. Independent of the
@@ -1224,7 +1260,7 @@ function SessionCard({ day }: { day: Day }) {
 export default function HomeTab() {
   const {
     myName, players, setShowNamePicker, setActiveTab,
-    playerTransfers, extraSessions, isLoggedIn, settings, playDays: savedPlayDays,
+    extraSessions, isLoggedIn, currentUser, playDays: savedPlayDays,
   } = useApp();
   // Nearest session first, so the default tab is the next one coming up.
   const playDays = sortPlayDaysByUpcoming(savedPlayDays);
@@ -1243,17 +1279,17 @@ export default function HomeTab() {
 
   useEffect(() => { fetchServerTimeOffset(); }, []);
 
-  const myPlayer = players.find(p => p.name === myName);
-  const myBalance = myPlayer?.balance ?? 0;
-  // Admin → Payments decides what the balance means (wallet or pay per session).
-  const payCfg = readPaymentConfig(settings);
-  const perSession = payCfg.mode === 'per_session';
-  const owed = Math.max(0, -myBalance);
-  const isLow = perSession ? owed > 0.005 : myBalance < 15;
-  const money = (n: number) => formatMoney(n, payCfg.currency);
-  const myPendingTransfer = playerTransfers.find(
-    t => t.player_name === myName && t.status === 'pending'
-  );
+  const isAdmin = currentUser?.role === 'admin';
+  // A brand-new club: nobody (or only the organiser) on the roster yet.
+  const activePlayerCount = players.filter(p => !p.archived).length;
+  const nextDay: Day | undefined = playDays[0]?.id;
+  const openSession = (d: Day) => {
+    setActiveDay(d);
+    setActiveExtraSession(null);
+    window.setTimeout(() => {
+      document.getElementById(`rsvp-${d}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+  };
 
   return (
     <div className="px-4 pt-4">
@@ -1272,29 +1308,23 @@ export default function HomeTab() {
         </button>
       )}
 
-      {myName && myPlayer && isLoggedIn && payCfg.mode !== 'off' && (
-        <button
-          onClick={() => setActiveTab('fees')}
-          className="neon-card !rounded-2xl mb-3 w-full flex items-center justify-between gap-3 text-left"
-        >
-          <div className="min-w-0">
-            <div className="text-xs text-slate-400 mb-0.5">
-              {perSession ? (owed > 0.005 ? 'You owe' : 'All paid up') : 'My balance'}
-            </div>
-            <div className={`text-xl font-bold ${isLow ? 'text-red-400' : 'text-emerald-400'}`}>
-              {perSession ? money(owed) : money(myBalance)}
-            </div>
-          </div>
-          {myPendingTransfer ? (
-            <span className="flex items-center gap-1.5 bg-amber-900/30 border border-amber-700/30 text-amber-400 text-xs font-semibold px-3 py-1.5 rounded-lg">
-              <Clock size={12} /> Payment pending
-            </span>
-          ) : (
-            <span className="flex items-center gap-1 btn-gradient text-white text-sm font-semibold px-4 py-2 rounded-xl flex-shrink-0">
-              {isLow ? (perSession ? 'Pay now' : 'Top up') : 'Wallet'} <ChevronRight size={14} />
-            </span>
-          )}
-        </button>
+      {activePlayerCount < 2 && (
+        <div className="neon-card !rounded-2xl mb-3">
+          <EmptyState
+            icon={Users}
+            className="!py-6"
+            title={activePlayerCount === 0 ? 'Your club is empty' : "It's just you so far"}
+            text={isAdmin
+              ? 'Add your players so they can say if they are coming. Sessions fill up from here.'
+              : 'Your organiser is still adding players. Check back soon.'}
+            actionLabel={isAdmin ? 'Add players' : undefined}
+            onAction={() => setActiveTab('players')}
+          />
+        </div>
+      )}
+
+      {myName && isLoggedIn && nextDay && activePlayerCount > 0 && (
+        <NextUpCard day={nextDay} onOpenSession={() => openSession(nextDay)} />
       )}
 
 {/* Row 1: Regular day tabs */}

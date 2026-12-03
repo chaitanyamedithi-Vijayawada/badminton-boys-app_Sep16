@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabase';
 import { notifyTransferSubmitted } from '../../lib/notifications';
 import { readPaymentConfig, formatMoney, suggestedAmount, METHOD_LABELS } from '../../lib/payments';
 import PayNow from '../PayNow';
+import { showConfirmation } from '../../lib/confirm';
 
 // The member's balance with the club's ways to pay and the "I paid" button.
 // Lives in Wallet → My Wallet; Home shows a small summary that links here.
@@ -50,16 +51,25 @@ export default function PayCard() {
     const parsed = parseFloat(customAmount);
     if (!parsed || parsed <= 0) { showToast('Enter a valid amount'); return; }
     setSubmitting(true);
-    await supabase.from('player_transfers').insert({
+    const { error } = await supabase.from('player_transfers').insert({
       player_name: myName, amount: parsed,
       recipient: firstMethod?.payee || settings.payment_recipient_name || '',
       method: payCfg.methods.length === 1 && firstMethod ? METHOD_LABELS[firstMethod.type] : (payCfg.methods.length > 1 ? 'Other' : 'Interac'),
       status: 'pending',
     });
+    if (error) {
+      setSubmitting(false);
+      showToast('Could not send that. Please try again.');
+      return;
+    }
     await loadPlayerTransfers();
     notifyTransferSubmitted(myName, parsed);
     setSubmitting(false);
-    showToast(`Payment of ${money(parsed)} submitted! Admin will confirm soon.`);
+    showConfirmation({
+      tone: 'waiting',
+      title: `Thanks! ${money(parsed)} sent for review`,
+      lines: ['An organiser will confirm it soon.', 'Your balance updates once it is confirmed.'],
+    });
   };
 
   return (
