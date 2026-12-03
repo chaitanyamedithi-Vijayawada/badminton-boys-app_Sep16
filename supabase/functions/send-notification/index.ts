@@ -1,13 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { getCaller, isTrustedAdmin, type Caller } from "../_shared/security.ts";
+import { admin, getCaller, isTrustedAdmin, type Caller } from "../_shared/security.ts";
 import { getClub } from "../_shared/club.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { isAlertKind, wantsAlert } from "../_shared/alertPrefs.ts";
-
-const admin = createClient(
-  Deno.env.get("SUPABASE_URL")!,
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-);
 
 // A push to ONE player that names its alert kind (body.kind) is skipped when
 // that player turned the alert off in Profile → Notifications. Club-wide and
