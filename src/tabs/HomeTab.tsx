@@ -864,7 +864,7 @@ function SessionCard({ day }: { day: Day }) {
 
       {/* Progress bar */}
       <div className="mb-3" style={{ overflow: 'visible', position: 'relative' }}>
-        <div className="flex justify-between text-xs text-slate-400 mb-1">
+        <div className="flex justify-between text-xs text-slate-400 mb-5">
           {/* Accepted players only; anyone beyond capacity is shown as waiting. */}
           <span>
             {acceptedCount} confirmed
@@ -881,17 +881,15 @@ function SessionCard({ day }: { day: Day }) {
               position: 'relative',
             }}
           />
-          {acceptedCount > 0 && acceptedCount < courtCapacity && (
-            <span style={{
+          {acceptedCount > 0 && (
+            <span className="rally-shuttle" aria-hidden="true" style={{
               position: 'absolute',
-              left: `${Math.min(96, progressPercent)}%`,
+              left: `${Math.min(93, progressPercent)}%`,
               top: '-10px',
-              fontSize: progressPercent >= 75 ? '20px' : '16px',
-              animation: 'runnerBounce 0.5s ease-in-out 6', // a few hops, then rest (battery)
+              fontSize: '15px',
               pointerEvents: 'none',
               lineHeight: 1,
               zIndex: 10,
-              transform: 'scaleX(-1)',
             }}>
               🏸
             </span>

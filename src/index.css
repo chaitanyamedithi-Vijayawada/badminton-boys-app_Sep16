@@ -459,6 +459,24 @@ h1, h2, h3, h4, h5, h6 {
   100% { transform: translate(-50%, -60%); }
 }
 
+/* Home vote bar: the shuttle keeps a light rally going at the tip of the bar.
+   Transform-only (runs on the compositor, paused by the browser when the app
+   is in the background); off for reduced motion. */
+@keyframes rallyBounce {
+  0%   { transform: translate(-50%, -55%) scaleX(-1) rotate(0deg); }
+  25%  { transform: translate(-20%, -85%) scaleX(-1) rotate(-25deg); }
+  50%  { transform: translate(5%, -55%) scaleX(-1) rotate(0deg); }
+  75%  { transform: translate(-20%, -78%) scaleX(-1) rotate(20deg); }
+  100% { transform: translate(-50%, -55%) scaleX(-1) rotate(0deg); }
+}
+.rally-shuttle {
+  animation: rallyBounce 1.4s ease-in-out infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rally-shuttle { animation: none; transform: translate(-50%, -55%) scaleX(-1); }
+}
+
 /* ============================================
    NEON CARDS — theme-driven
    ============================================ */
