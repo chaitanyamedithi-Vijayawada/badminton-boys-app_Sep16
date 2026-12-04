@@ -1,6 +1,6 @@
 import { lowBalanceRule, isLowBalance } from '../lib/lowBalance';
-import { useState, useRef, useMemo, useCallback } from 'react';
-import { Plus, Trash2, Mail, Check, X, Archive, ArchiveRestore, Camera, ChevronDown, Receipt, Users } from 'lucide-react';
+import { useState, useRef, useMemo } from 'react';
+import { Plus, Trash2, Mail, Check, X, Archive, ArchiveRestore, Camera, ChevronDown, Users } from 'lucide-react';
 import EmptyState from '../components/EmptyState';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
@@ -23,7 +23,6 @@ export default function PlayersTab() {
     handleSettleAndArchive, handleUnarchivePlayer, currentUser, completedSessions } = useApp();
   const isAdmin = currentUser?.role === 'admin';
   const [newName, setNewName] = useState('');
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // The club's fund holder (the `fund_manager` setting, set in the Admin tab).
   // Their ledger mixes their own play with money they front for the club, so
@@ -61,15 +60,8 @@ export default function PlayersTab() {
     setPlayers(prev => prev.map(p => p.name === name ? { ...p, skill } : p));
   };
 
-  const handleLongPressStart = (name: string) => {
-    longPressTimer.current = setTimeout(() => handleDeletePlayer(name), 700);
-  };
-  const handleLongPressEnd = () => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  };
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const nextSkill = (cur: string | null | undefined) => cur === 'E' ? 'I' : cur === 'I' ? 'B' : cur === 'B' ? null : 'E';
 
   // ── Admin avatar management ─────────────────────────────────────────────────
   // Admins can add / replace / remove any player's photo. Players can still
@@ -116,45 +108,6 @@ export default function PlayersTab() {
 
   const [editingEmail, setEditingEmail] = useState<string | null>(null);
   const [emailDraft, setEmailDraft] = useState('');
-
-  // ── Per-player transaction history ──────────────────────────────────────────
-  const [txPlayer, setTxPlayer] = useState<string | null>(null);
-  const [playerTxns, setPlayerTxns] = useState<Record<string, { id: string; type: string; amount: number; created_at: string; note?: string | null }[]>>({});
-  const [loadingTxns, setLoadingTxns] = useState<string | null>(null);
-
-  const TX_LABELS: Record<string, string> = {
-    top_up: 'Top-Up',
-    match_charge: 'Match Charge',
-    misc_charge: 'Misc Charge',
-    adjustment: 'Adjustment',
-  };
-  const TX_COLORS: Record<string, string> = {
-    top_up: 'text-violet-400',
-    match_charge: 'text-red-400',
-    misc_charge: 'text-orange-400',
-    adjustment: 'text-yellow-400',
-  };
-
-  const toggleTxns = useCallback(async (playerName: string, playerId?: string) => {
-    if (txPlayer === playerName) { setTxPlayer(null); return; }
-    setTxPlayer(playerName);
-    if (playerTxns[playerName] || !playerId) return;
-    setLoadingTxns(playerName);
-    // Show the last 3 months at a glance: the current month plus the 2 prior
-    // months. Cutoff = first day of the month two months back (JS Date handles
-    // the year rollover, e.g. Jan → Nov of the previous year).
-    const now = new Date();
-    const cutoff = new Date(now.getFullYear(), now.getMonth() - 2, 1).toISOString();
-    const { data } = await supabase
-      .from('transactions')
-      .select('id, type, amount, created_at, note')
-      .eq('player_id', playerId)
-      .gte('created_at', cutoff)
-      .order('created_at', { ascending: false })
-      .limit(200);
-    setPlayerTxns(prev => ({ ...prev, [playerName]: data ?? [] }));
-    setLoadingTxns(null);
-  }, [txPlayer, playerTxns]);
 
   const handleEditEmail = (name: string, currentEmail: string | null | undefined) => {
     setEditingEmail(name);
@@ -254,7 +207,7 @@ export default function PlayersTab() {
         </button>
       </div>
 
-      {/* Legend for the E / I / B skill buttons on each row. */}
+      {/* Legend for the E / I / B badge on each row. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3 px-1 text-[11px] text-slate-400" aria-hidden="true">
         <span className="font-semibold text-slate-500">Skill level:</span>
         {(['E', 'I', 'B'] as const).map(level => (
@@ -275,226 +228,124 @@ export default function PlayersTab() {
             : 'Your organiser will add players here.'}
         />
       )}
-      <div className="flex flex-col gap-2.5">
+      <div className="flex flex-col gap-1.5">
         {sorted.map(p => {
           const isLow = isAdmin && isLowBalance(p, lowRule);
+          const open = openRow === p.name;
+          const canSeeDetails = isAdmin || p.id === currentUser?.id;
+          const skill = p.skill ? SKILL_LABELS[p.skill] : null;
+          const pct = attendancePct[p.name];
+          const pctColor = pct === undefined ? '' : pct >= 70 ? 'text-emerald-400' : pct >= 40 ? 'text-amber-400' : 'text-red-400';
+          const bal = Math.round(p.balance * 100) / 100 || 0;
           return (
             <div
               key={p.name}
               style={isLow ? AURORA_GLOW : AURORA_CARD_BG}
-              className={`relative flex flex-col gap-2.5 rounded-2xl p-3 border backdrop-blur-sm transition-all duration-300 ${
-                isLow
-                  ? 'bg-red-950/10 border-red-500/20'
-                  : 'border-violet-400/20'
-              }`}
+              className="rounded-2xl border px-3 py-2"
             >
               <div
-                className="flex items-center gap-3"
-                onTouchStart={() => handleLongPressStart(p.name)}
-                onTouchEnd={handleLongPressEnd}
-                onMouseDown={() => handleLongPressStart(p.name)}
-                onMouseUp={handleLongPressEnd}
-                onMouseLeave={handleLongPressEnd}
+                className="flex items-center gap-2.5"
+                onClick={() => canSeeDetails && setOpenRow(open ? null : p.name)}
+                role={canSeeDetails ? 'button' : undefined}
+                aria-expanded={canSeeDetails ? open : undefined}
               >
-                {/* Avatar — photo if uploaded, otherwise colored initials.
-                    Admins can tap to add/replace, and remove via the × badge.
-                    Pointer handlers are stopped so tapping the avatar never
-                    triggers the row's long-press-to-delete. */}
+                {/* Avatar: admins tap it to add or replace the photo. */}
                 {isAdmin ? (
-                  <div
-                    className="relative flex-shrink-0"
-                    onTouchStart={e => e.stopPropagation()}
-                    onTouchEnd={e => e.stopPropagation()}
-                    onMouseDown={e => e.stopPropagation()}
-                    onMouseUp={e => e.stopPropagation()}
+                  <button
+                    onClick={e => { e.stopPropagation(); openAvatarPicker(p.name); }}
+                    title={`Change ${p.name}'s photo`}
+                    className="relative flex-shrink-0 rounded-full focus:outline-none"
+                    disabled={uploadingAvatarFor === p.name}
                   >
-                    <button
-                      onClick={e => { e.stopPropagation(); openAvatarPicker(p.name); }}
-                      title={`Change ${p.name}'s photo`}
-                      className="block rounded-full focus:outline-none group/av relative"
-                      disabled={uploadingAvatarFor === p.name}
-                    >
-                      <PlayerAvatar player={p} size={44} />
-                      <span className="absolute inset-0 rounded-full bg-black/55 opacity-0 group-hover/av:opacity-100 transition-opacity flex items-center justify-center">
-                        <Camera size={15} className="text-white" />
-                      </span>
-                      {uploadingAvatarFor === p.name && (
-                        <span className="absolute inset-0 rounded-full bg-black/65 flex items-center justify-center">
-                          <span className="text-[9px] font-bold text-white">…</span>
-                        </span>
-                      )}
-                    </button>
-                    {p.avatar_url && uploadingAvatarFor !== p.name && (
-                      <button
-                        onClick={e => { e.stopPropagation(); handleAdminRemoveAvatar(p.name); }}
-                        title={`Remove ${p.name}'s photo`}
-                        className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center hover:bg-red-900/70 transition-colors"
-                      >
-                        <X size={9} className="text-slate-300" />
-                      </button>
+                    <PlayerAvatar player={p} size={36} />
+                    {uploadingAvatarFor === p.name && (
+                      <span className="absolute inset-0 rounded-full bg-black/65 flex items-center justify-center text-[9px] font-bold text-white">…</span>
                     )}
-                  </div>
+                  </button>
                 ) : (
-                  <PlayerAvatar player={p} size={44} />
+                  <PlayerAvatar player={p} size={36} />
                 )}
 
-                {/* PLAYER NAME */}
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-semibold text-slate-100 tracking-normal truncate">{p.name}</div>
-                </div>
-
-                {/* SKILL SELECTOR */}
-                <div role="group" aria-label={`${p.name}'s skill level`} className="flex items-center gap-1 bg-slate-950/30 p-0.5 rounded-lg border border-slate-900/40">
-                  {(['E', 'I', 'B'] as const).map(level => {
-                    const s = SKILL_LABELS[level];
-                    const active = p.skill === level;
-                    return (
-                      <button
-                        key={level}
-                        onClick={e => { e.stopPropagation(); handleSetSkill(p.name, active ? null : level); }}
-                        className={`w-6 h-6 rounded-md border text-[10px] font-black transition-all ${
-                          active
-                            ? `${s.bg} ${s.color} border-opacity-100 scale-105 shadow-sm`
-                            : 'bg-transparent border-transparent text-slate-500 hover:text-slate-300'
-                        }`}
-                        title={s.name}
-                        aria-label={s.name}
-                        aria-pressed={active}
-                      >
-                        {level}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* BALANCE (admins only; members see their own in Wallet) */}
-                {isAdmin && <div className="flex items-center gap-2 ml-1">
-                  {isLow && (
-                    <span className="text-base animate-pulse" title="Low balance!">💸</span>
+                  <div className="text-sm font-semibold text-slate-100 truncate">{p.name}</div>
+                  {pct !== undefined && (
+                    <div className="text-[11px] text-slate-500 leading-tight" title="All-time attendance at regular sessions">
+                      Attendance <span className={`font-bold tabular-nums ${pctColor}`}>{pct}%</span>
+                    </div>
                   )}
-                  <span className={`text-xs font-black tracking-tight tabular-nums ${isLow ? 'text-red-400' : 'text-teal-400'}`}>
-                    ${p.balance.toFixed(2)}
-                  </span>
-                </div>}
+                </div>
 
+                {/* One skill badge. Admins tap it to step E → I → B → none. */}
                 <button
-                  onClick={e => { e.stopPropagation(); handleDeletePlayer(p.name); }}
-                  className="text-slate-600 hover:text-red-400 transition-colors p-1"
+                  onClick={e => { e.stopPropagation(); if (isAdmin) handleSetSkill(p.name, nextSkill(p.skill)); }}
+                  disabled={!isAdmin}
+                  title={skill ? skill.name : 'No level set'}
+                  aria-label={`${p.name}: ${skill ? skill.name : 'no level set'}${isAdmin ? '. Tap to change' : ''}`}
+                  className={`w-8 h-8 rounded-lg border flex items-center justify-center text-sm font-black flex-shrink-0 ${
+                    skill ? `${skill.bg} ${skill.color}` : 'border-slate-700/60 text-slate-600'
+                  }`}
                 >
-                  <Trash2 size={14} />
+                  {skill ? skill.label : '–'}
                 </button>
+
+                {/* Balance (admins only; members see their own in Wallet) */}
+                {isAdmin && (
+                  <span className={`w-[68px] text-right text-xs font-black tabular-nums flex-shrink-0 ${bal < 0 || isLow ? 'text-red-400' : 'text-teal-400'}`}>
+                    {bal < 0 ? '−' : ''}${Math.abs(bal).toFixed(2)}
+                  </span>
+                )}
+                {canSeeDetails && (
+                  <ChevronDown size={14} className={`text-slate-500 flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+                )}
               </div>
 
-              {/* EMAIL SUBSYSTEM */}
-              {editingEmail === p.name ? (
-                <div className="flex items-center gap-2 pl-1.5" onClick={e => e.stopPropagation()}>
-                  <Mail size={12} className="text-violet-500 flex-shrink-0" />
-                  <input
-                    type="email"
-                    value={emailDraft}
-                    onChange={e => setEmailDraft(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') handleSaveEmail(p.name); if (e.key === 'Escape') handleCancelEmail(); }}
-                    placeholder="your@email.com"
-                    autoFocus
-                    className="flex-1 bg-slate-950/40 border border-slate-800 rounded-lg px-2 py-1 text-xs text-slate-100 placeholder-slate-600 outline-none focus:border-violet-500/40"
-                  />
-                  <button onClick={() => handleSaveEmail(p.name)} className="text-teal-400 hover:text-teal-300 transition-colors p-0.5"><Check size={14} /></button>
-                  <button onClick={handleCancelEmail} className="text-slate-500 hover:text-slate-300 transition-colors p-0.5"><X size={14} /></button>
-                </div>
-              ) : (
-                <button
-                  className="flex items-center gap-2 pl-1.5 text-left group max-w-[calc(100%-3rem)]"
-                  onClick={e => { e.stopPropagation(); handleEditEmail(p.name, p.email); }}
-                >
-                  <Mail size={12} className={p.email ? 'text-violet-500/80' : 'text-slate-600'} />
-                  <span className={`text-[11px] font-medium tracking-wide transition-colors truncate ${p.email ? 'text-slate-400/80 group-hover:text-slate-300' : 'text-slate-600 group-hover:text-slate-400'}`}>
-                    {p.email ?? 'Add email...'}
-                  </span>
-                </button>
-              )}
-
-              {/* Transaction history toggle (admins, or your own) */}
-              {(isAdmin || p.id === currentUser?.id) && <button
-                onClick={e => { e.stopPropagation(); toggleTxns(p.name, p.id); }}
-                className="flex items-center gap-1.5 text-[10px] text-slate-600 hover:text-violet-400 transition-colors mt-0.5"
-              >
-                <Receipt size={10} />
-                Transactions
-                <ChevronDown size={10} className={`transition-transform ${txPlayer === p.name ? 'rotate-180' : ''}`} />
-              </button>}
-
-              {/* Transaction history list */}
-              {txPlayer === p.name && (
-                <div className="mt-1 rounded-lg border border-white/[0.06] bg-slate-950/30 overflow-hidden" onClick={e => e.stopPropagation()}>
-                  {loadingTxns === p.name ? (
-                    <div className="text-[11px] text-slate-500 text-center py-3 animate-pulse">Loading…</div>
-                  ) : (playerTxns[p.name]?.length ?? 0) === 0 ? (
-                    <div className="text-[11px] text-slate-600 text-center py-3">No transactions yet</div>
+              {open && (
+                <div className="mt-2 pt-2 border-t border-white/[0.06] flex flex-col gap-2" onClick={e => e.stopPropagation()}>
+                  {editingEmail === p.name ? (
+                    <div className="flex items-center gap-2">
+                      <Mail size={12} className="text-violet-500 flex-shrink-0" />
+                      <input
+                        type="email"
+                        value={emailDraft}
+                        onChange={e => setEmailDraft(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') handleSaveEmail(p.name); if (e.key === 'Escape') handleCancelEmail(); }}
+                        placeholder="your@email.com"
+                        autoFocus
+                        className="flex-1 min-w-0 bg-slate-950/40 border border-slate-800 rounded-lg px-2 py-1 text-xs text-slate-100 placeholder-slate-600 outline-none focus:border-violet-500/40"
+                      />
+                      <button onClick={() => handleSaveEmail(p.name)} className="text-teal-400 p-0.5" aria-label="Save email"><Check size={14} /></button>
+                      <button onClick={handleCancelEmail} className="text-slate-500 p-0.5" aria-label="Cancel"><X size={14} /></button>
+                    </div>
                   ) : (
-                    <div className="flex flex-col max-h-44 overflow-y-auto">
-                      {playerTxns[p.name].map(t => {
-                        const amt = Number(t.amount);
-                        return (
-                          <div key={t.id} className="flex items-center gap-2 px-3 py-1.5 border-b border-white/[0.04] last:border-b-0">
-                            <div className="flex-1 min-w-0">
-                              <span className={`text-[11px] font-medium ${TX_COLORS[t.type] ?? 'text-slate-400'}`}>
-                                {TX_LABELS[t.type] ?? t.type}
-                              </span>
-                              <span className="text-[10px] text-slate-600 ml-1.5">
-                                {new Date(t.created_at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}
-                              </span>
-                              {t.note && (
-                                <div className="text-[10px] text-slate-600 truncate">{t.note}</div>
-                              )}
-                            </div>
-                            <span className={`text-[11px] font-semibold tabular-nums ${amt >= 0 ? 'text-violet-400' : 'text-red-400'}`}>
-                              {amt >= 0 ? '+' : '-'}${Math.abs(amt).toFixed(2)}
-                            </span>
-                          </div>
-                        );
-                      })}
+                    <button className="flex items-center gap-2 text-left min-w-0" onClick={() => handleEditEmail(p.name, p.email)}>
+                      <Mail size={12} className={p.email ? 'text-violet-500/80' : 'text-slate-600'} />
+                      <span className={`text-xs truncate ${p.email ? 'text-slate-400' : 'text-slate-600'}`}>{p.email ?? 'Add email...'}</span>
+                    </button>
+                  )}
+                  {isAdmin && (
+                    <div className="flex flex-wrap gap-2">
+                      {p.avatar_url && (
+                        <button onClick={() => handleAdminRemoveAvatar(p.name)} className="flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-lg bg-slate-800/60 text-slate-300">
+                          <Camera size={12} /> Remove photo
+                        </button>
+                      )}
+                      <button
+                        onClick={() => {
+                          if (!verifyAdminPin()) return;
+                          if (!window.confirm(`Settle & archive ${p.name}?\n\nCurrent balance: ${p.balance.toFixed(2)}\nThis will zero their balance and remove them from active views.`)) return;
+                          handleSettleAndArchive(p.name);
+                        }}
+                        className="flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-lg bg-amber-900/20 text-amber-300"
+                      >
+                        <Archive size={12} /> Settle & Archive
+                      </button>
+                      <button onClick={() => handleDeletePlayer(p.name)} className="flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-lg bg-red-900/20 text-red-300">
+                        <Trash2 size={12} /> Delete
+                      </button>
                     </div>
                   )}
                 </div>
               )}
-
-              {/* Settle & Archive — admin only */}
-              {isAdmin && (
-                <button
-                  onClick={e => {
-                    e.stopPropagation();
-                    if (!verifyAdminPin()) return;
-                    if (!window.confirm(`Settle & archive ${p.name}?\n\nCurrent balance: ${p.balance.toFixed(2)}\nThis will zero their balance and remove them from active views.`)) return;
-                    handleSettleAndArchive(p.name);
-                  }}
-                  className="flex items-center gap-1.5 text-[10px] text-slate-600 hover:text-amber-400 transition-colors mt-1"
-                >
-                  <Archive size={10} /> Settle & Archive
-                </button>
-              )}
-
-              {/* All-time attendance bar — bottom-right corner */}
-              {attendancePct[p.name] !== undefined && (() => {
-                const pct = attendancePct[p.name];
-                const barColor = pct >= 70 ? '#1D9E75' : pct >= 40 ? '#BA7517' : '#E24B4A';
-                return (
-                  <div
-                    className="absolute bottom-3 right-3 flex-shrink-0 flex flex-col items-end gap-1"
-                    style={{ width: 104 }}
-                    title={`All-time attendance: ${pct}% of regular sessions`}
-                    role="img"
-                    aria-label={`Attendance ${pct}%`}
-                  >
-                    <span className="text-[11px] leading-none whitespace-nowrap" aria-hidden="true">
-                      <span className="text-slate-400 font-medium">Attendance </span>
-                      <span className="font-bold text-sky-400 tabular-nums">{pct}%</span>
-                    </span>
-                    <div className="w-full rounded-full overflow-hidden" style={{ height: 6, background: '#383838' }} aria-hidden="true">
-                      <div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: barColor }} />
-                    </div>
-                  </div>
-                );
-              })()}
             </div>
           );
         })}

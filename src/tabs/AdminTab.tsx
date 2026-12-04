@@ -1015,6 +1015,9 @@ export default function AdminTab() {
       readyToFinalize.push({ day: d, label: getSessionLabel(d) });
     }
   });
+  const lowRuleForSummary = lowBalanceRule(settings);
+  const lowPlayersCount = players.filter(p => !p.archived && isLowBalance(p, lowRuleForSummary)).length;
+  const balanceSummary = lowPlayersCount === 0 ? 'Nobody is running low' : `${lowPlayersCount} running low`;
   const notCompleted = playDays.map(pd => pd.id).filter(day =>
     !completedSessions.some(s => s.week === getCompletedWeekKey(day) && s.day === day));
   const pendingExtra = extraSessions.filter(s => isExtraSessionEnded(s.session_date, s.end_time) && !s.auto_deducted && !s.cancelled);
@@ -1185,8 +1188,10 @@ export default function AdminTab() {
 
       {section === 'money' && (
         <div className="fl-tab-in">
-          <AllBalances />
           <PendingTransfers view="history" />
+          <Fold title="Player balances" summary={balanceSummary}>
+            <AllBalances />
+          </Fold>
           <SetupHeading />
           <Fold title="Fund holder" summary={settings.fund_manager ? `${settings.fund_manager} · hand over when they step down` : 'Nobody yet'}>
             <FundHolderCard />
