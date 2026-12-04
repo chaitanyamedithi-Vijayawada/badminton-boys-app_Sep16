@@ -18,7 +18,7 @@ export default function InviteCard({ compact = false }: { compact?: boolean }) {
   if (!code || (compact && needed === 0)) return null;
 
   const link = inviteLink(code);
-  const clubName = settings.club_name || 'our club';
+  const clubName = settings.club_name || 'our group';
   const share = async () => {
     const text = `Join ${clubName} on CourtCrew: ${link}`;
     try {

@@ -33,9 +33,9 @@ export default function ClubStart({ onClose }: { onClose?: () => void }) {
         {mode === 'pick' && (
           <>
             <h1 className="text-2xl font-bold text-center">You're signed in</h1>
-            <p className="text-sm text-slate-400 text-center mt-2">Start a club for your group, or join one with an invite.</p>
+            <p className="text-sm text-slate-400 text-center mt-2">Start a group, or join one with an invite.</p>
             <button onClick={() => setMode('create')} className="mt-6 w-full flex items-center gap-3 rounded-2xl bg-orange-500 px-4 py-4 font-bold">
-              <PlusCircle size={22} /> Create a club
+              <PlusCircle size={22} /> Create a group
             </button>
             <button onClick={() => setMode('join')} className="mt-3 w-full flex items-center gap-3 rounded-2xl bg-white/10 px-4 py-4 font-bold">
               <Ticket size={22} /> I have an invite
@@ -44,17 +44,17 @@ export default function ClubStart({ onClose }: { onClose?: () => void }) {
         )}
         {mode === 'create' && (
           <>
-            <h1 className="text-xl font-bold">Create a club</h1>
-            <label className="block mt-4 text-sm text-slate-400">Club name
+            <h1 className="text-xl font-bold">Create a group</h1>
+            <label className="block mt-4 text-sm text-slate-400">Group name
               <input className={input} value={clubName} maxLength={60} placeholder="Sunday Smashers" onChange={e => setClubName(e.target.value)} />
             </label>
-            <label className="block mt-4 text-sm text-slate-400">Your name in the club
+            <label className="block mt-4 text-sm text-slate-400">Your name in the group
               <input className={input} value={yourName} maxLength={40} autoComplete="name" onChange={e => setYourName(e.target.value)} />
             </label>
-            <p className="text-xs text-slate-500 mt-3">You'll be the club's admin. Sessions open once 4 players have joined. The free plan has room for 8.</p>
+            <p className="text-xs text-slate-500 mt-3">You'll be the group's admin. Sessions open once 4 players have joined. The free plan has room for 8.</p>
             <button disabled={busy || clubName.trim().length < 2 || !yourName.trim()}
               onClick={() => run(() => createClub(clubName, yourName))}
-              className="mt-5 w-full rounded-xl bg-orange-500 font-bold py-3 disabled:opacity-50">{busy ? 'Creating…' : 'Create club'}</button>
+              className="mt-5 w-full rounded-xl bg-orange-500 font-bold py-3 disabled:opacity-50">{busy ? 'Creating…' : 'Create group'}</button>
           </>
         )}
         {mode === 'join' && (
@@ -63,12 +63,12 @@ export default function ClubStart({ onClose }: { onClose?: () => void }) {
             <label className="block mt-4 text-sm text-slate-400">Invite link or code
               <input className={input} value={code} placeholder="AB3DE7GH" autoCapitalize="characters" onChange={e => setCode(e.target.value)} />
             </label>
-            <label className="block mt-4 text-sm text-slate-400">Your name in the club
+            <label className="block mt-4 text-sm text-slate-400">Your name in the group
               <input className={input} value={yourName} maxLength={40} autoComplete="name" onChange={e => setYourName(e.target.value)} />
             </label>
             <button disabled={busy || !invite || !yourName.trim()}
               onClick={() => run(() => joinClub(invite!, yourName))}
-              className="mt-5 w-full rounded-xl bg-orange-500 font-bold py-3 disabled:opacity-50">{busy ? 'Joining…' : 'Join club'}</button>
+              className="mt-5 w-full rounded-xl bg-orange-500 font-bold py-3 disabled:opacity-50">{busy ? 'Joining…' : 'Join group'}</button>
           </>
         )}
         {error && <p className="mt-3 text-sm text-rose-300">{error}</p>}

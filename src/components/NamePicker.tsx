@@ -366,7 +366,7 @@ export default function NamePicker() {
           <>
             <div style={{ fontSize: 24, fontWeight: 700, color: '#f0f0f5', marginBottom: 8 }}>Welcome to CourtCrew!</div>
             <div style={{ fontSize: 13, color: '#55556a' }}>
-              {players.length ? 'Who are you? Pick your name, or sign in with your email.' : 'Sign in with your email to start or join a club.'}
+              {players.length ? 'Who are you? Pick your name, or sign in with your email.' : 'Sign in with your email to start or join a group.'}
             </div>
             <button onClick={() => setStep('account')} style={{
               marginTop: 14, marginRight: 8, padding: '9px 16px', borderRadius: 12, cursor: 'pointer',

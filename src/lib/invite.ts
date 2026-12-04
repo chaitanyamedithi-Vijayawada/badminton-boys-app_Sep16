@@ -53,12 +53,12 @@ export function captureInviteFromLocation() {
 /** Friendly text for the database's refusals. */
 export function inviteError(message: string | undefined): string {
   const m = message ?? '';
-  if (m.includes('club_full')) return 'This club is full on the free plan. Ask an admin to make room.';
-  if (m.includes('name_taken')) return 'Someone in this club already uses that name. Try adding an initial.';
+  if (m.includes('club_full')) return 'This group is full on the free plan. Ask an admin to make room.';
+  if (m.includes('name_taken')) return 'Someone in this group already uses that name. Try adding an initial.';
   if (m.includes('not found')) return 'That invite code didn\'t work. Check it with whoever sent it.';
-  if (m.includes('too many')) return 'You\'ve made a few clubs today already. Try again tomorrow.';
+  if (m.includes('too many')) return 'You\'ve made a few groups today already. Try again tomorrow.';
   if (m.includes('login_required')) return 'Sign in first.';
-  if (m.includes('characters')) return m.replace(/^.*?:\s*/, '');
+  if (m.includes('characters')) return m.replace(/^.*?:\s*/, '').replace(/\bclub\b/g, 'group');
   return 'Something went wrong. Please try again.';
 }
 

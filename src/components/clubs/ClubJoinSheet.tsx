@@ -42,7 +42,7 @@ export default function ClubJoinSheet() {
             <span className="w-10 h-10 rounded-full bg-orange-500/20 text-orange-300 flex items-center justify-center"><Users size={20} /></span>
             <div>
               <div className="text-xs text-slate-400">You're invited to</div>
-              <div className="text-lg font-bold text-slate-100">{club ? club.name : 'a club'}</div>
+              <div className="text-lg font-bold text-slate-100">{club ? club.name : 'a group'}</div>
             </div>
           </div>
           <button onClick={dismiss} aria-label="Not now" className="p-2 text-slate-400"><X size={18} /></button>
@@ -51,12 +51,12 @@ export default function ClubJoinSheet() {
         {!club ? (
           <p className="mt-4 text-sm text-slate-300">That invite code ({code}) didn't work. Ask whoever sent it for a new link.</p>
         ) : club.is_full ? (
-          <p className="mt-4 text-sm text-slate-300">This club is full on the free plan. Ask an admin to make room, then open the link again.</p>
+          <p className="mt-4 text-sm text-slate-300">This group is full on the free plan. Ask an admin to make room, then open the link again.</p>
         ) : !isLoggedIn ? (
           <p className="mt-4 text-sm text-slate-300">Sign in first, then come back here to join. We'll keep your invite on this device.</p>
         ) : (
           <>
-            <p className="mt-4 text-sm text-slate-300">{club.players} {club.players === 1 ? 'player has' : 'players have'} joined. Your name in this club:</p>
+            <p className="mt-4 text-sm text-slate-300">{club.players} {club.players === 1 ? 'player has' : 'players have'} joined. Your name in this group:</p>
             <input
               value={name}
               onChange={e => setName(e.target.value)}
