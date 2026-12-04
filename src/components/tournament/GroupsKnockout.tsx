@@ -129,7 +129,7 @@ export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTourn
 // ── Live view ─────────────────────────────────────────────────────────────────
 
 export function GroupsLive({
-  tournament, teams, matches, isAdmin, onEnterScore, onSaveKnockout, onClearKnockout, onArchive, onReset, onFillTest,
+  tournament, teams, matches: savedMatches, isAdmin: isAdminUser, onEnterScore, onSaveKnockout, onClearKnockout, onArchive, onReset, onDiscard,
 }: {
   tournament: TournamentRow;
   teams: TeamRow[];
@@ -140,10 +140,28 @@ export function GroupsLive({
   onClearKnockout: (id: string) => Promise<void>;
   onArchive: () => Promise<void>;
   onReset: () => Promise<void>;
-  onFillTest: (fill: TestFill) => Promise<void>;
+  /** Delete this tournament (names and scores) and go back to the setup screen. */
+  onDiscard: () => Promise<void>;
 }) {
   const [tab, setTab] = useState<'groups' | 'schedule' | 'knockout'>('groups');
-  const [confirming, setConfirming] = useState<null | 'reset' | 'fill' | 'archive'>(null);
+  const [confirming, setConfirming] = useState<null | 'reset' | 'fill' | 'archive' | 'exit'>(null);
+  // Test fill lives only on this screen: it is never written to the database,
+  // so it can't reach the leaderboard, Winners board or history.
+  const [testFill, setTestFill] = useState<TestFill | null>(null);
+  const matches = useMemo(() => {
+    if (!testFill) return savedMatches;
+    const group = new Map(testFill.group.map(g => [g.id, g]));
+    const ko = new Map(testFill.knockout.map(k => [k.label, k]));
+    return savedMatches.map(m => {
+      const g = group.get(m.id);
+      if (g) return { ...m, score_a: g.scoreA, score_b: g.scoreB };
+      const k = m.label ? ko.get(m.label as KoLabel) : undefined;
+      if (k) return { ...m, team_a: k.teamA, team_b: k.teamB, games: k.games };
+      return m;
+    });
+  }, [savedMatches, testFill]);
+  // No real score entry while test scores are showing.
+  const isAdmin = isAdminUser && !testFill;
   const [busy, setBusy] = useState(false);
   const [adminMsg, setAdminMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const scoredCount = matches.filter(m => m.score_a != null || m.score_b != null || (m.games?.length ?? 0) > 0).length;
@@ -193,12 +211,20 @@ export function GroupsLive({
     ? [top.third]
     : bracket.filter(k => k.stage === 'semifinal' && k.loser).map(k => k.loser as string);
   // Admin actions confirmed in-app (no browser pop-ups: installed apps can block them).
-  const runAdmin = async (action: 'reset' | 'fill' | 'archive') => {
+  const runAdmin = async (action: 'reset' | 'fill' | 'archive' | 'exit' | 'discard') => {
     setBusy(true);
     try {
-      if (action === 'reset') {
+      if (action === 'exit') {
+        setTestFill(null);
+        setAdminMsg({ ok: true, text: 'Test scores cleared.' });
+      } else if (action === 'discard') {
+        setTestFill(null);
+        await onDiscard();
+        return; // back to the setup screen; this view unmounts
+      } else if (action === 'reset') {
+        setTestFill(null);
         await onReset();
-        setAdminMsg({ ok: true, text: 'All scores cleared.' });
+        setAdminMsg({ ok: true, text: 'All scores cleared. Names kept.' });
       } else if (action === 'fill') {
         const existing: Partial<Record<KoLabel, KoResult>> = {};
         koRows.forEach(m => { if (m.games?.length) existing[m.label as KoLabel] = { games: m.games, teamA: m.team_a ?? null, teamB: m.team_b ?? null }; });
@@ -209,8 +235,8 @@ export function GroupsLive({
           koConfigOf(tournament),
           tournament.third_place,
         );
-        await onFillTest(fill);
-        setAdminMsg({ ok: true, text: 'Test scores filled. Reset before the real event.' });
+        setTestFill(fill);
+        setAdminMsg(null);
         setTab('knockout');
       } else {
         await onArchive();
@@ -239,6 +265,18 @@ export function GroupsLive({
           {remaining > 0 ? `${remaining} group games left` : top.first ? 'Finished' : 'Knockout'}
         </span>
       </div>
+
+      {testFill && (
+        <div className="rounded-xl p-3 border border-amber-400/50 bg-amber-500/10 flex items-center gap-3">
+          <p className="flex-1 text-xs text-amber-200">
+            <span className="font-bold">Test mode.</span> These scores are only on your screen and are never saved.
+          </p>
+          <button onClick={() => { setAdminMsg(null); setTab('knockout'); setConfirming('exit'); }}
+            className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-900 text-xs font-bold flex-shrink-0">
+            Exit test
+          </button>
+        </div>
+      )}
 
       {top.first && (
         <div className="rounded-xl p-4" style={{ background: 'color-mix(in srgb, var(--accent) 12%, transparent)', border: '1px solid var(--accent)' }}>
@@ -344,31 +382,54 @@ export function GroupsLive({
       )}
 
       {/* Admin tools live only on the last tab (Knockout), not under every stage. */}
-      {isAdmin && tab === 'knockout' && (
+      {isAdminUser && tab === 'knockout' && (
         <div className="mt-2 flex flex-col gap-2">
           {adminMsg && (
             <p className={`text-xs text-center ${adminMsg.ok ? 'text-emerald-300' : 'text-red-300'}`}>{adminMsg.text}</p>
           )}
 
-          {confirming ? (
+          {confirming === 'reset' || confirming === 'exit' ? (
             <div className="rounded-xl p-3 border text-sm"
-              style={{ borderColor: confirming === 'reset' ? 'rgb(239 68 68 / 0.6)' : confirming === 'fill' ? 'rgb(251 191 36 / 0.6)' : 'rgb(100 116 139)' }}>
+              style={{ borderColor: confirming === 'reset' ? 'rgb(239 68 68 / 0.6)' : 'rgb(251 191 36 / 0.6)' }}>
               <p className="text-slate-200 mb-3">
-                {confirming === 'reset' && (scoredCount > 0
-                  ? `Clear all ${scoredCount} scores? Teams and fixtures stay; the knockout goes back to TBD. This can't be undone.`
-                  : 'No scores are saved right now. Reset anyway? It clears anything left over and refreshes the screen.')}
-                {confirming === 'fill' && 'Fill every empty match with random test scores? Reset them before the real event.'}
-                {confirming === 'archive' && 'Finish this tournament and set up a new one? Its results are kept, just no longer shown here.'}
+                {confirming === 'exit'
+                  ? 'Leave test mode. Clear just the test scores, or the team names too and go back to setup?'
+                  : 'What should be cleared? Clearing names deletes this tournament and goes back to setup. This can\'t be undone.'}
+              </p>
+              <div className="flex flex-col gap-2">
+                <button disabled={busy} onClick={() => void runAdmin(confirming === 'exit' ? 'exit' : 'reset')}
+                  className="py-2 rounded-lg font-semibold text-white bg-amber-600 disabled:opacity-50">
+                  {busy ? 'Working…' : confirming === 'exit' ? 'Clear test scores' : `Clear scores only${scoredCount > 0 && !testFill ? ` (${scoredCount})` : ''}`}
+                </button>
+                <button disabled={busy} onClick={() => void runAdmin('discard')}
+                  className="py-2 rounded-lg font-semibold text-white bg-red-600 disabled:opacity-50">
+                  {busy ? 'Working…' : 'Clear names and scores'}
+                </button>
+                <button disabled={busy} onClick={() => setConfirming(null)}
+                  className="py-2 rounded-lg bg-white/[0.06] text-slate-300 font-semibold disabled:opacity-50">Cancel</button>
+              </div>
+            </div>
+          ) : confirming ? (
+            <div className="rounded-xl p-3 border text-sm"
+              style={{ borderColor: confirming === 'fill' ? 'rgb(251 191 36 / 0.6)' : 'rgb(100 116 139)' }}>
+              <p className="text-slate-200 mb-3">
+                {confirming === 'fill' && 'Try the format with random scores? They show only on your screen and are never saved.'}
+                {confirming === 'archive' && 'Finish the tournament? The winners are saved to the Winners board and a new tournament can be set up.'}
               </p>
               <div className="flex gap-2">
                 <button disabled={busy} onClick={() => setConfirming(null)}
                   className="flex-1 py-2 rounded-lg bg-white/[0.06] text-slate-300 font-semibold disabled:opacity-50">Cancel</button>
                 <button disabled={busy} onClick={() => void runAdmin(confirming)}
-                  className={`flex-1 py-2 rounded-lg font-semibold text-white disabled:opacity-50 ${confirming === 'reset' ? 'bg-red-600' : confirming === 'fill' ? 'bg-amber-600' : 'bg-slate-600'}`}>
-                  {busy ? 'Working…' : confirming === 'reset' ? 'Yes, reset' : confirming === 'fill' ? 'Yes, fill' : 'Yes, finish'}
+                  className={`flex-1 py-2 rounded-lg font-semibold text-white disabled:opacity-50 ${confirming === 'fill' ? 'bg-amber-600' : 'bg-slate-600'}`}>
+                  {busy ? 'Working…' : confirming === 'fill' ? 'Yes, fill' : 'Yes, finish'}
                 </button>
               </div>
             </div>
+          ) : testFill ? (
+            <button onClick={() => { setAdminMsg(null); setConfirming('exit'); }}
+              className="py-2.5 rounded-xl bg-amber-500 text-slate-900 text-sm font-bold">
+              Exit test
+            </button>
           ) : (
             <>
               {!top.first && (
@@ -379,17 +440,12 @@ export function GroupsLive({
               )}
               <button onClick={() => { setAdminMsg(null); setConfirming('reset'); }}
                 className="py-2.5 rounded-xl border border-red-500/50 text-red-300 text-sm font-semibold">
-                Reset all scores{scoredCount > 0 ? ` (${scoredCount} entered)` : ''}
+                Reset
               </button>
-              {top.first ? (
+              {top.first && (
                 <button onClick={() => { setAdminMsg(null); setConfirming('archive'); }}
                   className="py-2.5 rounded-xl btn-gradient text-white text-sm font-bold">
                   Finish tournament
-                </button>
-              ) : (
-                <button onClick={() => { setAdminMsg(null); setConfirming('archive'); }}
-                  className="py-1 text-xs text-slate-500 underline underline-offset-2">
-                  Abandon and start a new tournament
                 </button>
               )}
             </>
