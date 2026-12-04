@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Push notifications. Xcode/fastlane switch this to "production" for App Store builds. -->
+	<key>aps-environment</key>
+	<string>development</string>
+	<!-- Face ID passkeys for badmintonboys.net work in the app only with this
+	     (plus /.well-known/apple-app-site-association on the site). -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>webcredentials:badmintonboys.net</string>
+		<string>applinks:badmintonboys.net</string>
+	</array>
+</dict>
+</plist>

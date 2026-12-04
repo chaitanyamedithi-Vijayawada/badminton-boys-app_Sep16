@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { DEMO_MODE } from '../lib/supabase';
 import { getPushStatus, enablePush, onPushStatusChange, type PushStatus } from '../lib/notifications';
 import { nudgeFor } from '../lib/pushNudge';
+import { isNative } from '../lib/native';
 
 const DISMISS_KEY = 'cc-push-nudge-dismissed';
 
@@ -42,7 +43,8 @@ export default function PushNudge() {
     return () => { active = false; unsub(); };
   }, [myName, isLoggedIn]);
 
-  if (DEMO_MODE || !myName || !isLoggedIn) return null;
+  // The native app asks for push permission itself at login (nativePush.ts).
+  if (DEMO_MODE || isNative() || !myName || !isLoggedIn) return null;
   const kind = nudgeFor({ status, isIos: isIosDevice(), standalone: isStandalone(), dismissedAt, now: Date.now() });
   if (!kind) return null;
 
