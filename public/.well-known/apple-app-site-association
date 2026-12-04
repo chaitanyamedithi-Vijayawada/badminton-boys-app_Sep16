@@ -1,4 +1,4 @@
 {
-  "webcredentials": { "apps": ["APPLE_TEAM_ID.net.badmintonboys.courtcrew"] },
-  "applinks": { "details": [{ "appIDs": ["APPLE_TEAM_ID.net.badmintonboys.courtcrew"], "components": [{ "/": "/join/*" }] }] }
+  "webcredentials": { "apps": ["52F27P64DK.net.badmintonboys.courtcrew"] },
+  "applinks": { "details": [{ "appIDs": ["52F27P64DK.net.badmintonboys.courtcrew"], "components": [{ "/": "/join/*" }] }] }
 }

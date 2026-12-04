@@ -5,7 +5,7 @@ The iOS app is a Capacitor shell (`ios/`) that opens the live site
 passkeys. Web deploys reach the app immediately; only native changes need a new
 build. **Do not submit for App Store review until multi-club is done.**
 
-## 1. Apple Developer Program (you, once)
+## 1. Apple Developer Program ✅ (approved Dec 4, Individual)
 - Enroll at https://developer.apple.com/programs/enroll/ ($99 USD/yr). Approval: 1–2 days.
 - Note your **Team ID** (Membership details page, 10 characters).
 
@@ -21,9 +21,9 @@ build. **Do not submit for App Store review until multi-club is done.**
   `net.badmintonboys.courtcrew`. Same OneSignal app as web push, so every
   existing alert also reaches the iOS app.
 
-## 4. Tell Claude your Team ID
-Claude replaces `APPLE_TEAM_ID` in `public/.well-known/apple-app-site-association`
-(needed for Face ID passkeys inside the app) and deploys the `account` function.
+## 4. Team ID ✅
+Team ID `52F27P64DK` is set in the Xcode project and in
+`public/.well-known/apple-app-site-association`. The `account` function is deployed.
 
 ## 5. App Store Connect (you, ~15 min, https://appstoreconnect.apple.com)
 - My Apps → + → New App: iOS, name **CourtCrew**, bundle id above, SKU `courtcrew`.
