@@ -31,8 +31,8 @@ Tracking: **No.**
 - **Payments:** the app does not sell anything and processes no payments.
   Members pay their organiser outside the app (cash, bank transfer); organisers
   record those payments so the group can see balances. This is a ledger, like a
-  shared expense tracker, so no in-app purchase applies (guideline 3.1.1 does
-  not apply to recording real-world payments between people, 3.1.3(e)/3.1.5).
+  shared expense tracker, so in-app purchase does not apply (the money is for a
+  real-world service used outside the app, guideline 3.1.3(e)).
 - **Account deletion:** Profile (tap avatar) → Delete my account.
 - **Native features:** push notifications for session reminders and waitlist
   spots, Face ID login (passkeys), haptics, status-bar tap to top.
