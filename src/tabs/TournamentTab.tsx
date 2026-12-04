@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Trophy, Plus, Check } from 'lucide-react';
+import { Trophy, Check } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useTournament, type MatchRow } from '../hooks/useTournament';
 import TournamentWinners from '../components/TournamentWinners';
@@ -67,11 +67,10 @@ function LiveTournamentView() {
   // this session (same rule as the Match tab).
   const isAdmin = currentUser?.role === 'admin' || pinVerified;
   const {
-    tournament, teams, matches, loading, createTournament, createGroupsTournament, saveKnockoutResult,
+    tournament, teams, matches, loading, createGroupsTournament, saveKnockoutResult,
     clearKnockoutResult, archiveTournament, resetGroupsTournament, discardTournament, enterScore, startKnockout, resolveFinal, endTournament, renameTeam,
     resetScores, resetNames, resetKnockout, resetSemifinals, resetAllKeepNames,
   } = useTournament();
-  const [setupFormat, setSetupFormat] = useState<'groups' | 'round_robin'>('groups');
 
   if (loading) {
     return <div className="flex items-center justify-center h-64 text-slate-400 text-sm">Loading tournament…</div>;
@@ -87,24 +86,13 @@ function LiveTournamentView() {
         </div>
       );
     }
-    const fmtBtn = (on: boolean) =>
-      `flex-1 py-2.5 rounded-xl text-sm font-semibold border ${on ? 'btn-gradient text-white border-transparent' : 'text-slate-400 bg-white/[0.04] border-white/10'}`;
     return (
       <div className="flex flex-col gap-4 p-4 pb-24">
         <div className="flex items-center gap-2">
           <Trophy size={20} style={{ color: 'var(--accent)' }} />
           <h2 className="text-lg font-bold text-slate-100">New Tournament</h2>
         </div>
-        <div>
-          <p className="text-xs text-slate-400 mb-2">Format</p>
-          <div className="flex gap-2">
-            <button onClick={() => setSetupFormat('groups')} className={fmtBtn(setupFormat === 'groups')}>2 groups + knockout</button>
-            <button onClick={() => setSetupFormat('round_robin')} className={fmtBtn(setupFormat === 'round_robin')}>Round robin</button>
-          </div>
-        </div>
-        {setupFormat === 'groups'
-          ? <GroupsSetup onCreate={createGroupsTournament} />
-          : <TournamentSetup onCreate={createTournament} />}
+        <GroupsSetup onCreate={createGroupsTournament} />
       </div>
     );
   }
@@ -150,130 +138,6 @@ function LiveTournamentView() {
   );
 }
 
-// ── Setup (admin only, when no tournament active) ─────────────────────────────
-// Round-robin setup (rendered inside the New Tournament screen).
-function TournamentSetup({ onCreate }: { onCreate: ReturnType<typeof useTournament>['createTournament'] }) {
-  const [name, setName] = useState('Club Tournament');
-  const [teamCount, setTeamCount] = useState(8);
-  const [courtCount, setCourtCount] = useState(4);
-  const [withFinal, setWithFinal] = useState(true);
-  const [knockoutSize, setKnockoutSize] = useState<2 | 4>(4);
-  const [thirdPlace, setThirdPlace] = useState(false);
-  const [teamNames, setTeamNames] = useState<string[]>(Array.from({ length: 8 }, (_, i) => `Team ${i + 1}`));
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const setCount = (n: number) => {
-    setTeamCount(n);
-    setTeamNames(prev => {
-      const next = [...prev];
-      while (next.length < n) next.push(`Team ${next.length + 1}`);
-      next.length = n;
-      return next;
-    });
-  };
-
-  const matchesTotal = (teamCount * (teamCount - 1)) / 2;
-
-  const create = async () => {
-    if (teamNames.some(t => !t.trim())) { setErr('Every team needs a name'); return; }
-    setBusy(true); setErr(null);
-    try {
-      await onCreate({
-        name: name.trim() || 'Tournament',
-        teamNames: teamNames.map(t => t.trim()),
-        courtCount,
-        format: withFinal ? 'round_robin_final' : 'round_robin',
-        knockoutSize,
-        thirdPlace,
-      });
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Failed to create');
-    } finally { setBusy(false); }
-  };
-
-  const chip = (active: boolean): React.CSSProperties => ({
-    padding: '7px 14px', borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: 'pointer',
-    background: active ? 'var(--accent)' : 'rgba(255,255,255,0.05)',
-    color: active ? 'var(--accent-text)' : '#94a3b8',
-    border: active ? '1px solid var(--accent)' : '1px solid rgba(255,255,255,0.1)',
-  });
-
-  return (
-    <div className="flex flex-col gap-4">
-      <input
-        value={name}
-        onChange={e => setName(e.target.value)}
-        placeholder="Tournament name"
-        className="bg-white/[0.06] border border-violet-400/20 rounded-lg px-3 py-2.5 text-sm text-slate-100 outline-none"
-      />
-
-      <div>
-        <p className="text-xs text-slate-400 mb-2">Teams: {teamCount} · {matchesTotal} round-robin matches</p>
-        <div className="flex gap-1.5 flex-wrap">
-          {[4, 5, 6, 7, 8, 9, 10, 12, 14, 16].map(n => (
-            <button key={n} onClick={() => setCount(n)} style={chip(teamCount === n)}>{n}</button>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <p className="text-xs text-slate-400 mb-2">Courts</p>
-        <div className="flex gap-1.5 flex-wrap">
-          {[1, 2, 3, 4, 5, 6].map(n => (
-            <button key={n} onClick={() => setCourtCount(n)} style={chip(courtCount === n)}>{n}</button>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <p className="text-xs text-slate-400 mb-2">Finals</p>
-        <div className="flex gap-1.5 flex-wrap items-center">
-          <button onClick={() => setWithFinal(false)} style={chip(!withFinal)}>Round-robin only</button>
-          <button onClick={() => setWithFinal(true)} style={chip(withFinal)}>+ Knockout</button>
-        </div>
-        {withFinal && (
-          <div className="flex gap-1.5 flex-wrap mt-2 items-center">
-            <button onClick={() => setKnockoutSize(2)} style={chip(knockoutSize === 2)}>Top 2 (final)</button>
-            <button onClick={() => setKnockoutSize(4)} style={chip(knockoutSize === 4)}>Top 4 (semis)</button>
-            {knockoutSize === 4 && (
-              <button onClick={() => setThirdPlace(p => !p)} style={chip(thirdPlace)}>
-                {thirdPlace ? '✓ ' : ''}3rd-place match
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div>
-        <p className="text-xs text-slate-400 mb-2">Team names</p>
-        <div className="flex flex-col gap-1.5">
-          {teamNames.map((tn, i) => (
-            <input
-              key={i}
-              value={tn}
-              onChange={e => setTeamNames(prev => prev.map((v, idx) => idx === i ? e.target.value : v))}
-              className="bg-white/[0.06] border border-slate-700/60 rounded-lg px-3 py-2 text-sm text-slate-100 outline-none"
-            />
-          ))}
-        </div>
-      </div>
-
-      {err && <p className="text-xs text-orange-400">{err}</p>}
-
-      <button
-        onClick={create}
-        disabled={busy}
-        className="btn-gradient rounded-xl py-3 text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
-      >
-        <Plus size={16} />
-        {busy ? 'Creating…' : 'Create Tournament'}
-      </button>
-    </div>
-  );
-}
-
-// ── Live view (everyone) ──────────────────────────────────────────────────────
 function LiveTournament({
   teams, matches, isAdmin, tournamentName, hasKnockout, onEnterScore, onStartKnockout, onResolveFinal, onEnd, onRenameTeam, onResetScores, onResetNames, onResetKnockout, onResetSemifinals, onResetAllKeepNames, onArchive,
 }: {

@@ -8,7 +8,7 @@ import {
   type TournamentTeam,
   type KnockoutSize,
 } from '../lib/tournament';
-import { GROUP_SCHEDULE_2x6, KNOCKOUT_LAYOUT, COURTS as GK_COURTS, type Group, type KoPoints } from '../lib/groupsKnockout';
+import { groupSchedule, knockoutLayout, type Group, type KoPoints } from '../lib/groupsKnockout';
 
 export interface TournamentRow {
   id: string;
@@ -120,7 +120,9 @@ export function useTournament() {
   // works out who plays from the standings and earlier results.
   const createGroupsTournament = useCallback(async (opts: {
     name: string;
-    groups: Record<Group, string[]>;   // 6 team names per group, in seed order
+    groups: Record<Group, string[]>;   // team names per group, in seed order (B empty = one round robin)
+    courts: number;
+    koSize: number;                    // teams through to the knockout: 2, 4 or 8
     semiBestOf: number;
     finalBestOf: number;
     thirdPlace: boolean;
@@ -133,8 +135,8 @@ export function useTournament() {
     const { data: tRows, error: tErr } = await supabase
       .from('tournaments')
       .insert({
-        name: opts.name, format: 'groups_knockout', court_count: GK_COURTS,
-        knockout_size: 8, third_place: opts.thirdPlace, status: 'active',
+        name: opts.name, format: 'groups_knockout', court_count: opts.courts,
+        knockout_size: opts.koSize, third_place: opts.thirdPlace, status: 'active',
         semi_best_of: opts.semiBestOf, final_best_of: opts.finalBestOf, third_best_of: opts.thirdBestOf,
         ...(custom ? { knockout_points: opts.points } : {}),
       })
@@ -142,18 +144,21 @@ export function useTournament() {
     if (tErr || !tRows?.[0]) throw tErr ?? new Error('Create failed');
     const tid = tRows[0].id as string;
 
-    const teamInserts = (['A', 'B'] as Group[]).flatMap(g =>
+    const used = (['A', 'B'] as Group[]).filter(g => opts.groups[g].length > 0);
+    const teamInserts = used.flatMap(g =>
       opts.groups[g].map((name, i) => ({ tournament_id: tid, name, seed: i + 1, group_name: g })));
     const { data: teamRows, error: teamErr } = await supabase
       .from('tournament_teams').insert(teamInserts).select();
     if (teamErr || !teamRows) throw teamErr ?? new Error('Teams failed');
 
     const idOf = new Map((teamRows as TeamRow[]).map(r => [`${r.group_name}${r.seed}`, r.id]));
-    const groupInserts = GROUP_SCHEDULE_2x6.map(f => ({
+    const fixtures = groupSchedule(used.map(g => opts.groups[g].length), opts.courts);
+    const groupInserts = fixtures.map(f => ({
       tournament_id: tid, round: f.round, court: f.court, stage: 'group', group_name: f.group,
       team_a: idOf.get(`${f.group}${f.a}`), team_b: idOf.get(`${f.group}${f.b}`),
     }));
-    const koInserts = KNOCKOUT_LAYOUT
+    const lastRound = Math.max(0, ...fixtures.map(f => f.round));
+    const koInserts = knockoutLayout(used.length, opts.koSize, lastRound + 1, opts.courts)
       .filter(k => opts.thirdPlace || k.label !== 'THIRD')
       .map(k => ({ tournament_id: tid, round: k.round, court: k.court, stage: k.stage, label: k.label, team_a: null, team_b: null }));
     const { error: mErr } = await supabase.from('tournament_matches').insert([...groupInserts, ...koInserts]);

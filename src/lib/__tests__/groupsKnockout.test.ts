@@ -248,3 +248,75 @@ describe('knockout games to 15 and skipping unneeded games', () => {
     }
   });
 });
+
+// ── Flexible sizes ──────────────────────────────────────────────────────────
+import { planFor, groupSchedule, knockoutLayout, qualifiersPerGroup } from '../groupsKnockout';
+
+describe('planFor', () => {
+  it('picks the format from the team count', () => {
+    expect(planFor(4)).toEqual({ groupSizes: [4], koSize: 2 });
+    expect(planFor(5)).toEqual({ groupSizes: [5], koSize: 2 });
+    expect(planFor(6)).toEqual({ groupSizes: [6], koSize: 4 });
+    expect(planFor(9)).toEqual({ groupSizes: [5, 4], koSize: 4 });
+    expect(planFor(12)).toEqual({ groupSizes: [6, 6], koSize: 8 });
+    expect(planFor(16)).toEqual({ groupSizes: [8, 8], koSize: 8 });
+  });
+  it('splits the knockout spots across groups', () => {
+    expect(qualifiersPerGroup(8, 2)).toBe(4);
+    expect(qualifiersPerGroup(4, 1)).toBe(4);
+    expect(qualifiersPerGroup(4, 2)).toBe(2);
+  });
+});
+
+describe('groupSchedule', () => {
+  const check = (sizes: number[], courts: number) => {
+    const fx = groupSchedule(sizes, courts);
+    sizes.forEach((n, gi) => {
+      const g = (['A', 'B'] as const)[gi];
+      const pairs = new Set(fx.filter(f => f.group === g).map(f => [f.a, f.b].sort((x, y) => x - y).join('-')));
+      expect(pairs.size).toBe((n * (n - 1)) / 2);
+      expect(fx.filter(f => f.group === g).length).toBe((n * (n - 1)) / 2);
+    });
+    const rounds = new Set(fx.map(f => f.round));
+    for (const r of rounds) {
+      const inRound = fx.filter(f => f.round === r);
+      expect(inRound.length).toBeLessThanOrEqual(courts);
+      const seen = inRound.flatMap(f => [`${f.group}${f.a}`, `${f.group}${f.b}`]);
+      expect(new Set(seen).size).toBe(seen.length);
+    }
+  };
+  it('keeps the printed 12-team schedule on 5 courts', () => {
+    expect(groupSchedule([6, 6], 5)).toBe(GROUP_SCHEDULE_2x6);
+  });
+  it('makes a valid round robin for any size and court count', () => {
+    for (let n = 4; n <= 16; n++) for (const c of [1, 2, 3, 4, 5, 6]) check(planFor(n).groupSizes, c);
+  });
+});
+
+describe('knockoutLayout', () => {
+  it('sizes the bracket to the qualifiers', () => {
+    expect(knockoutLayout(2, 8).map(k => k.label)).toEqual(['QF1', 'QF2', 'QF3', 'QF4', 'SF1', 'SF2', 'FINAL', 'THIRD']);
+    expect(knockoutLayout(2, 4).map(k => k.label)).toEqual(['SF1', 'SF2', 'FINAL', 'THIRD']);
+    expect(knockoutLayout(1, 4)[0]).toMatchObject({ a: { seed: ['A', 1] }, b: { seed: ['A', 4] } });
+    expect(knockoutLayout(1, 2)[0]).toMatchObject({ label: 'FINAL', a: { seed: ['A', 1] }, b: { seed: ['A', 2] } });
+  });
+});
+
+describe('any size plays through to a champion', () => {
+  it('works for 4 to 16 teams', async () => {
+    const { simulateTestScores, resolveBracket, podium, groupStandings } = await import('../groupsKnockout');
+    for (let n = 4; n <= 16; n++) {
+      const plan = planFor(n);
+      const gs = (['A', 'B'] as const).slice(0, plan.groupSizes.length);
+      const teams = gs.flatMap((g, gi) => Array.from({ length: plan.groupSizes[gi] }, (_, i) => ({ id: `${g}${i + 1}`, name: `${g}${i + 1}`, group: g, seed: i + 1 })));
+      const fx = groupSchedule(plan.groupSizes, 3).map((f, i) => ({ id: `m${i}`, group: f.group, teamA: `${f.group}${f.a}`, teamB: `${f.group}${f.b}`, scoreA: null, scoreB: null }));
+      const cfg = { semi: 1, final: 3, third: 1, koSize: plan.koSize };
+      const fill = simulateTestScores(teams, fx, {}, cfg, true, () => 0.3);
+      const played = fx.map(m => { const g = fill.group.find(x => x.id === m.id)!; return { ...m, scoreA: g.scoreA, scoreB: g.scoreB }; });
+      const standings = { A: groupStandings(teams.filter(t => t.group === 'A'), played.filter(m => m.group === 'A')), B: groupStandings(teams.filter(t => t.group === 'B'), played.filter(m => m.group === 'B')) };
+      const results = Object.fromEntries(fill.knockout.map(k => [k.label, { games: k.games, teamA: k.teamA, teamB: k.teamB }]));
+      const top = podium(resolveBracket(standings, { A: true, B: true }, results, cfg, true));
+      expect(top.first, `n=${n}`).toBeTruthy();
+    }
+  });
+});

@@ -59,6 +59,83 @@ export const TEAMS_PER_GROUP = 6;
 export const COURTS = 5;
 export const QUALIFIERS_PER_GROUP = 4;
 
+// ── Flexible sizes ────────────────────────────────────────────────────────────
+// The app picks the format from the number of teams:
+//   4–5 teams: one round robin, top 2 play the final.
+//   6 teams:   one round robin, top 4 play semis, then a final.
+//   7–11:      two groups (uneven allowed, e.g. 5+4), top 2 of each to semis.
+//   12–16:     two groups, top 4 of each to quarterfinals.
+
+export const MIN_TEAMS = 4;
+export const MAX_TEAMS = 16;
+export type KoSize = 2 | 4 | 8;
+
+export interface FormatPlan {
+  groupSizes: number[];   // [n] for one round robin, [a, b] for two groups
+  koSize: KoSize;         // teams that reach the knockout
+}
+
+export function planFor(teams: number): FormatPlan {
+  const n = Math.max(MIN_TEAMS, Math.min(MAX_TEAMS, Math.round(teams)));
+  if (n <= 5) return { groupSizes: [n], koSize: 2 };
+  if (n === 6) return { groupSizes: [6], koSize: 4 };
+  const split = [Math.ceil(n / 2), Math.floor(n / 2)];
+  return { groupSizes: split, koSize: n >= 12 ? 8 : 4 };
+}
+
+/** Teams from each group that go through to the knockout. */
+export function qualifiersPerGroup(koSize: number, groupCount: number): number {
+  return Math.max(1, Math.round(koSize / Math.max(1, groupCount)));
+}
+
+/**
+ * Round-robin fixtures for each group, packed into rounds on the given number
+ * of courts. Nobody plays twice in a round. The club's printed 12-team,
+ * 5-court schedule is kept as is.
+ */
+export function groupSchedule(groupSizes: number[], courts: number): GroupFixture[] {
+  const c = Math.max(1, Math.round(courts));
+  if (groupSizes.length === 2 && groupSizes[0] === 6 && groupSizes[1] === 6 && c === COURTS) return GROUP_SCHEDULE_2x6;
+  const groups: Group[] = ['A', 'B'];
+  // Circle method per group; "rounds" of pairings, interleaved across groups.
+  const perGroup = groupSizes.map(size => {
+    const ids = Array.from({ length: size % 2 ? size + 1 : size }, (_, i) => i + 1); // size+1 = bye
+    const rounds: [number, number][][] = [];
+    const list = [...ids];
+    for (let r = 0; r < list.length - 1; r++) {
+      const pairs: [number, number][] = [];
+      for (let i = 0; i < list.length / 2; i++) {
+        const a = list[i], b = list[list.length - 1 - i];
+        if (a <= size && b <= size) pairs.push(r % 2 ? [b, a] : [a, b]);
+      }
+      rounds.push(pairs);
+      list.splice(1, 0, list.pop()!); // rotate all but the first
+    }
+    return rounds;
+  });
+  const pending: { group: Group; a: number; b: number }[] = [];
+  const maxRounds = Math.max(...perGroup.map(r => r.length));
+  for (let r = 0; r < maxRounds; r++) {
+    perGroup.forEach((rounds, gi) => (rounds[r] ?? []).forEach(([a, b]) => pending.push({ group: groups[gi], a, b })));
+  }
+  const out: GroupFixture[] = [];
+  let round = 0;
+  while (pending.length) {
+    round++;
+    const busy = new Set<string>();
+    let court = 0;
+    for (let i = 0; i < pending.length && court < c;) {
+      const m = pending[i];
+      const ka = `${m.group}${m.a}`, kb = `${m.group}${m.b}`;
+      if (busy.has(ka) || busy.has(kb)) { i++; continue; }
+      busy.add(ka); busy.add(kb);
+      out.push({ group: m.group, round, court: ++court, a: m.a, b: m.b });
+      pending.splice(i, 1);
+    }
+  }
+  return out;
+}
+
 // ── Knockout layout ───────────────────────────────────────────────────────────
 
 export type KoLabel = 'QF1' | 'QF2' | 'QF3' | 'QF4' | 'SF1' | 'SF2' | 'FINAL' | 'THIRD';
@@ -74,7 +151,7 @@ export interface KoSlotDef {
   b: { seed: [Group, number] } | { winnerOf: KoLabel } | { loserOf: KoLabel };
 }
 
-export const KNOCKOUT_LAYOUT: KoSlotDef[] = [
+const KNOCKOUT_2x8: KoSlotDef[] = [
   { label: 'QF1', stage: 'quarterfinal', round: 7, court: 1, a: { seed: ['A', 1] }, b: { seed: ['B', 3] } },
   { label: 'QF2', stage: 'quarterfinal', round: 7, court: 2, a: { seed: ['B', 1] }, b: { seed: ['A', 3] } },
   { label: 'QF3', stage: 'quarterfinal', round: 7, court: 3, a: { seed: ['A', 2] }, b: { seed: ['B', 4] } },
@@ -84,6 +161,40 @@ export const KNOCKOUT_LAYOUT: KoSlotDef[] = [
   { label: 'FINAL', stage: 'final', round: 9, court: 1, a: { winnerOf: 'SF1' }, b: { winnerOf: 'SF2' } },
   { label: 'THIRD', stage: 'third_place', round: 9, court: 2, a: { loserOf: 'SF1' }, b: { loserOf: 'SF2' } },
 ];
+
+/** The 12-team layout (2 groups, quarterfinals). */
+export const KNOCKOUT_LAYOUT: KoSlotDef[] = KNOCKOUT_2x8;
+
+/**
+ * Knockout matches for a format: one or two groups, and 2, 4 or 8 teams
+ * through. firstRound/courts only set the stored round and court numbers.
+ */
+export function knockoutLayout(groupCount: number, koSize: number, firstRound = 7, courts = COURTS): KoSlotDef[] {
+  const two = groupCount >= 2;
+  type Def = Omit<KoSlotDef, 'round' | 'court'>;
+  let defs: Def[][];
+  if (two && koSize >= 8) {
+    defs = [KNOCKOUT_2x8.filter(k => k.stage === 'quarterfinal'), KNOCKOUT_2x8.filter(k => k.stage === 'semifinal'), KNOCKOUT_2x8.filter(k => k.round === 9)];
+  } else if (koSize >= 4) {
+    const s1: Def = two
+      ? { label: 'SF1', stage: 'semifinal', a: { seed: ['A', 1] }, b: { seed: ['B', 2] } }
+      : { label: 'SF1', stage: 'semifinal', a: { seed: ['A', 1] }, b: { seed: ['A', 4] } };
+    const s2: Def = two
+      ? { label: 'SF2', stage: 'semifinal', a: { seed: ['B', 1] }, b: { seed: ['A', 2] } }
+      : { label: 'SF2', stage: 'semifinal', a: { seed: ['A', 2] }, b: { seed: ['A', 3] } };
+    defs = [[s1, s2], [
+      { label: 'FINAL', stage: 'final', a: { winnerOf: 'SF1' }, b: { winnerOf: 'SF2' } },
+      { label: 'THIRD', stage: 'third_place', a: { loserOf: 'SF1' }, b: { loserOf: 'SF2' } },
+    ]];
+  } else {
+    defs = [[
+      { label: 'FINAL', stage: 'final', a: { seed: ['A', 1] }, b: { seed: [two ? 'B' : 'A', two ? 1 : 2] } },
+      { label: 'THIRD', stage: 'third_place', a: { seed: [two ? 'A' : 'A', two ? 2 : 3] }, b: { seed: [two ? 'B' : 'A', two ? 2 : 4] } },
+    ]];
+  }
+  const c = Math.max(1, courts);
+  return defs.flatMap((stage, si) => stage.map((d, i) => ({ ...d, round: firstRound + si, court: (i % c) + 1 }) as KoSlotDef));
+}
 
 export function koTitle(label: KoLabel): string {
   if (label === 'FINAL') return 'Final';
@@ -266,16 +377,18 @@ export interface KoResolved {
 /** Points per game for each knockout stage. Missing = 21. */
 export interface KoPoints { quarter: number; semi: number; final: number; third: number }
 
-export interface BestOfConfig { semi: number; final: number; third: number; points?: Partial<KoPoints> | null }
+export interface BestOfConfig { semi: number; final: number; third: number; points?: Partial<KoPoints> | null; koSize?: number }
 
 /** Best-of and points settings stored on a tournament row (older rows have no points: 21 everywhere). */
 export function koConfigOf(t: {
   semi_best_of?: number | null; final_best_of?: number | null; third_best_of?: number | null;
-  knockout_points?: Partial<KoPoints> | null;
+  knockout_points?: Partial<KoPoints> | null; knockout_size?: number | null;
 }): BestOfConfig {
   return {
     semi: t.semi_best_of ?? 1, final: t.final_best_of ?? 3, third: t.third_best_of ?? 1,
     points: t.knockout_points ?? null,
+    // Older group tournaments saved 8 (quarterfinals); that stays the default.
+    koSize: t.knockout_size === 2 || t.knockout_size === 4 ? t.knockout_size : 8,
   };
 }
 
@@ -316,7 +429,7 @@ export function resolveBracket(
     return 'winnerOf' in src ? prev.winner : prev.loser;
   };
 
-  for (const def of KNOCKOUT_LAYOUT) {
+  for (const def of layoutOf(standings, cfg)) {
     if (def.label === 'THIRD' && !includeThird) continue;
     const bestOf = bestOfFor(def.stage, cfg);
     const points = koPointsFor(def.stage, cfg);
@@ -337,6 +450,12 @@ export function resolveBracket(
     });
   }
   return [...out.values()];
+}
+
+/** Knockout layout for a live tournament: group B present → two groups. */
+export function layoutOf(standings: Partial<Record<Group, GStanding[]>>, cfg: BestOfConfig): KoSlotDef[] {
+  const groups = standings.B?.length ? 2 : 1;
+  return knockoutLayout(groups, cfg.koSize ?? 8);
 }
 
 /** Final placings once decided: champion, runner-up, third. */
@@ -412,7 +531,7 @@ export function simulateTestScores(
   const complete: Record<Group, boolean> = { A: true, B: true };
   const results: Partial<Record<KoLabel, KoResult>> = { ...existingKo };
   // Walk the bracket in order; each pass can decide the next match's teams.
-  for (const def of KNOCKOUT_LAYOUT) {
+  for (const def of layoutOf(standings, cfg)) {
     if (def.label === 'THIRD' && !includeThird) continue;
     const slot = resolveBracket(standings, complete, results, cfg, includeThird).find(k => k.label === def.label);
     if (!slot?.teamA || !slot.teamB || slot.winner) continue;
