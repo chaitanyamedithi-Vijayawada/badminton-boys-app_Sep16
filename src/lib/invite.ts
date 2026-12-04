@@ -38,7 +38,7 @@ export function pendingInvite(): string | null {
 }
 
 export function savePendingInvite(code: string | null) {
-  try { code ? localStorage.setItem(KEY, code) : localStorage.removeItem(KEY); } catch { /* private mode */ }
+  try { if (code) localStorage.setItem(KEY, code); else localStorage.removeItem(KEY); } catch { /* private mode */ }
 }
 
 /** On start-up: keep a code from the address bar and tidy the address. */

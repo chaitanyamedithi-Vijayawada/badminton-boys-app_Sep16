@@ -71,6 +71,9 @@ function withClub<T>(rows: T, clubId: string): T {
   return (Array.isArray(rows) ? rows.map(add) : add(rows)) as T;
 }
 
+// The wrapper sits in front of supabase-js's generic query builders, whose
+// exact types differ per table; `any` here keeps it one small file.
+/* eslint-disable @typescript-eslint/no-explicit-any */
 type AnyBuilder = {
   select: (...a: any[]) => any;
   insert: (rows: any, opts?: any) => any;
@@ -114,3 +117,4 @@ export function installClubScope<C extends { from: (table: string) => any; funct
   }
   return client;
 }
+/* eslint-enable @typescript-eslint/no-explicit-any */
