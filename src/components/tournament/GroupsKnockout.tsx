@@ -108,7 +108,8 @@ export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTourn
         <div>
           <p className="text-xs text-slate-400 mb-1.5">3rd-place match</p>
           <div className="flex gap-1.5 flex-wrap">
-            <button onClick={() => setThirdPlace(p => !p)} style={chip(thirdPlace)}>{thirdPlace ? '✓ Play it' : 'Skip it'}</button>
+            <button onClick={() => setThirdPlace(false)} style={chip(!thirdPlace)}>Skip</button>
+            <button onClick={() => setThirdPlace(true)} style={chip(thirdPlace)}>Add</button>
             {thirdPlace && <BestOf value={thirdBestOf} set={setThirdBestOf} />}
             {thirdPlace && <Points value={points.third} set={setPts('third')} />}
           </div>
