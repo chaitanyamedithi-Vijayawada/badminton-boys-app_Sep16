@@ -1,8 +1,9 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
+import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import { readPlayDays, readTimeZone, wallClockNow, upcomingWeekKey, sessionLabel } from "../_shared/schedule.ts";
 
-const supabase = createClient(
+const service = createClient(
   Deno.env.get('SUPABASE_URL')!,
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
@@ -34,7 +35,9 @@ function computeWaitlist(attendees: Attendee[]): { accepted: Attendee[]; waitlis
   return { accepted: ordered.slice(0, acceptedCount), waitlisted: ordered.slice(acceptedCount) };
 }
 
-async function pushToPlayer(playerName: string, title: string, message: string) {
+// By player id: names repeat across clubs.
+async function pushToPlayer(playerId: string | undefined, playerName: string, title: string, message: string) {
+  if (!playerId) return;
   try {
     await fetch(SEND_NOTIFICATION_URL, {
       method: 'POST',
@@ -43,7 +46,7 @@ async function pushToPlayer(playerName: string, title: string, message: string) 
         headings: { en: title },
         contents: { en: message },
         kind: 'waitlist',
-        filters: [{ field: 'tag', key: 'player_name', relation: '=', value: playerName }],
+        filters: [{ field: 'tag', key: 'player_id', relation: '=', value: playerId }],
       }),
     });
   } catch (e) {
@@ -59,6 +62,21 @@ Deno.serve(async (req: Request) => {
   try { dryRun = (await req.json())?.dryRun === true; } catch { /* cron: empty body */ }
 
   try {
+    const clubs: Record<string, unknown> = {};
+    for (const clubId of await clubIdsFor(req)) {
+      clubs[clubId ?? 'default'] = await runForClub(clubClient(service, clubId), dryRun);
+    }
+    return new Response(JSON.stringify({ success: true, dryRun, clubs }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } });
+  } catch (err) {
+    return new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } });
+  }
+});
+
+// One club: its own play days, time zone, RSVPs and waitlist.
+async function runForClub(supabase: ClubClient, dryRun: boolean) {
+  {
     const { data: settingRows } = await supabase.from('settings').select('key, value');
     const settings: Record<string, string> = {};
     (settingRows ?? []).forEach((s: { key: string; value: string }) => { settings[s.key] = s.value; });
@@ -79,15 +97,17 @@ Deno.serve(async (req: Request) => {
       if (cancelled || locked) { results.push({ day, week, skipped: cancelled ? 'cancelled' : 'locked' }); continue; }
 
       const { data: rsvpRows } = await supabase
-        .from('rsvps').select('player_name, voted_at')
+        .from('rsvps').select('player_id, player_name, voted_at')
         .eq('week', week).eq('day', day).eq('status', 'going');
       const { data: guestRows } = await supabase
         .from('guests').select('brought_by, friends, created_at')
         .eq('week', week).eq('day', day);
 
       const tsByName: Record<string, string> = {};
-      const members: Attendee[] = (rsvpRows ?? []).map((r: { player_name: string; voted_at: string | null }) => {
+      const idByName: Record<string, string> = {};
+      const members: Attendee[] = (rsvpRows ?? []).map((r: { player_id: string | null; player_name: string; voted_at: string | null }) => {
         tsByName[r.player_name] = r.voted_at ?? '';
+        if (r.player_id) idByName[r.player_name] = r.player_id;
         return { name: r.player_name, isGuest: false, votedAt: r.voted_at ?? '' };
       });
       const guests: Attendee[] = [];
@@ -131,9 +151,9 @@ Deno.serve(async (req: Request) => {
 
       const label = sessionLabel(pd, playDays);
       await Promise.all([
-        ...promoted.map(n => pushToPlayer(n, "🏸 You're in!",
+        ...promoted.map(n => pushToPlayer(idByName[n], n, "🏸 You're in!",
           `A spot opened up — you're off the waitlist for ${label}'s session.`)),
-        ...demoted.map(n => pushToPlayer(n, '📋 Moved to the waitlist',
+        ...demoted.map(n => pushToPlayer(idByName[n], n, '📋 Moved to the waitlist',
           `${label}'s lineup changed and a court closed — you're back on the waitlist for now.`)),
       ]);
 
@@ -144,10 +164,6 @@ Deno.serve(async (req: Request) => {
       results.push({ day, week, promoted, demoted });
     }
 
-    return new Response(JSON.stringify({ success: true, dryRun, results }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } });
-  } catch (err) {
-    return new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } });
+    return results;
   }
-});
+}

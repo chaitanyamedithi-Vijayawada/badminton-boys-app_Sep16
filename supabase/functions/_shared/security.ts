@@ -191,7 +191,8 @@ export async function issueSession(playerId: string): Promise<{ session: IssuedS
 // ── Who is calling? ──────────────────────────────────────────────────────────
 export type Caller =
   | { kind: "service" }
-  | { kind: "player"; userId: string; playerId: string; playerName: string; isAdmin: boolean; adminUnlocked: boolean }
+  // clubId: the club this call is for (null before the clubs migration).
+  | { kind: "player"; userId: string; playerId: string; playerName: string; clubId: string | null; isAdmin: boolean; adminUnlocked: boolean }
   | { kind: "none" };
 
 function bearer(req: Request): string {
@@ -216,17 +217,37 @@ export async function getCaller(req: Request): Promise<Caller> {
   if (!token || token === ANON_KEY) return { kind: "none" };
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data.user) return { kind: "none" };
-  const { data: link } = await admin.from("player_auth").select("player_id").eq("user_id", data.user.id).maybeSingle();
+  // One login can be in several clubs: the app names the club it's showing
+  // in the X-Club-Id header. With a single club the header isn't needed.
+  const link = await clubLink(data.user.id, req.headers.get("x-club-id"));
   if (!link) return { kind: "none" };
   const { data: player } = await admin.from("players").select("name").eq("id", link.player_id).maybeSingle();
   if (!player) return { kind: "none" };
   const isAdmin = await isAdminPlayer(link.player_id);
   let adminUnlocked = false;
   if (isAdmin) {
-    const { data: unlock } = await admin.from("admin_unlocks").select("expires_at").eq("user_id", data.user.id).maybeSingle();
+    let q = admin.from("admin_unlocks").select("expires_at").eq("user_id", data.user.id);
+    if (link.club_id) q = q.eq("club_id", link.club_id);
+    const { data: unlock } = await q.maybeSingle();
     adminUnlocked = !!unlock && new Date(unlock.expires_at) > new Date();
   }
-  return { kind: "player", userId: data.user.id, playerId: link.player_id, playerName: player.name, isAdmin, adminUnlocked };
+  return {
+    kind: "player", userId: data.user.id, playerId: link.player_id, playerName: player.name,
+    clubId: link.club_id, isAdmin, adminUnlocked,
+  };
+}
+
+/** The caller's player row for the requested club (or their only club). */
+async function clubLink(userId: string, requested: string | null): Promise<{ player_id: string; club_id: string | null } | null> {
+  const { data, error } = await admin.from("player_auth").select("player_id, club_id").eq("user_id", userId);
+  if (error) {
+    // Before the clubs migration: one link per login, no club_id column.
+    const { data: one } = await admin.from("player_auth").select("player_id").eq("user_id", userId).maybeSingle();
+    return one ? { player_id: one.player_id, club_id: null } : null;
+  }
+  const rows = (data ?? []) as { player_id: string; club_id: string }[];
+  if (requested) return rows.find((r) => r.club_id === requested) ?? null;
+  return rows.length === 1 ? rows[0] : null;
 }
 
 // ── Admin PIN ────────────────────────────────────────────────────────────────

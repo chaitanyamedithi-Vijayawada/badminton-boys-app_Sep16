@@ -1,9 +1,10 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
+import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import { readTimeZone } from "../_shared/schedule.ts";
 import { readPaymentConfig, applyPaymentRules, splitEqually, PAYMENT_SETTING_KEYS } from "../_shared/payments.ts";
 
-const supabase = createClient(
+const service = createClient(
   Deno.env.get('SUPABASE_URL')!,
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 );
@@ -41,11 +42,28 @@ Deno.serve(async (req: Request) => {
   // Only the scheduled job (cron secret), other functions and unlocked admins.
   const refused = await refuseUnlessTrusted(req);
   if (refused) return refused;
+  try {
+    const clubs: Record<string, unknown> = {};
+    for (const clubId of await clubIdsFor(req)) {
+      clubs[clubId ?? 'default'] = await runForClub(clubClient(service, clubId));
+    }
+    return new Response(JSON.stringify({ success: true, clubs }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } });
+  } catch (err) {
+    return new Response(
+      JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } }
+    );
+  }
+});
+
+// One club's ended extra sessions, in that club's time zone.
+async function runForClub(supabase: ClubClient): Promise<string[] | string> {
   {
     const { data: tzRow } = await supabase.from('settings').select('value').eq('key', 'club_timezone').maybeSingle();
     PACIFIC_TZ = readTimeZone({ club_timezone: tzRow?.value ?? '' });
   }
-  try {
+  {
     const nowMs = Date.now();
 
     const { data: sessions, error: sessErr } = await supabase
@@ -56,7 +74,7 @@ Deno.serve(async (req: Request) => {
 
     if (sessErr) throw sessErr;
     if (!sessions?.length) {
-      return new Response(JSON.stringify({ message: 'No sessions to finalize' }), { status: 200 });
+      return 'No sessions to finalize';
     }
 
     const results: string[] = [];
@@ -233,6 +251,7 @@ Deno.serve(async (req: Request) => {
 
         const emailPayload = {
           type: 'session',
+          club_id: supabase.clubId,
           to: email,
           playerName: name,
           day: session.title,
@@ -263,15 +282,6 @@ Deno.serve(async (req: Request) => {
       results.push(`Session ${session.id} "${session.title}": ${hours}h × ${session.courts.length} court, deducted $${perPerson.toFixed(2)} from ${totalPeople} people`);
     }
 
-    return new Response(
-      JSON.stringify({ success: true, results }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
-
-  } catch (err) {
-    return new Response(
-      JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return results;
   }
-});
+}

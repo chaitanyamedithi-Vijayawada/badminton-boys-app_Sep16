@@ -25,7 +25,7 @@ async function playerOptedOut(body: Record<string, unknown>): Promise<boolean> {
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, X-Club-Id",
 };
 
 const OS_APP_ID = (Deno.env.get("ONESIGNAL_APP_ID") ?? "").trim();

@@ -39,7 +39,7 @@ import { getClub } from "../_shared/club.ts";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, X-Club-Id",
 };
 
 const RP_NAME = "CourtCrew";  // the app, shown by the phone when saving a passkey

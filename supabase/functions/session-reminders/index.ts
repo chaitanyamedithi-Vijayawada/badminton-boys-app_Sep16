@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
-import { clubClient, listClubIds, type ClubClient } from "../_shared/clubs.ts";
+import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import {
   readPlayDays, readTimeZone, wallClockNow, upcomingWeekKey, sessionDateForWeek,
   cutoffAt, wallToInstantMs, sessionLabel, formatClock, formatTimeRange, ymd,
@@ -75,7 +75,7 @@ Deno.serve(async (req: Request) => {
   try {
     const nowMs = Date.now();
     const clubs: Record<string, unknown> = {};
-    for (const clubId of await listClubIds(service)) {
+    for (const clubId of await clubIdsFor(req)) {
       clubs[clubId ?? 'default'] = await runForClub(clubClient(service, clubId), nowMs, dryRun);
     }
     return new Response(JSON.stringify({ success: true, dryRun, clubs }), {

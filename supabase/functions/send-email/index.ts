@@ -11,11 +11,12 @@ const supabase = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
 );
 
-async function isPlayerEmail(address: string): Promise<boolean> {
+async function isPlayerEmail(address: string, clubId: string | null): Promise<boolean> {
   const email = address.trim();
   if (!email || email.length > 254 || !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(email)) return false;
-  const { data, error } = await supabase
-    .from("players").select("id").ilike("email", email.replace(/[\\%_]/g, "\\$&")).limit(1);
+  let q = supabase.from("players").select("id").ilike("email", email.replace(/[\\%_]/g, "\\$&"));
+  if (clubId) q = q.eq("club_id", clubId);
+  const { data, error } = await q.limit(1);
   if (error) {
     console.error("send-email: player lookup failed", error.message);
     return false;
@@ -26,7 +27,7 @@ async function isPlayerEmail(address: string): Promise<boolean> {
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, X-Club-Id",
 };
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") ?? "";
@@ -548,7 +549,11 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const payload: EmailPayload = await req.json();
+    const payload: EmailPayload & { club_id?: string } = await req.json();
+    // The club this email is for: an admin's own club, or the club a server
+    // job names. Recipient, sender and wording all come from that club.
+    const clubId: string | null = caller.kind === "player" ? caller.clubId
+      : (typeof payload.club_id === "string" ? payload.club_id : null);
 
     if (!payload?.to) {
       return new Response(JSON.stringify({ error: "Missing 'to' address" }), {
@@ -557,7 +562,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    if (!(await isPlayerEmail(payload.to))) {
+    if (!(await isPlayerEmail(payload.to, clubId))) {
       console.warn("send-email: refused non-player recipient");
       return new Response(JSON.stringify({ error: "Recipient is not a club player" }), {
         status: 403,
@@ -565,7 +570,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    club = await getClub();
+    club = await getClub(clubId);
     if (!club.emailFrom) {
       return new Response(JSON.stringify({ error: "Club email sender not set (Admin tab → Club details)" }), {
         status: 500,
@@ -575,8 +580,9 @@ Deno.serve(async (req: Request) => {
 
     let subject = "";
     let html = "";
-    const { data: recipientRow } = await supabase
-      .from("settings").select("value").eq("key", "payment_recipient_email").maybeSingle();
+    let recipientQ = supabase.from("settings").select("value").eq("key", "payment_recipient_email");
+    if (clubId) recipientQ = recipientQ.eq("club_id", clubId);
+    const { data: recipientRow } = await recipientQ.maybeSingle();
     const recipientEmail: string = recipientRow?.value ?? "";
 
     if (payload.type === "session") {

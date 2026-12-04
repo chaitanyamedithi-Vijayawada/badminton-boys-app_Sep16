@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
+import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import {
   readPlayDays, readTimeZone, wallClockNow, lastEndedSessionDate, weekKeyForDate,
   sessionDateForWeek, sessionEndAt, sessionHours as playDayHours, ymd, wallToInstantMs,
@@ -24,7 +25,7 @@ import { readPaymentConfig, applyPaymentRules, allocateCents } from "../_shared/
 // POST {} (cron)                     → finalize any ended, not-yet-finalized day.
 // POST {"dryRun":true,"week","day"}  → compute WITHOUT writing (parity testing).
 
-const supabase = createClient(
+const service = createClient(
   Deno.env.get('SUPABASE_URL')!,
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
@@ -121,7 +122,7 @@ function computeWaitlist(attendees: Attendee[]) {
 
 interface DayResult { day: Day; [k: string]: unknown; }
 
-async function processDay(pd: PlayDay, settings: Record<string, string>, opts: { dryRun?: boolean; forceWeek?: string }): Promise<DayResult> {
+async function processDay(supabase: ClubClient, pd: PlayDay, settings: Record<string, string>, opts: { dryRun?: boolean; forceWeek?: string }): Promise<DayResult> {
   const day = pd.id;
   const tz = readTimeZone(settings);
   // The week of this play day's most recent session that has ended (mirrors
@@ -261,25 +262,34 @@ Deno.serve(async (req: Request) => {
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch { /* cron: empty body */ }
 
-  const { data: settingRows } = await supabase.from('settings').select('key, value');
-  const settings: Record<string, string> = {};
-  (settingRows ?? []).forEach((s: { key: string; value: string }) => { settings[s.key] = s.value; });
-
-  const playDays = readPlayDays(settings);
-
-  if (body?.dryRun) {
-    const days = body.day ? playDays.filter(p => p.id === body.day) : playDays;
-    const results: DayResult[] = [];
-    for (const d of days) results.push(await processDay(d, settings, { dryRun: true, forceWeek: body.week as string | undefined }));
-    return new Response(JSON.stringify({ dryRun: true, results }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  }
-
-  const results: DayResult[] = [];
+  // Each club has its own play days and time zone. A dry run can name one
+  // club (club_id); otherwise every club is checked.
+  const allowed = await clubIdsFor(req);
+  const clubIds = typeof body?.club_id === 'string' ? allowed.filter(c => c === body.club_id) : allowed;
+  const results: (DayResult & { club: string | null })[] = [];
   let anyFinalized = false;
-  for (const d of playDays) {
-    const r = await processDay(d, settings, {});
-    results.push(r);
-    if (r.finalized) anyFinalized = true;
+  for (const clubId of clubIds) {
+    const supabase = clubClient(service, clubId);
+    const { data: settingRows } = await supabase.from('settings').select('key, value');
+    const settings: Record<string, string> = {};
+    (settingRows ?? []).forEach((s: { key: string; value: string }) => { settings[s.key] = s.value; });
+    const playDays = readPlayDays(settings);
+
+    if (body?.dryRun) {
+      const days = body.day ? playDays.filter(p => p.id === body.day) : playDays;
+      for (const d of days) {
+        results.push({ club: clubId, ...await processDay(supabase, d, settings, { dryRun: true, forceWeek: body.week as string | undefined }) });
+      }
+      continue;
+    }
+    for (const d of playDays) {
+      const r = await processDay(supabase, d, settings, {});
+      results.push({ club: clubId, ...r });
+      if (r.finalized) anyFinalized = true;
+    }
+  }
+  if (body?.dryRun) {
+    return new Response(JSON.stringify({ dryRun: true, results }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
 
   // Fire the summary emails immediately after finalizing (don't wait for the

@@ -3,6 +3,7 @@
 // clubs and hands out a club-scoped client.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { scopeBuilder } from "./clubScope.ts";
+import { admin, getCaller } from "./security.ts";
 
 /** A client whose .from() stays inside one club (null = no clubs yet: unchanged). */
 export type ClubClient = Pick<SupabaseClient, "rpc" | "functions" | "storage" | "auth"> & {
@@ -44,4 +45,14 @@ export async function callerClubId(
   const clubs = (data ?? []).map((r: { club_id: string }) => r.club_id);
   if (typeof requested === "string" && requested) return clubs.includes(requested) ? requested : undefined;
   return clubs.length === 1 ? clubs[0] : undefined;
+}
+
+/**
+ * Clubs a trusted call may act on: every club for cron jobs and other
+ * functions, only their own club for an unlocked admin pressing a button.
+ */
+export async function clubIdsFor(req: Request): Promise<(string | null)[]> {
+  const caller = await getCaller(req);
+  if (caller.kind === "player") return [caller.clubId];
+  return listClubIds(admin);
 }
