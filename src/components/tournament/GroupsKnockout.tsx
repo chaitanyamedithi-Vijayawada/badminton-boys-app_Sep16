@@ -2,9 +2,13 @@ import { useMemo, useState } from 'react';
 import { Trophy, Plus, Check, X, Medal, Users } from 'lucide-react';
 import type { MatchRow, TeamRow, TournamentRow, useTournament } from '../../hooks/useTournament';
 import {
-  SAMPLE_TEAMS, TEAMS_PER_GROUP, QUALIFIERS_PER_GROUP, groupStandings, groupScoreProblem, seriesProblem, gamesNeeded, koConfigOf,
+  MIN_TEAMS, MAX_TEAMS, planFor, qualifiersPerGroup, groupSchedule, groupStandings, groupScoreProblem, seriesProblem, gamesNeeded, koConfigOf,
   resolveBracket, podium, koTitle, simulateTestScores, type TestFill, type Group, type GTeam, type GMatch, type KoLabel, type KoResult, type KoResolved, type KoPoints, type Game,
 } from '../../lib/groupsKnockout';
+
+function bracket0Stage(koSize: number): string {
+  return koSize >= 8 ? 'Quarterfinal' : koSize >= 4 ? 'Semifinal' : 'Final';
+}
 
 const GROUP_COLOR: Record<Group, string> = { A: '#60a5fa', B: '#f472b6' };
 const STAGE_COLOR: Record<string, string> = {
@@ -13,10 +17,51 @@ const STAGE_COLOR: Record<string, string> = {
 
 // ── Setup ─────────────────────────────────────────────────────────────────────
 
+/** One-paragraph description of the format the app picked. */
+export function formatSummary(groupSizes: number[], koSize: number, courts: number): string {
+  const total = groupSizes.reduce((a, b) => a + b, 0);
+  const rounds = new Set(groupSchedule(groupSizes, courts).map(f => f.round)).size;
+  const where = `${rounds} rounds on ${courts} court${courts === 1 ? '' : 's'}`;
+  const two = groupSizes.length === 2;
+  const q = qualifiersPerGroup(koSize, groupSizes.length);
+  const first = two
+    ? `${total} teams in 2 groups (${groupSizes[0]} + ${groupSizes[1]}), round robin in each group · ${where}`
+    : `${total} teams, one round robin (everyone plays everyone) · ${where}`;
+  const ko = koSize >= 8
+    ? `top ${q} of each group play quarterfinals (A1–B3, B1–A3, A2–B4, B2–A4), then semis and a final`
+    : koSize >= 4
+      ? two ? `top ${q} of each group play semis (A1–B2, B1–A2), then a final` : 'top 4 play semis (1–4, 2–3), then a final'
+      : two ? 'the two group winners play the final' : 'top 2 play the final';
+  return `${first} · group games to 21, no deuce · ${ko} · knockout games to 21 (win by 2, cap 30) or to 15 (win by 2, cap 21), set per stage below.`;
+}
+
+function Stepper({ label, value, min, max, set }: { label: string; value: number; min: number; max: number; set: (n: number) => void }) {
+  const btn = 'w-9 h-9 rounded-lg bg-white/[0.06] border border-white/10 text-slate-200 text-lg font-bold disabled:opacity-30';
+  return (
+    <div className="flex items-center justify-between">
+      <span className="text-sm text-slate-300">{label}</span>
+      <div className="flex items-center gap-3">
+        <button className={btn} disabled={value <= min} onClick={() => set(Math.max(min, value - 1))} aria-label={`Fewer ${label.toLowerCase()}`}>−</button>
+        <span className="w-6 text-center text-base font-bold text-slate-100">{value}</span>
+        <button className={btn} disabled={value >= max} onClick={() => set(Math.min(max, value + 1))} aria-label={`More ${label.toLowerCase()}`}>+</button>
+      </div>
+    </div>
+  );
+}
+
 export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTournament>['createGroupsTournament'] }) {
-  const blank = (g: Group) => Array.from({ length: TEAMS_PER_GROUP }, (_, i) => `${g}${i + 1}`);
   const [name, setName] = useState('Club Tournament');
-  const [groups, setGroups] = useState<Record<Group, string[]>>({ A: blank('A'), B: blank('B') });
+  const [teamCount, setTeamCount] = useState(12);
+  const [courts, setCourts] = useState(5);
+  const plan = planFor(teamCount);
+  const groupList: Group[] = plan.groupSizes.length === 2 ? ['A', 'B'] : ['A'];
+  const sizeOf = (g: Group) => plan.groupSizes[g === 'A' ? 0 : 1] ?? 0;
+  // Names typed so far, kept by slot (A1, A2, …) so changing the team count keeps them.
+  const [names, setNames] = useState<Record<string, string>>({});
+  const slot = (g: Group, i: number) => `${g}${i + 1}`;
+  const nameAt = (g: Group, i: number) => names[slot(g, i)] ?? slot(g, i);
+  const fillSample = () => setNames(Object.fromEntries(groupList.flatMap(g =>
+    Array.from({ length: sizeOf(g) }, (_, i) => [slot(g, i), groupList.length === 1 ? `Team ${i + 1}` : `Team ${g}${i + 1}`]))));
   const [semiBestOf, setSemiBestOf] = useState(1);
   const [finalBestOf, setFinalBestOf] = useState(3);
   const [thirdPlace, setThirdPlace] = useState(false);
@@ -34,6 +79,8 @@ export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTourn
   });
 
   const create = async () => {
+    const groups: Record<Group, string[]> = { A: [], B: [] };
+    groupList.forEach(g => { groups[g] = Array.from({ length: sizeOf(g) }, (_, i) => nameAt(g, i)); });
     const all = [...groups.A, ...groups.B].map(t => t.trim());
     if (all.some(t => !t)) { setErr('Every team needs a name'); return; }
     if (new Set(all.map(t => t.toLowerCase())).size !== all.length) { setErr('Team names must be different'); return; }
@@ -42,6 +89,7 @@ export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTourn
       await onCreate({
         name: name.trim() || 'Tournament',
         groups: { A: groups.A.map(t => t.trim()), B: groups.B.map(t => t.trim()) },
+        courts, koSize: plan.koSize,
         semiBestOf, finalBestOf, thirdPlace, thirdBestOf, points,
       });
     } catch (e) {
@@ -68,26 +116,29 @@ export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTourn
       <input value={name} onChange={e => setName(e.target.value)} placeholder="Tournament name"
         className="bg-white/[0.06] border border-violet-400/20 rounded-lg px-3 py-2.5 text-sm text-slate-100 outline-none" />
 
-      <div className="text-[11px] text-slate-400 bg-white/[0.03] border border-white/[0.06] rounded-lg p-2.5 leading-relaxed">
-        12 teams in 2 groups of 6 · 6 rounds on 5 courts · group games to 21, no deuce ·
-        top 4 of each group play cross-group quarterfinals (A1–B3, B1–A3, A2–B4, B2–A4), then semis and a final ·
-        knockout games to 21 (win by 2, cap 30) or to 15 (win by 2, cap 21), set per stage below.
+      <div className="flex flex-col gap-2">
+        <Stepper label="Teams" value={teamCount} min={MIN_TEAMS} max={MAX_TEAMS} set={setTeamCount} />
+        <Stepper label="Courts" value={courts} min={1} max={8} set={setCourts} />
       </div>
 
-      <button onClick={() => setGroups({ A: [...SAMPLE_TEAMS.A], B: [...SAMPLE_TEAMS.B] })}
+      <div className="text-[11px] text-slate-400 bg-white/[0.03] border border-white/[0.06] rounded-lg p-2.5 leading-relaxed">
+        {formatSummary(plan.groupSizes, plan.koSize, courts)}
+      </div>
+
+      <button onClick={fillSample}
         className="self-start text-xs font-semibold text-violet-200 bg-violet-900/30 border border-violet-500/30 rounded-lg px-3 py-1.5">
-        <Users size={12} className="inline mr-1" aria-hidden="true" />Fill this Saturday's teams
+        <Users size={12} className="inline mr-1" aria-hidden="true" />Fill sample team names
       </button>
 
-      {(['A', 'B'] as Group[]).map(g => (
+      {groupList.map(g => (
         <div key={g}>
-          <p className="text-xs font-bold mb-2" style={{ color: GROUP_COLOR[g] }}>Group {g}</p>
+          <p className="text-xs font-bold mb-2" style={{ color: GROUP_COLOR[g] }}>{groupList.length === 1 ? 'Teams' : `Group ${g}`}</p>
           <div className="flex flex-col gap-1.5">
-            {groups[g].map((tn, i) => (
+            {Array.from({ length: sizeOf(g) }, (_, i) => (
               <label key={i} className="flex items-center gap-2">
-                <span className="w-7 text-xs font-bold" style={{ color: GROUP_COLOR[g] }}>{g}{i + 1}</span>
-                <input value={tn}
-                  onChange={e => setGroups(prev => ({ ...prev, [g]: prev[g].map((v, idx) => idx === i ? e.target.value : v) }))}
+                <span className="w-7 text-xs font-bold" style={{ color: GROUP_COLOR[g] }}>{groupList.length === 1 ? i + 1 : `${g}${i + 1}`}</span>
+                <input value={nameAt(g, i)}
+                  onChange={e => setNames(prev => ({ ...prev, [slot(g, i)]: e.target.value }))}
                   className="flex-1 bg-white/[0.06] border border-slate-700/60 rounded-lg px-3 py-2 text-sm text-slate-100 outline-none" />
               </label>
             ))}
@@ -96,11 +147,15 @@ export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTourn
       ))}
 
       <div className="flex flex-col gap-2.5">
-        <div><p className="text-xs text-slate-400 mb-1.5">Quarterfinals (1 game)</p><Points value={points.quarter} set={setPts('quarter')} /></div>
-        <div>
-          <p className="text-xs text-slate-400 mb-1.5">Semifinals</p>
-          <div className="flex gap-1.5 flex-wrap"><BestOf value={semiBestOf} set={setSemiBestOf} /><Points value={points.semi} set={setPts('semi')} /></div>
-        </div>
+        {plan.koSize >= 8 && (
+          <div><p className="text-xs text-slate-400 mb-1.5">Quarterfinals (1 game)</p><Points value={points.quarter} set={setPts('quarter')} /></div>
+        )}
+        {plan.koSize >= 4 && (
+          <div>
+            <p className="text-xs text-slate-400 mb-1.5">Semifinals</p>
+            <div className="flex gap-1.5 flex-wrap"><BestOf value={semiBestOf} set={setSemiBestOf} /><Points value={points.semi} set={setPts('semi')} /></div>
+          </div>
+        )}
         <div>
           <p className="text-xs text-slate-400 mb-1.5">Final</p>
           <div className="flex gap-1.5 flex-wrap"><BestOf value={finalBestOf} set={setFinalBestOf} /><Points value={points.final} set={setPts('final')} /></div>
@@ -179,6 +234,10 @@ export function GroupsLive({
   }, [gTeams]);
 
   const groupMatches = matches.filter(m => m.stage === 'group');
+  const groupList: Group[] = gTeams.some(t => t.group === 'B') ? ['A', 'B'] : ['A'];
+  const qualifiers = qualifiersPerGroup(koConfigOf(tournament).koSize ?? 8, groupList.length);
+  const groupRounds = [...new Set(groupMatches.map(m => m.round))].sort((a, b) => a - b);
+  const firstKo = bracket0Stage(koConfigOf(tournament).koSize ?? 8);
   const koRows = matches.filter(m => m.label);
 
   const { standings, complete, remaining } = useMemo(() => {
@@ -295,17 +354,17 @@ export function GroupsLive({
         <button onClick={() => setTab('knockout')} className={tabBtn(tab === 'knockout')}>Knockout</button>
       </div>
 
-      {tab === 'groups' && (['A', 'B'] as Group[]).map(g => (
+      {tab === 'groups' && groupList.map(g => (
         <div key={g} className="rounded-xl overflow-hidden border border-white/10">
           <div className="px-3 py-2 text-xs font-bold flex justify-between" style={{ color: GROUP_COLOR[g], background: 'rgba(255,255,255,0.03)' }}>
-            <span>Group {g}</span>
-            <span className="text-slate-500 font-normal">{complete[g] ? 'Complete' : 'Top 4 go through'}</span>
+            <span>{groupList.length === 1 ? 'Table' : `Group ${g}`}</span>
+            <span className="text-slate-500 font-normal">{complete[g] ? 'Complete' : `Top ${qualifiers} go through`}</span>
           </div>
           <div className="grid grid-cols-[22px_1fr_22px_22px_22px_38px] gap-1 px-3 py-1.5 text-[10px] uppercase tracking-wider text-slate-500">
             <span>#</span><span>Team</span><span className="text-center">P</span><span className="text-center">W</span><span className="text-center">L</span><span className="text-right">+/−</span>
           </div>
           {standings[g].map(s => {
-            const through = s.rank <= QUALIFIERS_PER_GROUP;
+            const through = s.rank <= qualifiers;
             return (
               <div key={s.teamId}
                 className="grid grid-cols-[22px_1fr_22px_22px_22px_38px] gap-1 px-3 py-2 text-sm border-t border-white/[0.04] items-center"
@@ -329,9 +388,9 @@ export function GroupsLive({
         </div>
       ))}
 
-      {tab === 'schedule' && [1, 2, 3, 4, 5, 6].map(r => {
+      {tab === 'schedule' && groupRounds.map(r => {
         const ms = groupMatches.filter(m => m.round === r).sort((a, b) => a.court - b.court);
-        const resting = (['A', 'B'] as Group[]).flatMap(g => {
+        const resting = groupList.flatMap(g => {
           const playing = new Set(ms.filter(m => m.group_name === g).flatMap(m => [m.team_a, m.team_b]));
           return gTeams.filter(t => t.group === g && !playing.has(t.id)).map(t => `${g}${t.seed}`);
         });
@@ -356,7 +415,7 @@ export function GroupsLive({
         <div className="flex flex-col gap-4">
           {remaining > 0 && (
             <p className="text-xs text-slate-400 bg-white/[0.03] border border-white/[0.06] rounded-lg p-2.5">
-              Quarterfinal teams fill in automatically when each group's games are all scored.
+              {firstKo} teams fill in automatically when {groupList.length === 1 ? 'every game is' : "each group's games are all"} scored.
             </p>
           )}
           {(['quarterfinal', 'semifinal', 'final'] as const).map(stage => {

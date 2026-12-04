@@ -14,6 +14,7 @@ export interface CupTournament {
   final_best_of?: number | null;
   third_best_of?: number | null;
   knockout_points?: Partial<KoPoints> | null;
+  knockout_size?: number | null;
 }
 export interface CupTeam { id: string; name: string; seed: number | null; group_name?: string | null }
 export interface CupMatch {
