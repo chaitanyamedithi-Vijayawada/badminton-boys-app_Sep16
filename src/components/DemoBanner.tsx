@@ -10,7 +10,7 @@ export default function DemoBanner() {
 
   useEffect(() => {
     if (!DEMO_MODE) return;
-    const onBlocked = () => showToast('That needs a real club account, so it is off in the demo.');
+    const onBlocked = () => showToast('That needs a real group account, so it is off in the demo.');
     window.addEventListener(DEMO_BLOCKED_EVENT, onBlocked);
     return () => window.removeEventListener(DEMO_BLOCKED_EVENT, onBlocked);
   }, [showToast]);

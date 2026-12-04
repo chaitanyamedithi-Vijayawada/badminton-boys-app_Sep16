@@ -55,3 +55,4 @@ grant select (id, name, skill, email, role, created_at, emoji, archived, shirt_s
   on public.players to anon, authenticated;
 -- server-only tables as in prod (PR 1)
 revoke all on public.player_auth, public.admin_players, public.admin_unlocks from anon, authenticated;
+alter table public.transactions add column approved_by uuid, add column method text;  -- as prod (20261209000000)

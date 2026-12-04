@@ -75,7 +75,7 @@ export default function FundHolderCard() {
     // Negative means the club paid the outgoing holder instead.
     const handedOver = st.toHandOver < 0 ? -typed : typed;
     const lines = [
-      `Hand the club fund from ${holderName} to ${to}?`,
+      `Hand the group fund from ${holderName} to ${to}?`,
       '',
       handedOver >= 0
         ? `${holderName} hands ${money(handedOver)} to ${to}.`
@@ -164,7 +164,7 @@ export default function FundHolderCard() {
 
           {firstHandover && (
             <div>
-              <label className="text-[11px] text-slate-400 block mb-1">Club cash {holderName} held when the app's records began</label>
+              <label className="text-[11px] text-slate-400 block mb-1">Group cash {holderName} held when the app's records began</label>
               <input value={startCashText} onChange={e => setStartCashText(e.target.value)} inputMode="decimal" className={input} />
               <p className="text-[10px] text-slate-500 mt-1">Only needed for the first handover. Leave 0 if you don't know; you can change the final amount below.</p>
             </div>
@@ -183,7 +183,7 @@ export default function FundHolderCard() {
                 <Row label={st.since ? `Cash taken over (${new Date(st.since).toLocaleDateString()})` : 'Cash at the start'} value={money(st.startCash)} />
                 <Row label="+ Members paid in" value={money(st.moneyIn)} />
                 <Row label={`− ${holderName} paid for courts and supplies`} value={money(-st.holderSpent)} />
-                <Row label="= Club cash they should hold" value={money(st.cashHeld)} strong />
+                <Row label="= Group cash they should hold" value={money(st.cashHeld)} strong />
                 <Row
                   label={st.ownBalance < 0 ? `+ ${holderName} owes for their own play` : `− Credit on ${holderName}'s own wallet`}
                   value={money(Math.abs(st.ownBalance))}

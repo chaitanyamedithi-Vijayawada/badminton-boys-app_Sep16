@@ -1,13 +1,15 @@
 // @refresh reset
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useLiveTables } from '../lib/realtime';
+import { registerNativePush } from '../lib/nativePush';
 import { loginWithPasskey, prepareEnableAdminPasskey, unlockAdminWithPasskey, type PreparedPasskey } from '../lib/passkeys';
 import { loadBalanceMap } from '../lib/balances';
 import { fetchAllRows } from '../lib/fetchAll';
 import { supabase, DEMO_MODE } from '../lib/supabase';
 import { exitDemo } from '../lib/demo/mode';
 import type { Session } from '@supabase/supabase-js';
-import { adoptSession, authClient, currentSession, hasStoredSession, invokeFunction, signOut } from '../lib/auth';
+import { adoptSession, authClient, currentSession, hasStoredSession, invokeFunction, resolveClub, signOut } from '../lib/auth';
+import { getClubId, preferredClubId, type Membership } from '../lib/clubScope';
 import { COLORS, makeInitials, getUpcomingSessionWeekKey, getCompletedWeekKey, parseCourtSplit } from '../lib/constants';
 import { getPacificNow, isExtraSessionEnded, applyClubSchedule, getPlayDays, getPlayDay, defaultSessionHours } from '../lib/cutoff';
 import { sessionEndAt, sessionDateForWeek, sessionDateStringForWeek, formatTimeRange, type PlayDay } from '../lib/schedule';
@@ -16,6 +18,7 @@ import { readPaymentConfig, applyPaymentRules, splitEqually } from '../lib/payme
 import { notifySessionComplete, sendSessionEmail, registerPlayerForNotifications } from '../lib/notifications';
 import { computeWaitlist, type Attendee } from '../lib/waitlist';
 import { readAlertPrefs } from '../lib/alertPrefs';
+import { loadEmailMap, loadEmailMapByName } from '../lib/emails';
 import type {
   Player, Day, RsvpData, GuestData, GuestEntry, CourtData, AttendanceRecord,
   CompletedSession, Payment, PlayerTransfer, CourtPayment, MiscExpense,
@@ -57,6 +60,8 @@ interface AppContextValue {
 
   // Player PIN login
   isLoggedIn: boolean;
+  /** Clubs this login belongs to (null: logged out, demo, or no clubs yet). */
+  memberships: Membership[] | null;
   loginWithPin: (name: string, pin: string) => Promise<boolean>;
   loginWithFaceId: (prep: PreparedPasskey) => Promise<'ok' | 'cancelled' | 'failed' | 'none'>;
   setupPin: (name: string, pin: string, currentPin?: string) => Promise<void>;
@@ -262,6 +267,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // localStorage flag on its own no longer counts, so everyone signs in once
   // after this update.
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => hasStoredSession());
+  const [memberships, setMemberships] = useState<Membership[] | null>(null);
   // Set by the bootstrap effect below; reloads every table the app shows.
   const reloadAllRef = useRef<(() => Promise<void>) | null>(null);
   // Admin status comes from the server (admin_players), carried in the session.
@@ -367,6 +373,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (DEMO_MODE) { exitDemo(); return; }
     setMyName('');
     setIsLoggedIn(false);
+    setMemberships(null);
     setPinVerified(false);
     adminPinRef.current = '';
     localStorage.removeItem('lb_name');
@@ -395,12 +402,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const res = await supabase.from('players').select(`${cols}, pin_length`).order('name');
       return res.error ? await supabase.from('players').select(cols).order('name') : res;
     };
-    const full = await readPlayers('id, name, skill, email, role, has_pin, emoji, archived, shirt_size, avatar_url');
+    const full = await readPlayers('id, name, skill, role, has_pin, emoji, archived, shirt_size, avatar_url');
     let playerRows = full.data as unknown as PlayerRow[] | null;
+    if (!full.error && playerRows) {
+      // Emails come separately: your own, or your club's as an admin.
+      const emails = await loadEmailMap();
+      playerRows = playerRows.map(r => ({ ...r, email: emails[(r as { id: string }).id] ?? null }));
+    }
     if (full.error) {
-      // Logged out: only the login-screen columns are readable.
-      const basic = await readPlayers('id, name, has_pin, emoji, archived, avatar_url');
-      playerRows = ((basic.data ?? []) as unknown as PlayerRow[]).map(r => ({ ...r, skill: null }));
+      // Logged out: the names of the club this device used last (login_names),
+      // or none on a new device (it signs in by email). Before that function
+      // existed, anon could read the login-screen columns directly.
+      const club = preferredClubId();
+      const named = club ? await supabase.rpc('login_names', { p_club: club }) : null;
+      if (named && !named.error) {
+        playerRows = ((named.data ?? []) as unknown as PlayerRow[]).map(r => ({ ...r, skill: null }));
+      } else if (!club || named?.error) {
+        const basic = await readPlayers('id, name, has_pin, emoji, archived, avatar_url');
+        playerRows = ((basic.data ?? []) as unknown as PlayerRow[]).map(r => ({ ...r, skill: null }));
+      }
     }
     const balanceMap = await loadBalanceMap();
     const rows = playerRows ?? [];
@@ -445,7 +465,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (error) {
       const status = (error as { context?: Response }).context?.status;
       if (status === 401) showToast('Please log in again, then unlock admin mode.');
-      else if (status === 403) showToast('Only club admins can unlock admin mode.');
+      else if (status === 403) showToast('Only group admins can unlock admin mode.');
       else showToast('Could not check the PIN. Check your connection.');
       return false;
     }
@@ -1049,11 +1069,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (t.player_id != null) chargeMap[String(t.player_id)] = Math.abs(t.amount);
     });
 
-    const { data: freshEmails } = await supabase.from('players').select('name, email');
-    const emailMap: Record<string, string> = {};
-    (freshEmails ?? []).forEach((p: { name: string; email?: string | null }) => {
-      if (p.email) emailMap[p.name] = p.email;
-    });
+    const emailMap = await loadEmailMapByName(players);
 
     const sessionPlayers: string[] = cs.players ?? [];
     const sessionGuests: { name: string; brought_by?: string }[] = cs.guests ?? [];
@@ -1230,11 +1246,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
 
     // Get emails
-    const { data: freshEmails } = await supabase.from('players').select('name, email');
-    const emailMap: Record<string, string> = {};
-    (freshEmails ?? []).forEach((p: { name: string; email?: string | null }) => {
-      if (p.email) emailMap[p.name] = p.email;
-    });
+    const emailMap = await loadEmailMapByName(players);
 
     // Get going players from extra_session_rsvps
     const { data: rsvpRows } = await supabase
@@ -1443,6 +1455,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     bootstrapped.current = true;
 
     const loadAll = async () => {
+      // Pick the club first: every query below is kept inside it.
+      // Your name in this club comes from your membership, not the device.
+      const ms = await resolveClub();
+      setMemberships(ms);
+      const mine = ms?.find(m => m.club_id === getClubId());
+      if (mine) setMyName(mine.player_name);
       await Promise.all([
         loadPlayers(),
         loadSettings(),
@@ -1505,6 +1523,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!myName || !dataReady) return;
     registerPlayerForNotifications(myName, adminNames);
+    registerNativePush(myName);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myName, dataReady, adminKey]);
 
@@ -1538,7 +1557,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [myName, players, settings, sessionAdminName]);
 
   const value: AppContextValue = {
-    myName, setMyName, currentUser, adminNames,
+    myName, setMyName, currentUser, adminNames, memberships,
     activeTab, setActiveTab,
     hiddenTabs, toggleTabVisibility,
     showNamePicker, setShowNamePicker,

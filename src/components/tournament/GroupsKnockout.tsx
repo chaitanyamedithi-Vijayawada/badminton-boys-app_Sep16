@@ -50,7 +50,7 @@ function Stepper({ label, value, min, max, set }: { label: string; value: number
 }
 
 export function GroupsSetup({ onCreate }: { onCreate: ReturnType<typeof useTournament>['createGroupsTournament'] }) {
-  const [name, setName] = useState('Club Tournament');
+  const [name, setName] = useState('Group Tournament');
   const [teamCount, setTeamCount] = useState(12);
   const [courts, setCourts] = useState(5);
   const plan = planFor(teamCount);

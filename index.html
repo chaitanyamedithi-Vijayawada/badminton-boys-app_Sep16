@@ -40,6 +40,8 @@
       // visitor's device is never tagged as a club member.
       var CC_DEMO = false;
       try { CC_DEMO = localStorage.getItem("cc-demo") === "1"; } catch (e) {}
+      // The iOS/Android app uses native push (src/lib/nativePush.ts), not web push.
+      try { if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) CC_DEMO = true; } catch (e) {}
       if (!CC_DEMO) {
         var os = document.createElement("script");
         os.src = "https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js";

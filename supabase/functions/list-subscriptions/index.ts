@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
+import { clubClient, clubIdsFor } from "../_shared/clubs.ts";
 
 const supabase = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -60,19 +61,32 @@ Deno.serve(async (req: Request) => {
   try {
     if (!OS_API_KEY || !OS_APP_ID) return new Response(JSON.stringify({ error: 'push not set up: ONESIGNAL_APP_ID and ONESIGNAL_REST_API_KEY are required' }), { status: 500 });
 
-    const { data: players } = await supabase
-      .from('players')
-      .select('name')
-      .or('archived.is.null,archived.eq.false');
-
-    const all = (players ?? []).map((p: { name: string }) => p.name).sort((a: string, b: string) => a.localeCompare(b));
+    // An admin sees their own club; a server call sees every club.
+    type P = { id: string; name: string };
+    const found: P[] = [];
+    for (const clubId of await clubIdsFor(req)) {
+      const { data } = await clubClient(supabase, clubId).from('players')
+        .select('id, name').or('archived.is.null,archived.eq.false');
+      found.push(...((data ?? []) as P[]));
+    }
+    // Devices on the new app use the login id as their push id; older ones the name.
+    const { data: links } = await supabase.from('player_auth').select('player_id, user_id')
+      .in('player_id', found.map(p => p.id));
+    const loginOf = new Map((links ?? []).map((l: { player_id: string; user_id: string }) => [l.player_id, l.user_id]));
+    const idOfName = new Map(found.map(p => [p.name, p.id]));
+    const stateOf = async (name: string) => {
+      const login = loginOf.get(idOfName.get(name) ?? '');
+      const byLogin = login ? await pushState(login) : 'none';
+      return byLogin === 'none' ? pushState(name) : byLogin;
+    };
+    const all = found.map(p => p.name).sort((a: string, b: string) => a.localeCompare(b));
     const subscribed: string[] = [];
     const expiredOnly: string[] = [];
     const neverRegistered: string[] = [];
     // A few at a time to stay well inside OneSignal's rate limits.
     for (let i = 0; i < all.length; i += 5) {
       const batch = all.slice(i, i + 5);
-      const states = await Promise.all(batch.map(pushState));
+      const states = await Promise.all(batch.map(stateOf));
       batch.forEach((name: string, j: number) => {
         if (states[j] === 'reachable') subscribed.push(name);
         else if (states[j] === 'expired') expiredOnly.push(name);

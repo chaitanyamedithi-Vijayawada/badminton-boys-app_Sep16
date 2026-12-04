@@ -18,6 +18,7 @@ import HomeTab from './tabs/HomeTab';
 // precaches the chunks in the background for offline use.
 // The login screen is only needed by players who aren't signed in yet.
 const NamePicker = lazy(() => import('./components/NamePicker'));
+const ClubJoinSheet = lazy(() => import('./components/clubs/ClubJoinSheet'));
 const PlayersTab = lazy(() => import('./tabs/PlayersTab'));
 const FeesTab = lazy(() => import('./tabs/FeesTab'));
 const AdminTab = lazy(() => import('./tabs/AdminTab'));
@@ -134,6 +135,7 @@ function AppInner() {
           {splashDone && <WelcomeBack />}
           <RegularSessionAutoFinalizer />
           {showNamePicker && <Suspense fallback={null}><NamePicker /></Suspense>}
+          {splashDone && !showNamePicker && <Suspense fallback={null}><ClubJoinSheet /></Suspense>}
         </div>
       </div>
     </>

@@ -42,3 +42,10 @@ verify_jwt = true
 
 [functions.waitlist-notify]
 verify_jwt = true
+
+# Email-code sign-in (step 4b). Called logged out, so no JWT check.
+[functions.account-auth]
+verify_jwt = false
+
+[functions.account]
+verify_jwt = false

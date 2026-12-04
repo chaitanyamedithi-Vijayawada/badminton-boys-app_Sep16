@@ -6,6 +6,8 @@ import { registerSW } from 'virtual:pwa-register';
 import { initMonitoring } from './lib/monitoring';
 import { applyTheme, getSavedTheme } from './lib/constants';
 import { installBottomGapFix } from './lib/bottomGap';
+import { captureInviteFromLocation } from './lib/invite';
+import { installNativeShell, isNative } from './lib/native';
 
 // Set theme colours before React's first paint (no colour flash at launch).
 try { applyTheme(getSavedTheme()); } catch { /* storage blocked: CSS defaults */ }
@@ -15,6 +17,9 @@ initMonitoring();
 
 // Stop iPhones adding a second home-indicator gap under the bottom bar (iOS 26).
 try { installBottomGapFix(); } catch { /* never block startup */ }
+
+// A /join/<code> invite link: keep the code until the person is signed in.
+try { captureInviteFromLocation(); } catch { /* never block startup */ }
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean }> {
   state = { hasError: false };
@@ -70,7 +75,8 @@ function showUpdateBanner() {
   });
 }
 
-if ('serviceWorker' in navigator) {
+// The native app loads the live site; a service worker there only adds stale-cache risk.
+if ('serviceWorker' in navigator && !isNative()) {
   updateSW = registerSW({
     // autoUpdate applies new versions automatically when the app is (re)opened,
     // with no popup. onNeedRefresh only fires in prompt mode; it's kept wired so
@@ -82,6 +88,9 @@ if ('serviceWorker' in navigator) {
     },
   });
 }
+
+// Native app (Capacitor): status-bar tap to top, status bar style, external links.
+try { installNativeShell(); } catch { /* never block startup */ }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

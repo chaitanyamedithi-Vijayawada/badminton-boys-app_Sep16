@@ -3,7 +3,8 @@ create or replace procedure public._t(phase text, label text, who text, expect t
 declare n bigint; outcome text; uid text;
 begin
   uid := case who when 'alice' then '00000000-0000-0000-0000-0000000000a1' when 'casey' then '00000000-0000-0000-0000-0000000000c1'
-                  when 'erin' then '00000000-0000-0000-0000-0000000000e1' else '' end;
+                  when 'erin' then '00000000-0000-0000-0000-0000000000e1'
+                  when 'zed' then '00000000-0000-0000-0000-0000000000f1' when 'zoe' then '00000000-0000-0000-0000-0000000000f2' else '' end;
   begin
     perform set_config('role', case when who = 'anon' then 'anon' else 'authenticated' end, true);
     perform set_config('request.jwt.claim.sub', uid, true);
