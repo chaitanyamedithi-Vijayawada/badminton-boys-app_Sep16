@@ -114,6 +114,43 @@ function VotingLockToggle({ day }: { day: Day }) {
 
 // Admin control for the minimum balance a player must hold to vote Going or
 // add a guest. Stored in settings.min_vote_balance (default 30); 0 disables it.
+// What the club pays for one court for one hour (settings.court_rate). Session
+// charges, the Home cost estimate and court-hours value all read this.
+function CourtPriceConfig() {
+  const { settings, loadSettings, showToast, verifyAdminPin } = useApp();
+  const [val, setVal] = useState<string>(settings.court_rate ?? '');
+  useEffect(() => { setVal(settings.court_rate ?? ''); }, [settings]);
+
+  const save = async () => {
+    const n = parseFloat(val);
+    if (isNaN(n) || n <= 0 || n > 1000) { showToast('Enter the price for one court for one hour'); return; }
+    if (!verifyAdminPin()) return;
+    if (!window.confirm(`Set the court price to $${n.toFixed(2)} per court per hour?\n\nSessions finished from now on are charged at this price. Past charges stay as they are.`)) return;
+    await supabase.from('settings').upsert({ key: 'court_rate', value: String(n) }, { onConflict: 'key' });
+    await loadSettings();
+    showToast(`Court price set to $${n.toFixed(2)} an hour`);
+  };
+
+  return (
+    <div className="neon-card card-amber mb-4">
+      <div className="text-sm font-medium text-slate-200">Court price per hour</div>
+      <div className="text-[11px] text-slate-500 mt-0.5 mb-2">
+        What your venue charges for one court for one hour. Used for session charges from now on; past charges don't change.
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="text-slate-400 text-sm">$</span>
+        <input
+          type="number" min="0" step="0.01" inputMode="decimal" value={val}
+          onChange={e => setVal(e.target.value)}
+          className="w-24 bg-slate-900/60 border border-slate-700/50 rounded-lg px-2 py-1 text-sm text-slate-100 focus:outline-none"
+        />
+        <span className="text-slate-500 text-xs">per court, per hour</span>
+        <button onClick={save} className="ml-auto text-xs font-semibold text-violet-300 bg-slate-800/60 border border-slate-700/40 rounded-lg px-3 py-1.5">Save</button>
+      </div>
+    </div>
+  );
+}
+
 function MinVoteBalanceConfig() {
   const { settings, loadSettings, showToast, verifyAdminPin } = useApp();
   const [val, setVal] = useState<string>(settings['min_vote_balance'] ?? '30');
@@ -1015,6 +1052,9 @@ export default function AdminTab() {
       readyToFinalize.push({ day: d, label: getSessionLabel(d) });
     }
   });
+  const lowRuleForSummary = lowBalanceRule(settings);
+  const lowPlayersCount = players.filter(p => !p.archived && isLowBalance(p, lowRuleForSummary)).length;
+  const balanceSummary = lowPlayersCount === 0 ? 'Nobody is running low' : `${lowPlayersCount} running low`;
   const notCompleted = playDays.map(pd => pd.id).filter(day =>
     !completedSessions.some(s => s.week === getCompletedWeekKey(day) && s.day === day));
   const pendingExtra = extraSessions.filter(s => isExtraSessionEnded(s.session_date, s.end_time) && !s.auto_deducted && !s.cancelled);
@@ -1185,11 +1225,16 @@ export default function AdminTab() {
 
       {section === 'money' && (
         <div className="fl-tab-in">
-          <AllBalances />
           <PendingTransfers view="history" />
+          <Fold title="Player balances" summary={balanceSummary}>
+            <AllBalances />
+          </Fold>
           <SetupHeading />
           <Fold title="Fund holder" summary={settings.fund_manager ? `${settings.fund_manager} · hand over when they step down` : 'Nobody yet'}>
             <FundHolderCard />
+          </Fold>
+          <Fold title="Court price" summary={settings.court_rate ? `$${Number(settings.court_rate).toFixed(2)} per court per hour` : 'Not set'}>
+            <CourtPriceConfig />
           </Fold>
           <Fold title="Balance rules" summary="Low-balance reminders, minimum balance to vote">
             <div className="neon-card card-amber mb-4">
