@@ -53,3 +53,13 @@ describe('club scope', () => {
     expect(pickClub([], 'b')).toBeNull();
   });
 });
+
+describe('server copy', () => {
+  it('supabase/functions/_shared/clubScope.ts is identical to src/lib/clubScope.ts', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const root = resolve(__dirname, '../../..');
+    expect(readFileSync(resolve(root, 'supabase/functions/_shared/clubScope.ts'), 'utf8'))
+      .toBe(readFileSync(resolve(root, 'src/lib/clubScope.ts'), 'utf8'));
+  });
+});
