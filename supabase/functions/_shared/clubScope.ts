@@ -91,9 +91,25 @@ export function scopeBuilder<B extends AnyBuilder>(builder: B, table: string, cl
   return scoped;
 }
 
-/** Make client.from() club-scoped for good. Call once on the real client. */
-export function installClubScope<C extends { from: (table: string) => any }>(client: C): C {
+/** Headers that tell a server function which club a call is for. */
+export function clubHeaders(clubId: string | null = current): Record<string, string> {
+  return clubId ? { 'X-Club-Id': clubId } : {};
+}
+
+type Invoke = (name: string, opts?: { headers?: Record<string, string>; [k: string]: unknown }) => any;
+
+/**
+ * Make client.from() club-scoped for good, and send the club with every
+ * functions.invoke(). Call once on the real client.
+ */
+export function installClubScope<C extends { from: (table: string) => any; functions?: { invoke: Invoke } }>(client: C): C {
   const original = client.from.bind(client);
   client.from = ((table: string) => scopeBuilder(original(table), table)) as C['from'];
+  const fns = client.functions;
+  if (fns) {
+    const invoke = fns.invoke.bind(fns);
+    fns.invoke = ((name: string, opts: { headers?: Record<string, string> } = {}) =>
+      invoke(name, { ...opts, headers: { ...clubHeaders(), ...opts.headers } })) as Invoke;
+  }
   return client;
 }

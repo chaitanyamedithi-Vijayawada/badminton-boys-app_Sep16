@@ -3,7 +3,7 @@
 // client (./supabase), so database calls and function calls both carry it.
 import type { Session } from '@supabase/supabase-js';
 import { supabase, DEMO_MODE } from './supabase';
-import { pickClub, preferredClubId, setClubId, type Membership } from './clubScope';
+import { getClubId, pickClub, preferredClubId, setClubId, type Membership } from './clubScope';
 
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
@@ -32,10 +32,12 @@ export async function currentSession(): Promise<Session | null> {
 /** Headers for calling an edge function as the logged-in player. */
 export async function functionHeaders(): Promise<Record<string, string>> {
   const session = await currentSession();
+  const club = getClubId();
   return {
     'Content-Type': 'application/json',
     'Authorization': `Bearer ${session?.access_token ?? supabaseAnonKey}`,
     'apikey': supabaseAnonKey,
+    ...(club ? { 'X-Club-Id': club } : {}),
   };
 }
 
@@ -43,6 +45,7 @@ export async function functionHeaders(): Promise<Record<string, string>> {
 export function invokeFunction<T = unknown>(name: string, body: Record<string, unknown>) {
   return authClient.functions.invoke<T>(name, { body });
 }
+// (functions.invoke itself adds X-Club-Id: see installClubScope.)
 
 export async function signOut() {
   await authClient.auth.signOut({ scope: 'local' }).catch(() => {});
