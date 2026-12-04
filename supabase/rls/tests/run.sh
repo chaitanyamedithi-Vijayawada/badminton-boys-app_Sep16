@@ -23,6 +23,13 @@ $P -f $T/07_club_isolation.sql
 $P -f $R/migrations/20261214000000_player_ids.sql -f $R/migrations/20261214000000_player_ids.sql   # re-runnable
 run_phase player_ids e_b
 PGOPTIONS='-c cc.phase=xclub_ids' $P -f $T/07_club_isolation.sql
+$P -f $R/migrations/20261215000000_private_money_emails.sql -f $R/migrations/20261215000000_private_money_emails.sql   # re-runnable
+# Step 3d on purpose: admins read emails through club_player_emails(), not the table.
+$P -c "alter table public._cases add column if not exists e_private text" -c "update public._cases set e_private = case when n = 41 then 'blocked' else e_b end"
+run_phase private e_private
+PGOPTIONS='-c cc.phase=xclub_private' $P -f $T/07_club_isolation.sql
+$P -f $R/rls/private_undo.sql
+run_phase private_undo e_b
 $P -f $R/rls/player_ids_undo.sql
 run_phase player_ids_undo e_b
 $P -f $R/rls/club_rules_undo.sql

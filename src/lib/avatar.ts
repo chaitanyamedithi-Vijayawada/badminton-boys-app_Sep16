@@ -4,6 +4,7 @@
 // rather than drifting copies.
 
 import { supabase } from './supabase';
+import { getClubId } from './clubScope';
 
 /** Cover-crop an image to a square and scale it down to maxDim px, as JPEG. */
 export function resizeImage(file: File, maxDim = 256): Promise<Blob> {
@@ -41,6 +42,18 @@ export function avatarPathFor(playerName: string): string {
   return `${safe}.jpg`;
 }
 
+/**
+ * Where a player's photo is stored: <club id>/<player id>.jpg, so players
+ * with the same name in two clubs never share a file. Before clubs existed
+ * (no current club) it's the old <name>.jpg.
+ */
+async function storagePathFor(playerName: string): Promise<string> {
+  const club = getClubId();
+  if (!club) return avatarPathFor(playerName);
+  const { data } = await supabase.from('players').select('id').eq('name', playerName).maybeSingle();
+  return data?.id ? `${club}/${data.id}.jpg` : avatarPathFor(playerName);
+}
+
 /** Basic client-side guardrails before we hand a file to the resizer. */
 export function validateAvatarFile(file: File): string | null {
   if (!file.type.startsWith('image/')) return 'Please choose an image file';
@@ -56,7 +69,7 @@ export async function uploadAvatarFor(playerName: string, file: File): Promise<v
   const invalid = validateAvatarFile(file);
   if (invalid) throw new Error(invalid);
 
-  const path = avatarPathFor(playerName);
+  const path = await storagePathFor(playerName);
   const blob = await resizeImage(file, 256);
 
   const { error: upErr } = await supabase.storage
@@ -77,7 +90,8 @@ export async function uploadAvatarFor(playerName: string, file: File): Promise<v
 
 /** Remove a player's avatar from storage and clear it on their row. */
 export async function removeAvatarFor(playerName: string): Promise<void> {
-  await supabase.storage.from('avatars').remove([avatarPathFor(playerName)]);
+  const paths = Array.from(new Set([await storagePathFor(playerName), avatarPathFor(playerName)]));
+  await supabase.storage.from('avatars').remove(paths);
   const { error } = await supabase
     .from('players')
     .update({ avatar_url: null })

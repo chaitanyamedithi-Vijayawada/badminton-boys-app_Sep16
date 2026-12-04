@@ -16,6 +16,7 @@ import { readPaymentConfig, applyPaymentRules, splitEqually } from '../lib/payme
 import { notifySessionComplete, sendSessionEmail, registerPlayerForNotifications } from '../lib/notifications';
 import { computeWaitlist, type Attendee } from '../lib/waitlist';
 import { readAlertPrefs } from '../lib/alertPrefs';
+import { loadEmailMap, loadEmailMapByName } from '../lib/emails';
 import type {
   Player, Day, RsvpData, GuestData, GuestEntry, CourtData, AttendanceRecord,
   CompletedSession, Payment, PlayerTransfer, CourtPayment, MiscExpense,
@@ -395,8 +396,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const res = await supabase.from('players').select(`${cols}, pin_length`).order('name');
       return res.error ? await supabase.from('players').select(cols).order('name') : res;
     };
-    const full = await readPlayers('id, name, skill, email, role, has_pin, emoji, archived, shirt_size, avatar_url');
+    const full = await readPlayers('id, name, skill, role, has_pin, emoji, archived, shirt_size, avatar_url');
     let playerRows = full.data as unknown as PlayerRow[] | null;
+    if (!full.error && playerRows) {
+      // Emails come separately: your own, or your club's as an admin.
+      const emails = await loadEmailMap();
+      playerRows = playerRows.map(r => ({ ...r, email: emails[(r as { id: string }).id] ?? null }));
+    }
     if (full.error) {
       // Logged out: only the login-screen columns are readable.
       const basic = await readPlayers('id, name, has_pin, emoji, archived, avatar_url');
@@ -1049,11 +1055,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (t.player_id != null) chargeMap[String(t.player_id)] = Math.abs(t.amount);
     });
 
-    const { data: freshEmails } = await supabase.from('players').select('name, email');
-    const emailMap: Record<string, string> = {};
-    (freshEmails ?? []).forEach((p: { name: string; email?: string | null }) => {
-      if (p.email) emailMap[p.name] = p.email;
-    });
+    const emailMap = await loadEmailMapByName(players);
 
     const sessionPlayers: string[] = cs.players ?? [];
     const sessionGuests: { name: string; brought_by?: string }[] = cs.guests ?? [];
@@ -1230,11 +1232,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
 
     // Get emails
-    const { data: freshEmails } = await supabase.from('players').select('name, email');
-    const emailMap: Record<string, string> = {};
-    (freshEmails ?? []).forEach((p: { name: string; email?: string | null }) => {
-      if (p.email) emailMap[p.name] = p.email;
-    });
+    const emailMap = await loadEmailMapByName(players);
 
     // Get going players from extra_session_rsvps
     const { data: rsvpRows } = await supabase

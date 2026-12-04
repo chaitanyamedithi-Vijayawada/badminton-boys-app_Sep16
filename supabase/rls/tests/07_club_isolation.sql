@@ -37,10 +37,21 @@ insert into public._xcases values
  (19,'RSVP with someone else''s id','alice',$$insert into public.rsvps(week,day,player_id,status) values ('w8','saturday','10000000-0000-0000-0000-0000000000b1','going')$$,'blocked'),
  (20,'RSVP in club 1 with a club 2 player id','alice',$$insert into public.rsvps(week,day,player_id,status) values ('w8','saturday','20000000-0000-0000-0000-0000000000f1','going')$$,'blocked'),
  (21,'RSVP with own id','alice',$$insert into public.rsvps(week,day,player_id,status) values ('w8','saturday','10000000-0000-0000-0000-0000000000a1','going')$$,'ok'),
+ (23,'member reads another member''s ledger','alice',$$select * from public.transactions where player_id <> '10000000-0000-0000-0000-0000000000a1'$$,'blocked'),
+ (24,'member reads own ledger','alice',$$select * from public.transactions where player_id = '10000000-0000-0000-0000-0000000000a1'$$,'ok'),
+ (25,'member reads club fund top-ups (no names)','alice',$$select amount from public.club_fund_ledger where type = 'top_up' and player_id is null$$,'ok'),
+ (26,'club 2 member reads club 1 fund','zed',$$select * from public.club_fund_ledger$$,'blocked'),
+ (27,'member reads other emails','alice',$$select email from public.players$$,'blocked'),
+ (28,'member reads own email via function','alice',$$select * from public.club_player_emails()$$,'ok'),
+ (29,'club 2 admin reads club 1 emails','zoe',$$select * from public.club_player_emails() where email like '%x.com'$$,'blocked'),
+ (30,'member uploads photo at own club path','alice',$$insert into storage.objects(bucket_id,name) values ('avatars','00000000-0000-0000-0000-000000000001/10000000-0000-0000-0000-0000000000a1.jpg')$$,'ok'),
+ (31,'member uploads photo over someone else','alice',$$insert into storage.objects(bucket_id,name) values ('avatars','00000000-0000-0000-0000-000000000001/10000000-0000-0000-0000-0000000000b1.jpg')$$,'blocked'),
+ (32,'club 2 admin writes club 1 photo','zoe',$$insert into storage.objects(bucket_id,name) values ('avatars','00000000-0000-0000-0000-000000000001/x.jpg')$$,'blocked'),
  (22,'own id paired with another name','alice',$$insert into public.rsvps(week,day,player_id,player_name,status) values ('w7','saturday','10000000-0000-0000-0000-0000000000a1','Bob','going') returning (player_name = 'Alice')::int / (player_name = 'Alice')::int$$,'ok');
 do $$ declare c record; begin
   for c in select * from public._xcases
-    where n <= 18 or current_setting('cc.phase', true) = 'xclub_ids' order by n loop
+    where n <= 18 or (n <= 22 and current_setting('cc.phase', true) = 'xclub_ids')
+      or current_setting('cc.phase', true) = 'xclub_private' order by n loop
     call public._t(coalesce(nullif(current_setting('cc.phase', true), ''), 'xclub'), c.n||' '||c.label, c.who, c.expect, c.q);
   end loop;
 end $$;

@@ -19,6 +19,7 @@ export const CLUB_TABLES = new Set([
   'transactions', 'payments', 'player_transfers', 'court_payments', 'misc_charges',
   'broadcast_messages', 'messages', 'reminders_sent',
   'tournaments', 'tournament_teams', 'tournament_matches', 'tournament_winners',
+  'club_fund_ledger', // read-only view (20261215000000)
 ]);
 
 const STORAGE_KEY = 'cc-club';
