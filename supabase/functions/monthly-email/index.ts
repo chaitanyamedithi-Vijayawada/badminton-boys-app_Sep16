@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { getCaller, isTrustedAdmin } from "../_shared/security.ts";
 import { pageAll } from "../_shared/pageAll.ts";
+import { clubClient, clubIdsFor } from "../_shared/clubs.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -25,7 +26,12 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    const service = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    let sentTotal = 0;
+    let monthLabelOut = "";
+    // Each club's members get their own club's summary.
+    for (const clubId of await clubIdsFor(req)) {
+    const supabase = clubClient(service, clubId);
 
     const now = new Date();
     const firstOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -41,11 +47,7 @@ Deno.serve(async (req: Request) => {
 
     // Fetch players (with id for joining transactions)
     const { data: playersData } = await supabase.from("players").select("id, name, email");
-    if (!playersData) {
-      return new Response(JSON.stringify({ error: "No players found" }), {
-        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+    if (!playersData) continue;
 
     // Current balance is derived from the transactions ledger (the live source of
     // truth), NOT the legacy wallets table. balance = sum of every transaction.
@@ -147,6 +149,7 @@ Deno.serve(async (req: Request) => {
           },
           body: JSON.stringify({
             type: "monthly",
+            club_id: clubId,
             to: p.email,
             playerName: p.name,
             month: monthLabel,
@@ -161,8 +164,11 @@ Deno.serve(async (req: Request) => {
       });
 
     await Promise.all(emailPromises);
+    sentTotal += emailPromises.length;
+    monthLabelOut = monthLabel;
+    }
 
-    return new Response(JSON.stringify({ success: true, sent: emailPromises.length, month: monthLabel }), {
+    return new Response(JSON.stringify({ success: true, sent: sentTotal, month: monthLabelOut }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (err) {

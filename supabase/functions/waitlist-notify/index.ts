@@ -36,7 +36,7 @@ function computeWaitlist(attendees: Attendee[]): { accepted: Attendee[]; waitlis
 }
 
 // By player id: names repeat across clubs.
-async function pushToPlayer(playerId: string | undefined, playerName: string, title: string, message: string) {
+async function pushToPlayer(clubId: string | null, playerId: string | undefined, playerName: string, title: string, message: string) {
   if (!playerId) return;
   try {
     await fetch(SEND_NOTIFICATION_URL, {
@@ -46,7 +46,8 @@ async function pushToPlayer(playerId: string | undefined, playerName: string, ti
         headings: { en: title },
         contents: { en: message },
         kind: 'waitlist',
-        filters: [{ field: 'tag', key: 'player_id', relation: '=', value: playerId }],
+        to: { player_id: playerId },
+        club_id: clubId,
       }),
     });
   } catch (e) {
@@ -151,9 +152,9 @@ async function runForClub(supabase: ClubClient, dryRun: boolean) {
 
       const label = sessionLabel(pd, playDays);
       await Promise.all([
-        ...promoted.map(n => pushToPlayer(idByName[n], n, "🏸 You're in!",
+        ...promoted.map(n => pushToPlayer(supabase.clubId, idByName[n], n, "🏸 You're in!",
           `A spot opened up — you're off the waitlist for ${label}'s session.`)),
-        ...demoted.map(n => pushToPlayer(idByName[n], n, '📋 Moved to the waitlist',
+        ...demoted.map(n => pushToPlayer(supabase.clubId, idByName[n], n, '📋 Moved to the waitlist',
           `${label}'s lineup changed and a court closed — you're back on the waitlist for now.`)),
       ]);
 

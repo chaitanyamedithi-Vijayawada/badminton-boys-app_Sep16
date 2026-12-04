@@ -29,7 +29,7 @@ type Who = { id: string; name: string };
 
 // Send a single targeted push via send-notification, by player id (names
 // repeat across clubs).
-async function pushToPlayer(who: Who, title: string, message: string, kind: AlertKind) {
+async function pushToPlayer(clubId: string | null, who: Who, title: string, message: string, kind: AlertKind) {
   try {
     await fetch(SEND_NOTIFICATION_URL, {
       method: 'POST',
@@ -38,7 +38,8 @@ async function pushToPlayer(who: Who, title: string, message: string, kind: Aler
         headings: { en: title },
         contents: { en: message },
         kind,
-        filters: [{ field: 'tag', key: 'player_id', relation: '=', value: who.id }],
+        to: { player_id: who.id },
+        club_id: clubId,
       }),
     });
   } catch (e) {
@@ -136,7 +137,7 @@ async function runForClub(supabase: ClubClient, nowMs: number, dryRun: boolean) 
       const when = ymd(cutoffWall) === ymd(nowWall) ? 'today' : 'tomorrow';
       const title = '⏰ Cancel-by in 2 hours';
       const message = `${sessionLabel(pd, playDays)}: changes close at ${formatClock(pd.cutoffTime)} ${when}. Vote now, or cancel if your plans changed.`;
-      await Promise.all(recipients.map(n => pushToPlayer(n, title, message, 'cancel_by')));
+      await Promise.all(recipients.map(n => pushToPlayer(supabase.clubId, n, title, message, 'cancel_by')));
 
       await supabase.from('reminders_sent').insert({ reminder_key: key, recipients: recipients.length });
       results.push({ day: pd.id, week: weekKey, sent: recipients.length });
@@ -177,9 +178,9 @@ async function runForClub(supabase: ClubClient, nowMs: number, dryRun: boolean) 
       const time = formatTimeRange(pd);
       await Promise.all(goingPlayers.map((n: Who) => {
         return waitlisted.includes(n.name)
-          ? pushToPlayer(n, '📋 Tomorrow: you\'re on the waitlist',
+          ? pushToPlayer(supabase.clubId, n, '📋 Tomorrow: you\'re on the waitlist',
               `${label} ${time}. We'll tell you if a spot opens.`, 'reminder')
-          : pushToPlayer(n, '🏸 See you tomorrow!',
+          : pushToPlayer(supabase.clubId, n, '🏸 See you tomorrow!',
               `${label} ${time}. You're in, see you on court!`, 'reminder');
       }));
 
@@ -223,7 +224,7 @@ async function runForClub(supabase: ClubClient, nowMs: number, dryRun: boolean) 
       const closeLocal = new Date(cutoffMs).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
       const title = '⏰ Cancel-by in 2 hours';
       const message = `${s.title}: changes close at ${closeLocal}. Vote now, or cancel if your plans changed.`;
-      await Promise.all(recipients.map((n: Who) => pushToPlayer(n, title, message, 'cancel_by')));
+      await Promise.all(recipients.map((n: Who) => pushToPlayer(supabase.clubId, n, title, message, 'cancel_by')));
 
       await supabase.from('reminders_sent').insert({ reminder_key: key, recipients: recipients.length });
       results.push({ extra: s.id, sent: recipients.length });

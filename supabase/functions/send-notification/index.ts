@@ -3,11 +3,43 @@ import { admin, getCaller, isTrustedAdmin, type Caller } from "../_shared/securi
 import { getClub } from "../_shared/club.ts";
 import { isAlertKind, wantsAlert } from "../_shared/alertPrefs.ts";
 
-// A push to ONE player that names its alert kind (body.kind) is skipped when
-// that player turned the alert off in Profile → Notifications. Club-wide and
-// admin pushes carry no kind and always go out. If the prefs can't be read
-// (e.g. the column isn't there yet) the push goes out as before.
-async function playerOptedOut(body: Record<string, unknown>): Promise<boolean> {
+// Who a push goes to. New callers send `to` (one of):
+//   { player_id } / { player_name }  one player, in the call's club
+//   { admins: true }                 that club's admins
+//   { club: true }                   everyone in that club
+// The club is the caller's (X-Club-Id) or, for server jobs, body.club_id.
+// Players are reached by their login (OneSignal external id = auth user id),
+// so names repeating across clubs can't cross wires. Club and admin pushes
+// use per-club tags (club_<id>, admin_<id>) the app sets on each device.
+//
+// The old body.filters / included_segments form is only accepted while
+// there is a single club: with several, "All" would reach other clubs.
+type Target = { player_id?: unknown; player_name?: unknown; admins?: unknown; club?: unknown };
+type OnePlayer = { id: string; name: string; club_id: string | null; notify_prefs?: unknown };
+
+async function findPlayer(t: Target, clubId: string | null): Promise<OnePlayer | null> {
+  let q = admin.from("players").select("id, name, club_id, notify_prefs");
+  if (typeof t.player_id === "string" && t.player_id) q = q.eq("id", t.player_id);
+  else if (typeof t.player_name === "string" && t.player_name.trim()) q = q.eq("name", t.player_name);
+  else return null;
+  if (clubId) q = q.eq("club_id", clubId);
+  const { data, error } = await q.limit(2);
+  if (error || !data || data.length !== 1) return null;
+  return data[0] as OnePlayer;
+}
+
+async function loginIdsOf(playerId: string): Promise<string[]> {
+  const { data } = await admin.from("player_auth").select("user_id").eq("player_id", playerId);
+  return (data ?? []).map((r: { user_id: string }) => r.user_id);
+}
+
+async function clubCount(): Promise<number> {
+  const { count, error } = await admin.from("clubs").select("id", { count: "exact", head: true });
+  return error ? 1 : (count ?? 1);
+}
+
+// The old form's per-player opt-out check (player_name tag).
+async function legacyOptedOut(body: Record<string, unknown>): Promise<boolean> {
   if (!isAlertKind(body.kind)) return false;
   const filters = body.filters as Filter[] | undefined;
   if (!Array.isArray(filters) || filters.length !== 1) return false;
@@ -68,6 +100,10 @@ function allowed(caller: Caller, body: Record<string, unknown>): boolean {
   return f.key === "player_name" && typeof f.value === "string" && f.value.trim() !== "";
 }
 
+function reply(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
@@ -82,36 +118,57 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json();
-
     const caller = await getCaller(req);
-    if (!allowed(caller, body)) {
-      return new Response(
-        JSON.stringify({ ok: false, error: caller.kind === "none" ? "login_required" : "not_allowed" }),
-        { status: caller.kind === "none" ? 401 : 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
+    const target = body.to as Target | undefined;
+    const clubId: string | null = caller.kind === "player" ? caller.clubId
+      : (typeof body.club_id === "string" ? body.club_id : null);
+
+    const payload: Record<string, unknown> = { app_id: OS_APP_ID };
+    if (target && typeof target === "object") {
+      if (caller.kind === "none") return reply({ ok: false, error: "login_required" }, 401);
+      if (caller.kind === "player" && !clubId) return reply({ ok: false, error: "not_allowed" }, 403);
+      if (target.club === true) {
+        // Whole club: server jobs and that club's unlocked admins.
+        if (!isTrustedAdmin(caller)) return reply({ ok: false, error: "not_allowed" }, 403);
+        if (clubId) payload.filters = [{ field: "tag", key: `club_${clubId}`, relation: "=", value: "1" }];
+        else payload.included_segments = ["All"];
+      } else if (target.admins === true) {
+        // Any member may ping their own club's admins.
+        payload.filters = clubId
+          ? [{ field: "tag", key: `admin_${clubId}`, relation: "=", value: "1" }]
+          : [{ field: "tag", key: "is_admin", relation: "=", value: "true" }];
+      } else {
+        // One player in this club (any member may, e.g. waitlist moves).
+        const player = await findPlayer(target, clubId);
+        if (!player) return reply({ ok: true, skipped: "no_such_player" });
+        if (isAlertKind(body.kind) && !wantsAlert(player.notify_prefs, body.kind)) {
+          return reply({ ok: true, skipped: "opted_out" });
+        }
+        const logins = await loginIdsOf(player.id);
+        // Devices not yet on the new app still use the name as their push id.
+        // Safe only while one club exists (names can't repeat yet).
+        if (await clubCount() <= 1) logins.push(player.name);
+        if (!logins.length) return reply({ ok: true, skipped: "not_signed_in" });
+        payload.include_aliases = { external_id: logins };
+        payload.target_channel = "push";
+      }
+    } else {
+      // Old form, single-club installs only.
+      if (!allowed(caller, body)) {
+        return reply({ ok: false, error: caller.kind === "none" ? "login_required" : "not_allowed" },
+          caller.kind === "none" ? 401 : 403);
+      }
+      if (await clubCount() > 1) return reply({ ok: false, error: "use_to" }, 400);
+      if (await legacyOptedOut(body)) return reply({ ok: true, skipped: "opted_out" });
+      if (body.filters) payload.filters = body.filters;
+      else payload.included_segments = body.included_segments || ["All"];
     }
 
-    if (await playerOptedOut(body)) {
-      console.log("Push skipped (player turned this alert off):", JSON.stringify({ kind: body.kind, target: body.filters }));
-      return new Response(JSON.stringify({ ok: true, skipped: "opted_out" }), {
-        status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const club = await getClub();
-    const payload: Record<string, unknown> = {
-      app_id: OS_APP_ID,
-      headings: body.headings || { en: club.name },
-      contents: body.contents || { en: body.message || "" },
-    };
+    const club = await getClub(clubId);
+    payload.headings = body.headings || { en: club.name };
+    payload.contents = body.contents || { en: body.message || "" };
     const url = resolveUrl(body.url, club.appUrl);
     if (url) payload.url = url;
-
-    if (body.filters) {
-      payload.filters = body.filters;
-    } else {
-      payload.included_segments = body.included_segments || ["All"];
-    }
 
     const response = await fetch("https://api.onesignal.com/notifications", {
       method: "POST",
@@ -132,7 +189,7 @@ Deno.serve(async (req: Request) => {
       recipients: result.recipients,
       errors: result.errors,
       url: payload.url,
-      target: body.filters ?? body.included_segments ?? "All",
+      target: body.to ?? body.filters ?? body.included_segments ?? "All",
     }));
 
     // Report OneSignal's refusal as a failure, so callers (e.g. low-balance

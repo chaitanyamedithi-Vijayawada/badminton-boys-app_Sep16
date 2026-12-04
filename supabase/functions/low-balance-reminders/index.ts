@@ -14,10 +14,11 @@ import {
   readCourtSettings, readSettings, type PlayerBalance,
 } from "./logic.ts";
 import { refuseUnlessTrusted } from "../_shared/security.ts";
+import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import { readPaymentConfig } from "../_shared/payments.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const supabase = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
+const service = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
 // Calls to other functions use the service role key: send-notification and
 // send-email refuse the public anon key.
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -65,6 +66,20 @@ Deno.serve(async (req: Request) => {
   } catch { /* cron sends {} */ }
 
   try {
+    const clubs: Record<string, unknown> = {};
+    for (const clubId of await clubIdsFor(req)) {
+      clubs[clubId ?? "default"] = await runForClub(clubClient(service, clubId), dryRun);
+    }
+    return json({ clubs });
+  } catch (err) {
+    console.error("daily checks error:", err);
+    return json({ error: String((err as Error)?.message ?? err) }, 500);
+  }
+});
+
+// One club's low-balance and court-hours checks, by that club's settings.
+async function runForClub(supabase: ClubClient, dryRun: boolean): Promise<unknown> {
+  {
     const { data: settingRows, error: sErr } = await supabase.from("settings").select("key, value");
     if (sErr) throw sErr;
     const map: Record<string, string> = {};
@@ -143,11 +158,13 @@ Deno.serve(async (req: Request) => {
           headings: { en: title },
           contents: { en: body },
           kind: "low_balance",
-          filters: [{ field: "tag", key: "player_name", relation: "=", value: p.name }],
+          to: { player_id: p.id },
+          club_id: supabase.clubId,
         });
         const emailed = p.email
           ? await callFunction("send-email", {
               type: "lowbalance",
+              club_id: supabase.clubId,
               to: p.email,
               playerName: p.name,
               balance: p.balance,
@@ -175,13 +192,15 @@ Deno.serve(async (req: Request) => {
       const pushed = await callFunction("send-notification", {
         headings: { en: title },
         contents: { en: body },
-        filters: [{ field: "tag", key: "is_admin", relation: "=", value: "true" }],
+        to: { admins: true },
+        club_id: supabase.clubId,
       });
       let emailed = false;
       for (const a of admins) {
         if (!a.email) continue;
         const ok = await callFunction("send-email", {
           type: "courthours",
+          club_id: supabase.clubId,
           to: a.email,
           playerName: a.name,
           remaining: remainingHours,
@@ -198,9 +217,6 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    return json({ sent, courtAlertSent, ...summary });
-  } catch (err) {
-    console.error("daily checks error:", err);
-    return json({ error: String((err as Error)?.message ?? err) }, 500);
+    return { sent, courtAlertSent, ...summary };
   }
-});
+}
