@@ -13,6 +13,7 @@ import LowBalanceReminders from '../components/admin/LowBalanceReminders';
 import PaymentSettings from '../components/admin/PaymentSettings';
 import CourtHoursAlert from '../components/admin/CourtHoursAlert';
 import FundHolderCard from '../components/admin/FundHolderCard';
+import InviteCard from '../components/clubs/InviteCard';
 import { useAdminTopUps } from '../hooks/useAdminTopUps';
 
 import {
@@ -1251,6 +1252,7 @@ export default function AdminTab() {
 
       {section === 'players' && (
         <div className="fl-tab-in">
+          <InviteCard />
       <div className="neon-card card-cyan mb-4">
         <div className="flex items-center gap-2 mb-3">
           <Send size={16} className="text-violet-400" />

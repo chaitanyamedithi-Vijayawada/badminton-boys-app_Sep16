@@ -22,6 +22,7 @@ import { sessionBalanceChange } from '../lib/ledger';
 import { MAX_COURTS, BASE_PER_COURT, capacityFor, courtsOpenFor } from '../lib/waitlist';
 import { playMascot, shouldRemindOnce } from '../lib/mascot';
 import { showConfirmation } from '../lib/confirm';
+import InviteCard from '../components/clubs/InviteCard';
 import { readPaymentConfig, canRsvp, formatMoney } from '../lib/payments';
 
 // LEVEL_LABELS is only used inside the guest modal — colocated with LEVEL_COLORS for clarity
@@ -1329,6 +1330,7 @@ export default function HomeTab() {
 
       <BroadcastBanner />
       <PushNudge />
+      {isLoggedIn && <InviteCard compact />}
 
       {!myName && (
         <button

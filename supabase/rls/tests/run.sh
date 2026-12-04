@@ -28,6 +28,11 @@ $P -f $R/migrations/20261215000000_private_money_emails.sql -f $R/migrations/202
 $P -c "alter table public._cases add column if not exists e_private text" -c "update public._cases set e_private = case when n = 41 then 'blocked' else e_b end"
 run_phase private e_private
 PGOPTIONS='-c cc.phase=xclub_private' $P -f $T/07_club_isolation.sql
+$P -f $R/migrations/20261216000000_club_onboarding.sql -f $R/migrations/20261216000000_club_onboarding.sql   # re-runnable
+run_phase onboarding e_private
+$P -f $T/08_onboarding.sql
+$P -f $R/rls/onboarding_undo.sql
+run_phase onboarding_undo e_private
 $P -f $R/rls/private_undo.sql
 run_phase private_undo e_b
 $P -f $R/rls/player_ids_undo.sql
