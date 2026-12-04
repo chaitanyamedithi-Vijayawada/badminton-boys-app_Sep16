@@ -28,5 +28,18 @@ begin
   -- one unlock per login per club
   insert into public.admin_unlocks (user_id, expires_at, club_id) values ('00000000-0000-0000-0000-0000000000a1', now(), c1)
     on conflict (user_id, club_id) do update set expires_at = excluded.expires_at;
+  -- creating a group still works with the per-group unlock key (live bug, Dec 4)
+  insert into auth.users values ('00000000-0000-0000-0000-0000000000c9') on conflict do nothing;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c9', true), set_config('role', 'authenticated', true);
+  c1 := public.create_club('Fix Check', 'Maker');
+  assert public.is_unlocked_admin(c1), 'creator unlocked in the new group';
+  perform set_config('role', 'postgres', true), set_config('request.jwt.claim.sub', '', true);
+  delete from public.admin_unlocks where club_id = c1;
+  delete from public.admin_players where player_id in (select id from public.players where club_id = c1);
+  delete from public.player_auth where club_id = c1;
+  delete from public.settings where club_id = c1;
+  delete from public.players where club_id = c1;
+  delete from public.club_creations where club_id = c1;
+  delete from public.clubs where id = c1;
   raise notice 'accounts checks passed';
 end $$;
