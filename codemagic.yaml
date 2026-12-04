@@ -39,8 +39,12 @@ workflows:
         script: xcode-project use-profiles
       - name: Build number
         script: |
-          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0)
-          cd ios/App && agvtool new-version -all $((LATEST + 1))
+          # Next number after TestFlight's latest; falls back to Codemagic's own
+          # build counter if the app's Apple ID isn't set or the lookup fails.
+          LATEST=$(app-store-connect get-latest-testflight-build-number "${APP_STORE_APPLE_ID:-}" 2>/dev/null || echo 0)
+          NEXT=$((LATEST + 1))
+          if [ "${BUILD_NUMBER:-0}" -gt "$NEXT" ]; then NEXT=$BUILD_NUMBER; fi
+          cd ios/App && agvtool new-version -all "$NEXT"
       - name: Build IPA
         script: |
           xcode-project build-ipa --project "$XCODE_PROJECT" --scheme "$XCODE_SCHEME"
