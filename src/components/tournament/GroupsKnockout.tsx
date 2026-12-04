@@ -199,7 +199,6 @@ export function GroupsLive({
       if (action === 'reset') {
         await onReset();
         setAdminMsg({ ok: true, text: 'All scores cleared.' });
-        setTab('groups');
       } else if (action === 'fill') {
         const existing: Partial<Record<KoLabel, KoResult>> = {};
         koRows.forEach(m => { if (m.games?.length) existing[m.label as KoLabel] = { games: m.games, teamA: m.team_a ?? null, teamB: m.team_b ?? null }; });
@@ -344,7 +343,8 @@ export function GroupsLive({
         </div>
       )}
 
-      {isAdmin && (
+      {/* Admin tools live only on the last tab (Knockout), not under every stage. */}
+      {isAdmin && tab === 'knockout' && (
         <div className="mt-2 flex flex-col gap-2">
           {adminMsg && (
             <p className={`text-xs text-center ${adminMsg.ok ? 'text-emerald-300' : 'text-red-300'}`}>{adminMsg.text}</p>
@@ -381,10 +381,17 @@ export function GroupsLive({
                 className="py-2.5 rounded-xl border border-red-500/50 text-red-300 text-sm font-semibold">
                 Reset all scores{scoredCount > 0 ? ` (${scoredCount} entered)` : ''}
               </button>
-              <button onClick={() => { setAdminMsg(null); setConfirming('archive'); }}
-                className="py-2.5 rounded-xl border border-slate-600 text-slate-300 text-sm font-semibold">
-                {top.first ? 'Finish tournament' : 'Finish & start a new tournament'}
-              </button>
+              {top.first ? (
+                <button onClick={() => { setAdminMsg(null); setConfirming('archive'); }}
+                  className="py-2.5 rounded-xl btn-gradient text-white text-sm font-bold">
+                  Finish tournament
+                </button>
+              ) : (
+                <button onClick={() => { setAdminMsg(null); setConfirming('archive'); }}
+                  className="py-1 text-xs text-slate-500 underline underline-offset-2">
+                  Abandon and start a new tournament
+                </button>
+              )}
             </>
           )}
         </div>
