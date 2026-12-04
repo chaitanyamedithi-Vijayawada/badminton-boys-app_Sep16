@@ -16,7 +16,7 @@ describe('invite links', () => {
     expect(inviteLink('AB3DE7GH')).toBe('https://badmintonboys.net/join/AB3DE7GH');
   });
   it('turns database refusals into plain words', () => {
-    expect(inviteError('club_full: the free plan allows 12 active players')).toMatch(/full/);
+    expect(inviteError('club_full: the free plan allows 8 active players')).toMatch(/full/);
     expect(inviteError('name_taken: someone')).toMatch(/already uses/);
     expect(inviteError('invite code not found')).toMatch(/didn't work/);
   });

@@ -10,7 +10,7 @@ $$;
 do $$
 declare
   u uuid[] := array(select ('00000000-0000-0000-0000-0000000001' || lpad(i::text, 2, '0'))::uuid from generate_series(1, 14) i);
-  c uuid; code text; code2 text; ok boolean; n int; p uuid; i int;
+  c uuid; code text; code2 text; ok boolean; n int; p uuid; i int; cap int := public.free_player_cap();
 begin
   insert into auth.users select unnest(u) on conflict do nothing;
 
@@ -77,14 +77,14 @@ begin
   insert into public.rsvps (club_id, week, day, player_name, player_id, status)
     values (c, 'w1', 'saturday', 'Asha', (select player_id from public.my_memberships() where club_id = c), 'going');
 
-  -- free cap (12): players 5..12 join, the 13th is refused
-  for i in 4..11 loop
+  -- free cap: players 5..cap join, the next one is refused
+  for i in 4..cap - 1 loop
     perform pg_temp.as_user(u[i]);
     perform public.join_club(code, 'Player ' || i);
   end loop;
   perform pg_temp.as_owner();
-  assert public.club_active_players(c) = 12, '12 players';
-  perform pg_temp.as_user(u[12]);
+  assert public.club_active_players(c) = cap, 'club at cap';
+  perform pg_temp.as_user(u[cap]);
   assert (select is_full from public.club_by_invite(code)), 'preview says full';
   ok := false; begin perform public.join_club(code, 'Thirteen'); exception when others then ok := sqlerrm like 'club_full%'; end;
   assert ok, 'cap enforced on join';
@@ -92,18 +92,18 @@ begin
   perform pg_temp.as_owner();
   ok := false; begin insert into public.players (name, club_id) values ('Direct', c); exception when others then ok := sqlerrm like 'club_full%'; end;
   assert ok, 'cap enforced on insert';
-  update public.players set archived = true where club_id = c and name = 'Player 11';
-  ok := false; begin update public.players set archived = false where club_id = c and name = 'Player 11'; exception when others then ok := true; end;
-  assert not ok, 'un-archive allowed when back at 11';
-  update public.players set archived = true where club_id = c and name = 'Player 11';
-  perform pg_temp.as_user(u[12]);
+  update public.players set archived = true where club_id = c and name = 'Player ' || (cap - 1);
+  ok := false; begin update public.players set archived = false where club_id = c and name = 'Player ' || (cap - 1); exception when others then ok := true; end;
+  assert not ok, 'un-archive allowed below cap';
+  update public.players set archived = true where club_id = c and name = 'Player ' || (cap - 1);
+  perform pg_temp.as_user(u[cap]);
   assert public.join_club(code, 'Thirteen') = c, 'joins after a place frees';
   perform pg_temp.as_owner();
-  ok := false; begin update public.players set archived = false where club_id = c and name = 'Player 11'; exception when others then ok := sqlerrm like 'club_full%'; end;
+  ok := false; begin update public.players set archived = false where club_id = c and name = 'Player ' || (cap - 1); exception when others then ok := sqlerrm like 'club_full%'; end;
   assert ok, 'un-archive refused when full';
   -- Club Pro: no cap
   update public.clubs set plan = 'pro' where id = c;
-  update public.players set archived = false where club_id = c and name = 'Player 11';
+  update public.players set archived = false where club_id = c and name = 'Player ' || (cap - 1);
   update public.clubs set plan = 'free' where id = c;
 
   -- new code: members can't, the unlocked admin can; the old code stops working

@@ -33,9 +33,9 @@ alter table public.completed_sessions drop constraint if exists completed_sessio
 alter table public.player_auth        drop constraint if exists player_auth_user_id_key;
 
 -- 1. Plan limits -------------------------------------------------------------
--- Free-plan size. One place to change it (owner to confirm the number).
+-- Free-plan size (user agreed ~8 on Dec 4; Club Pro has no cap). One place to change it.
 create or replace function public.free_player_cap() returns integer
-language sql immutable as $$ select 12 $$;
+language sql immutable as $$ select 8 $$;
 
 -- Minimum active players before RSVPs open (doubles needs 4).
 create or replace function public.min_players_to_play() returns integer
