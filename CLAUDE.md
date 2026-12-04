@@ -88,7 +88,7 @@ npm test           # vitest, all tests must pass
 - **Confirm/reject of payments and transfers** must only act on rows still
   `pending` (prevents double credit). A trigger also makes confirmed/rejected
   rows final (`request_status_is_final`).
-- **RSVP window (server).** Trigger `rsvps_enforce_window` on `rsvps`: for
+- **RSVP window (server).** Trigger `zz_rsvps_enforce_window` on `rsvps` (per group): for
   players, voting closes 24 h before the session, Going players can't drop out
   after the Play days cancel-by, and `voting_locked_<day>` blocks changes.
   Unlocked admins and service-role jobs are exempt. Keep it in step with

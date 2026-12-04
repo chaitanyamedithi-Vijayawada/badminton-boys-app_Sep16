@@ -7,13 +7,14 @@
 --    * After the session's cancel-by cutoff (Admin → Play days, e.g. Thursday
 --      6 PM) a player who is Going can't drop out; joining is still allowed.
 --    * "Voting locked by admin" (settings.voting_locked_<day>) blocks changes.
---    Times come from settings.play_days / settings.club_timezone, the same
+--    Per group: times come from that group's settings.play_days /
+--    settings.club_timezone (rows with the RSVP's club_id), the same
 --    rules as src/lib/schedule.ts (defaults: Sat 7–9 AM cutoff Thu 6 PM, Wed
 --    6–8 PM cutoff Tue 5 PM, America/Vancouver).
 -- 2. Payment and transfer requests (payments, player_transfers): once a row is
 --    confirmed or rejected its status can't change again (no double credit).
 --
--- Undo: drop the two triggers and the functions below.
+-- Undo: supabase/rls/server_rules_undo.sql.
 
 -- "7:00 AM", "7 pm", "19:30" → time, or null. Same as parseClock() in schedule.ts.
 create or replace function public.club_clock(input text) returns time
@@ -35,7 +36,7 @@ begin
 end $$;
 
 -- Why a player may not make this RSVP change now, or null when allowed.
-create or replace function public.rsvp_closed_reason(p_week text, p_day text, p_old_status text, p_new_status text)
+create or replace function public.rsvp_closed_reason(p_club uuid, p_week text, p_day text, p_old_status text, p_new_status text)
 returns text language plpgsql stable security definer set search_path = '' as $$
 declare
   s_days text; s_tz text; s_wed text; s_lock text;
@@ -52,7 +53,8 @@ begin
          max(value) filter (where key = 'voting_locked_' || p_day)
     into s_days, s_tz, s_wed, s_lock
     from public.settings
-   where key in ('play_days', 'club_timezone', 'wed_time', 'voting_locked_' || p_day);
+   where club_id = p_club
+     and key in ('play_days', 'club_timezone', 'wed_time', 'voting_locked_' || p_day);
 
   if s_lock = 'true' then return 'Voting is locked by an admin.'; end if;
 
@@ -103,8 +105,8 @@ begin
   return null;
 end $$;
 
-revoke all on function public.rsvp_closed_reason(text, text, text, text) from public;
-grant execute on function public.rsvp_closed_reason(text, text, text, text) to anon, authenticated;
+revoke all on function public.rsvp_closed_reason(uuid, text, text, text, text) from public, anon;
+grant execute on function public.rsvp_closed_reason(uuid, text, text, text, text) to authenticated;
 
 create or replace function public.rsvps_enforce_window() returns trigger
 language plpgsql set search_path = '' as $$
@@ -115,22 +117,23 @@ begin
     return case when tg_op = 'DELETE' then old else new end;
   end if;
   if current_user = 'authenticated' then
-    if public.is_unlocked_admin() then
+    if public.is_unlocked_admin(case when tg_op = 'DELETE' then old.club_id else new.club_id end) then
       return case when tg_op = 'DELETE' then old else new end;
     end if;
   end if;
 
   if tg_op = 'INSERT' then
-    reason := public.rsvp_closed_reason(new.week, new.day, null, new.status);
+    reason := public.rsvp_closed_reason(new.club_id, new.week, new.day, null, new.status);
   elsif tg_op = 'UPDATE' then
-    if new.week is distinct from old.week or new.day is distinct from old.day then
-      reason := coalesce(public.rsvp_closed_reason(old.week, old.day, old.status, null),
-                         public.rsvp_closed_reason(new.week, new.day, null, new.status));
+    if new.week is distinct from old.week or new.day is distinct from old.day
+       or new.club_id is distinct from old.club_id then
+      reason := coalesce(public.rsvp_closed_reason(old.club_id, old.week, old.day, old.status, null),
+                         public.rsvp_closed_reason(new.club_id, new.week, new.day, null, new.status));
     else
-      reason := public.rsvp_closed_reason(new.week, new.day, old.status, new.status);
+      reason := public.rsvp_closed_reason(new.club_id, new.week, new.day, old.status, new.status);
     end if;
   else
-    reason := public.rsvp_closed_reason(old.week, old.day, old.status, null);
+    reason := public.rsvp_closed_reason(old.club_id, old.week, old.day, old.status, null);
   end if;
 
   if reason is not null then
@@ -139,8 +142,9 @@ begin
   return case when tg_op = 'DELETE' then old else new end;
 end $$;
 
-drop trigger if exists rsvps_enforce_window on public.rsvps;
-create trigger rsvps_enforce_window
+-- Named to fire after the other BEFORE triggers (they fill player_id/club_id).
+drop trigger if exists zz_rsvps_enforce_window on public.rsvps;
+create trigger zz_rsvps_enforce_window
   before insert or update or delete on public.rsvps
   for each row execute function public.rsvps_enforce_window();
 
