@@ -120,3 +120,4 @@
   box-shadow:0 4px 14px rgba(0,0,0,.25);
 }
 .cc-mascot[data-tappable="true"]{pointer-events:auto;cursor:pointer}
+.cc-mascot-bubble[data-big="true"]{font:800 24px/1.2 system-ui,-apple-system,sans-serif;padding:12px 18px;border-radius:18px;max-width:min(300px,86vw)}

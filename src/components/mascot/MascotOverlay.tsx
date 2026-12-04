@@ -11,6 +11,7 @@ export default function MascotOverlay() {
   const artRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [big, setBig] = useState(false);
   const hideTimer = useRef<number>();
 
   useEffect(() => {
@@ -23,6 +24,7 @@ export default function MascotOverlay() {
       void svg.getBoundingClientRect();
       svg.setAttribute('data-state', state);
       setMessage(text ?? null);
+      setBig(state === 'welcome');
       setVisible(true);
       window.clearTimeout(hideTimer.current);
       hideTimer.current = window.setTimeout(() => setVisible(false), MASCOT_DURATION[state]);
@@ -49,7 +51,7 @@ export default function MascotOverlay() {
       role={tappable ? 'status' : undefined}
       aria-hidden={tappable ? undefined : true}
     >
-      {message && <div className="cc-mascot-bubble">{message}</div>}
+      {message && <div className="cc-mascot-bubble" data-big={big ? 'true' : undefined}>{message}</div>}
       <div ref={artRef} className="cc-mascot-art" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mascotSvg }} />
     </div>
   );

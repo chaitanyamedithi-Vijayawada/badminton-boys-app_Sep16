@@ -131,7 +131,7 @@ function AppInner() {
           <Toast />
           <MascotOverlay />
           <ConfirmSheet />
-          <WelcomeBack />
+          {splashDone && <WelcomeBack />}
           <RegularSessionAutoFinalizer />
           {showNamePicker && <Suspense fallback={null}><NamePicker /></Suspense>}
         </div>
