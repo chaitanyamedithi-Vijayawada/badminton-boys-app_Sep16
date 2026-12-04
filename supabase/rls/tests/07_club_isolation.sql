@@ -1,7 +1,7 @@
 -- Two clubs side by side (after 20261213000000_club_rules.sql).
 -- Club 2: Zed (member) and Zoe (admin, unlocked). Casey = club 1 admin, unlocked.
 insert into public.clubs (id, name) values ('00000000-0000-0000-0000-000000000002', 'Club Two');
-insert into auth.users values ('00000000-0000-0000-0000-0000000000f1'), ('00000000-0000-0000-0000-0000000000f2');
+insert into auth.users values ('00000000-0000-0000-0000-0000000000f1'), ('00000000-0000-0000-0000-0000000000f2') on conflict do nothing;
 insert into public.players (id, name, club_id) values
   ('20000000-0000-0000-0000-0000000000f1', 'Zed', '00000000-0000-0000-0000-000000000002'),
   ('20000000-0000-0000-0000-0000000000f2', 'Zoe', '00000000-0000-0000-0000-000000000002');
@@ -13,6 +13,7 @@ insert into public.admin_unlocks (user_id, expires_at, club_id) values
   ('00000000-0000-0000-0000-0000000000f2', now() + interval '1 hour', '00000000-0000-0000-0000-000000000002');
 insert into public.settings (club_id, key, value) values ('00000000-0000-0000-0000-000000000002', 'court_rate_two', '30');
 
+drop table if exists public._xcases;
 create table public._xcases (n int, label text, who text, q text, expect text);
 insert into public._xcases values
  (1,'club 2 member reads club 1 RSVPs','zed',$$select * from public.rsvps where club_id='00000000-0000-0000-0000-000000000001'$$,'blocked'),
@@ -32,10 +33,15 @@ insert into public._xcases values
  (15,'club 1 member still reads club 1 RSVPs','alice',$$select * from public.rsvps where club_id='00000000-0000-0000-0000-000000000001'$$,'ok'),
  (16,'club 1 admin still edits club 1 settings','casey',$$update public.settings set value='46' where key='court_rate'$$,'ok'),
  (17,'club 2 admin edits club 1 tournaments','zoe',$$update public.tournaments set name='x'$$,'blocked'),
- (18,'club 2 member requests payment as club 1 name','zed',$$insert into public.payments(club_id,player_name,amount) values ('00000000-0000-0000-0000-000000000001','Alice',5)$$,'blocked');
+ (18,'club 2 member requests payment as club 1 name','zed',$$insert into public.payments(club_id,player_name,amount) values ('00000000-0000-0000-0000-000000000001','Alice',5)$$,'blocked'),
+ (19,'RSVP with someone else''s id','alice',$$insert into public.rsvps(week,day,player_id,status) values ('w8','saturday','10000000-0000-0000-0000-0000000000b1','going')$$,'blocked'),
+ (20,'RSVP in club 1 with a club 2 player id','alice',$$insert into public.rsvps(week,day,player_id,status) values ('w8','saturday','20000000-0000-0000-0000-0000000000f1','going')$$,'blocked'),
+ (21,'RSVP with own id','alice',$$insert into public.rsvps(week,day,player_id,status) values ('w8','saturday','10000000-0000-0000-0000-0000000000a1','going')$$,'ok'),
+ (22,'own id paired with another name','alice',$$insert into public.rsvps(week,day,player_id,player_name,status) values ('w7','saturday','10000000-0000-0000-0000-0000000000a1','Bob','going') returning (player_name = 'Alice')::int / (player_name = 'Alice')::int$$,'ok');
 do $$ declare c record; begin
-  for c in select * from public._xcases order by n loop
-    call public._t('xclub', c.n||' '||c.label, c.who, c.expect, c.q);
+  for c in select * from public._xcases
+    where n <= 18 or current_setting('cc.phase', true) = 'xclub_ids' order by n loop
+    call public._t(coalesce(nullif(current_setting('cc.phase', true), ''), 'xclub'), c.n||' '||c.label, c.who, c.expect, c.q);
   end loop;
 end $$;
 -- leave the main suite's data as it was

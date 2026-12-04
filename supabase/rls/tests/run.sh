@@ -20,6 +20,11 @@ $P -f $T/06_clubs.sql
 $P -f $R/migrations/20261213000000_club_rules.sql -f $R/migrations/20261213000000_club_rules.sql   # re-runnable
 run_phase club_rules e_b
 $P -f $T/07_club_isolation.sql
+$P -f $R/migrations/20261214000000_player_ids.sql -f $R/migrations/20261214000000_player_ids.sql   # re-runnable
+run_phase player_ids e_b
+PGOPTIONS='-c cc.phase=xclub_ids' $P -f $T/07_club_isolation.sql
+$P -f $R/rls/player_ids_undo.sql
+run_phase player_ids_undo e_b
 $P -f $R/rls/club_rules_undo.sql
 run_phase club_rules_undo e_b
 $P -f $R/rls/clubs_undo.sql
