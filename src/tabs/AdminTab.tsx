@@ -1,10 +1,9 @@
-import { useState, useEffect,useMemo} from 'react';
-import { DollarSign, ToggleLeft, ToggleRight, Send, AlertCircle, Lock, Unlock, KeyRound, CalendarPlus, ShieldCheck, X, CheckCircle, Delete, Pencil, ChevronDown, ScanFace } from 'lucide-react';
+import { useState, useEffect, useMemo, type ReactNode } from 'react';
+import { DollarSign, Send, AlertCircle, Lock, Unlock, CalendarPlus, ShieldCheck, X, CheckCircle, Delete, Pencil, ChevronDown, ChevronRight, ScanFace } from 'lucide-react';
 import { hiddenAdmins, HIDDEN_ADMINS_KEY } from '../lib/homeAdmins';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
-import { getWeekKey, getCompletedWeekKey, sortExtraSessionsByDate, parseCourtSplit, courtSplitCourtHours, DEFAULT_COURT_SPLIT } from '../lib/constants';
-import type { CourtSplit, CourtSplitSegment } from '../lib/constants';
+import { getWeekKey, getCompletedWeekKey, sortExtraSessionsByDate } from '../lib/constants';
 import { getCurrentWeekRange, isExtraSessionEnded, getPacificNow, getSessionLabel, getPlayDay, getLastEndedSessionDate } from '../lib/cutoff';
 import { sessionEndAt, weekKeyForDate, ymd } from '../lib/schedule';
 import PlayDaysConfig from '../components/admin/PlayDaysConfig';
@@ -13,6 +12,7 @@ import PlayerAvatar from '../components/PlayerAvatar';
 import LowBalanceReminders from '../components/admin/LowBalanceReminders';
 import PaymentSettings from '../components/admin/PaymentSettings';
 import CourtHoursAlert from '../components/admin/CourtHoursAlert';
+import FundHolderCard from '../components/admin/FundHolderCard';
 import { useAdminTopUps } from '../hooks/useAdminTopUps';
 
 import {
@@ -54,124 +54,6 @@ const TRANSFER_ALERT_STYLES = `
 `;
 
 
-
-function SplitCourtConfig({ day }: { day: Day }) {
-  const { settings, loadSettings, showToast, ratePerCourt, verifyAdminPin } = useApp();
-
-  const stored = parseCourtSplit(settings[`court_split_${day}`]);
-  const [enabled, setEnabled] = useState<boolean>(stored?.enabled ?? false);
-  const [segments, setSegments] = useState<CourtSplitSegment[]>(
-    stored && stored.segments.length ? stored.segments : DEFAULT_COURT_SPLIT.segments
-  );
-
-  // Re-sync if settings are reloaded (e.g. after our own save or a realtime update).
-  useEffect(() => {
-    const s = parseCourtSplit(settings[`court_split_${day}`]);
-    setEnabled(s?.enabled ?? false);
-    if (s && s.segments.length) setSegments(s.segments);
-  }, [settings, day]);
-
-  const perHour = ratePerCourt / 2;
-  const courtHours = courtSplitCourtHours({ enabled: true, segments });
-  const total = courtHours * perHour;
-
-  const persist = async (next: CourtSplit) => {
-    await supabase.from('settings').upsert(
-      { key: `court_split_${day}`, value: JSON.stringify(next) },
-      { onConflict: 'key' }
-    );
-    await loadSettings();
-  };
-
-  const handleToggle = async () => {
-    if (!verifyAdminPin()) return;
-    const next = !enabled;
-    setEnabled(next);
-    await persist({ enabled: next, segments });
-    showToast(next ? `${getSessionLabel(day)} split-court ON` : `${getSessionLabel(day)} split-court OFF — back to normal`);
-  };
-
-  const commit = async (segs: CourtSplitSegment[]) => {
-    setSegments(segs);
-    await persist({ enabled, segments: segs });
-  };
-
-  const setCourts = (i: number, courts: number) =>
-    commit(segments.map((s, idx) => (idx === i ? { ...s, courts } : s)));
-  const setHours = (i: number, hours: number) =>
-    commit(segments.map((s, idx) => (idx === i ? { ...s, hours } : s)));
-  const addSegment = () => commit([...segments, { courts: 1, hours: 1 }]);
-  const removeSegment = (i: number) => {
-    if (segments.length <= 1) return;
-    commit(segments.filter((_, idx) => idx !== i));
-  };
-
-  return (
-    <div className="bg-white/[0.05] border border-violet-400/10 rounded-xl p-3 mb-2">
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="text-sm font-medium text-slate-200 capitalize">{day} · split court</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
-            Different courts per hour — turn on for this session, off after
-          </div>
-        </div>
-        <button
-          onClick={handleToggle}
-          className={`flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${
-            enabled
-              ? 'bg-amber-900/40 text-amber-400 border-amber-700/40'
-              : 'bg-slate-800/60 text-slate-400 border-slate-700/50'
-          }`}
-        >
-          {enabled ? <ToggleRight size={14} /> : <ToggleLeft size={14} />}
-          {enabled ? 'On' : 'Off'}
-        </button>
-      </div>
-
-      {enabled && (
-        <div className="mt-3 space-y-2">
-          {segments.map((seg, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <span className="text-[11px] text-slate-500 w-12">Block {i + 1}</span>
-              <select
-                value={seg.courts}
-                onChange={e => setCourts(i, Number(e.target.value))}
-                className="bg-slate-900/60 border border-slate-700/50 rounded-lg px-2 py-1 text-xs text-slate-100 focus:outline-none"
-              >
-                {[1,2,3,4,5,6,7,8,9].map(n => <option key={n} value={n}>{n} court{n !== 1 ? 's' : ''}</option>)}
-              </select>
-              <span className="text-[11px] text-slate-500">for</span>
-              <input
-                type="number"
-                min="0.5"
-                step="0.5"
-                value={seg.hours}
-                onChange={e => setHours(i, Number(e.target.value))}
-                className="w-16 bg-slate-900/60 border border-slate-700/50 rounded-lg px-2 py-1 text-xs text-slate-100 focus:outline-none"
-              />
-              <span className="text-[11px] text-slate-500">hr</span>
-              {segments.length > 1 && (
-                <button onClick={() => removeSegment(i)} className="ml-auto text-red-400/60 hover:text-red-400 p-1">
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-          ))}
-          <button
-            onClick={addSegment}
-            className="text-xs text-violet-400 hover:text-violet-300 font-medium"
-          >
-            + Add another block
-          </button>
-          <div className="mt-2 pt-2 border-t border-slate-700/40 flex items-center justify-between text-xs">
-            <span className="text-slate-400">{courtHours} court-hours @ ${perHour.toFixed(2)}/hr</span>
-            <span className="text-violet-300 font-semibold">Total: ${total.toFixed(2)}</span>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 function VotingLockToggle({ day }: { day: Day }) {
   const { settings, loadSettings, showToast } = useApp();
@@ -551,17 +433,55 @@ function PendingTransfers({ view }: { view: 'pending' | 'history' }) {
   );
 }
 
+// A setup card folded into one row until tapped, so the sections stay short.
+function Fold({ title, summary, children }: { title: string; summary?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  if (open) {
+    return (
+      <div>
+        <button onClick={() => setOpen(false)} className="w-full flex items-center gap-1.5 text-xs font-semibold text-slate-400 mb-2 px-1" aria-expanded="true">
+          <ChevronDown size={14} /> {title}
+        </button>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <button
+      onClick={() => setOpen(true)}
+      aria-expanded="false"
+      className="w-full flex items-center gap-3 mb-2 px-4 py-3 rounded-2xl text-left"
+      style={{ background: 'var(--card-bg)', border: '1px solid var(--card-border)' }}
+    >
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm font-medium text-slate-200">{title}</span>
+        {summary && <span className="block text-[11px] text-slate-500 truncate">{summary}</span>}
+      </span>
+      <ChevronRight size={16} className="text-slate-500 shrink-0" />
+    </button>
+  );
+}
+
+function SetupHeading() {
+  return <div className="text-xs uppercase tracking-wide font-semibold text-slate-500 mt-5 mb-2 px-1">Set up</div>;
+}
+
 function AllBalances() {
   const { players, settings } = useApp();
   const rule = useMemo(() => lowBalanceRule(settings), [settings]);
   const sorted = useMemo(() => players.filter(p => !p.archived).sort((a, b) => a.balance - b.balance), [players]);
+  const [showAll, setShowAll] = useState(false);
+  const lowCount = sorted.filter(p => isLowBalance(p, rule)).length;
+  const shown = showAll ? sorted : sorted.filter(p => isLowBalance(p, rule));
 
   return (
     <div className="neon-card card-rose mb-4">
       <div className="text-sm font-semibold text-slate-200 mb-1">All balances</div>
-      <p className="text-[11px] text-slate-500 mb-3">Lowest first. Red means under ${rule.threshold.toFixed(2)}.</p>
+      <p className="text-[11px] text-slate-500 mb-3">
+        {lowCount === 0 ? `Nobody is under $${rule.threshold.toFixed(2)}.` : `${lowCount} ${lowCount === 1 ? 'player is' : 'players are'} under $${rule.threshold.toFixed(2)}, lowest first.`}
+      </p>
       <div className="flex flex-col gap-1.5">
-        {sorted.map(p => {
+        {shown.map(p => {
           const isLow = isLowBalance(p, rule);
           const isFundHolder = !!settings.fund_manager && p.name === settings.fund_manager;
           return (
@@ -571,40 +491,15 @@ function AllBalances() {
                 <span className="text-sm text-slate-300">{p.name}</span>
                 {isFundHolder && <span className="text-[10px] text-violet-400 font-medium">Fund holder</span>}
               </div>
-              <span className={`text-sm font-bold ${isLow ? 'text-red-400' : 'text-emerald-400'}`}>${p.balance.toFixed(2)}</span>
+              <span className={`text-sm font-bold ${isLow ? 'text-red-400' : 'text-emerald-400'}`}>${(Math.round(p.balance * 100) / 100 || 0).toFixed(2)}</span>
               {isLow && <AlertCircle size={12} className="text-red-400" />}
             </div>
           );
         })}
       </div>
-    </div>
-  );
-}
-
-// Clear a player's PIN so they set a new one at their next login.
-function ResetPlayerPin() {
-  const { players, resetPlayerPin, verifyAdminPin, showToast } = useApp();
-  const [name, setName] = useState('');
-  const reset = async () => {
-    const p = players.find(x => x.name === name);
-    if (!p?.id) return;
-    if (!verifyAdminPin()) return;
-    if (!window.confirm(`Reset PIN for ${p.name}? They will need to set a new PIN on next login.`)) return;
-    await resetPlayerPin(p.id);
-    setName('');
-    showToast(`${p.name}'s PIN reset ✓`);
-  };
-  return (
-    <div className="neon-card card-rose mb-4">
-      <div className="text-sm font-semibold text-slate-200 mb-1 flex items-center gap-2"><KeyRound size={14} className="text-rose-400" /> Reset a player's PIN</div>
-      <p className="text-[11px] text-slate-500 mb-3">For a player who is locked out and has no email on file. Players with an email can use "Forgot PIN" themselves.</p>
-      <div className="flex gap-2">
-        <select value={name} onChange={e => setName(e.target.value)} className="flex-1 min-w-0 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none">
-          <option value="">Choose a player</option>
-          {players.filter(p => !p.archived).map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
-        </select>
-        <button onClick={reset} disabled={!name} className="px-4 rounded-xl bg-rose-700/60 hover:bg-rose-600/70 disabled:opacity-40 text-rose-100 text-sm font-semibold border border-rose-600/40 transition-colors">Reset</button>
-      </div>
+      <button onClick={() => setShowAll(v => !v)} className="w-full mt-3 py-2 rounded-xl bg-slate-800/50 border border-slate-700/40 text-slate-300 text-xs font-semibold">
+        {showAll ? 'Show only low balances' : `Show all ${sorted.length} players`}
+      </button>
     </div>
   );
 }
@@ -969,9 +864,6 @@ export default function AdminTab() {
   const [club, setClub] = useState(clubFromSettings);
   const [newAdmin, setNewAdmin] = useState('');
   const [savingAdmin, setSavingAdmin] = useState(false);
-  const [fundHolder, setFundHolder] = useState(settings.fund_manager || '');
-  const [payName, setPayName] = useState(settings.payment_recipient_name || '');
-  const [payEmail, setPayEmail] = useState(settings.payment_recipient_email || '');
   const [broadcastMsg, setBroadcastMsg] = useState('');
   const [showBroadcast, setShowBroadcast] = useState(false);
   const [broadcasting, setBroadcasting] = useState(false);
@@ -985,9 +877,6 @@ export default function AdminTab() {
   useEffect(() => {
     if (pinVerified) { loadPendingPayments(); loadPlayerTransfers(); }
     setClub(clubFromSettings());
-    setFundHolder(settings.fund_manager || '');
-    setPayName(settings.payment_recipient_name || '');
-    setPayEmail(settings.payment_recipient_email || '');
   }, [settings, pinVerified]);
 
   if (!pinVerified) return <PinLockScreen />;
@@ -1041,23 +930,6 @@ export default function AdminTab() {
     if (error) { showToast(`Save failed: ${error.message}`); return; }
     await loadSettings();
     showToast('Club details saved');
-  };
-
-  const handleSaveFundHolder = async () => {
-    const { error } = await supabase.from('settings').upsert({ key: 'fund_manager', value: fundHolder }, { onConflict: 'key' });
-    if (error) { showToast(`Save failed: ${error.message}`); return; }
-    await loadSettings();
-    showToast(fundHolder ? `${fundHolder} is now the fund holder` : 'Fund holder cleared');
-  };
-
-  const handleSavePaymentRecipient = async () => {
-    if (!payName.trim()) { showToast('Recipient name required'); return; }
-    if (!payEmail.trim() || !payEmail.includes('@')) { showToast('Valid email required'); return; }
-    const { error: nameErr } = await supabase.from('settings').upsert({ key: 'payment_recipient_name', value: payName.trim() }, { onConflict: 'key' });
-    const { error: emailErr } = await supabase.from('settings').upsert({ key: 'payment_recipient_email', value: payEmail.trim() }, { onConflict: 'key' });
-    if (nameErr || emailErr) { showToast(`Save failed: ${nameErr?.message || emailErr?.message || 'unknown'}`); return; }
-    await loadSettings();
-    showToast('Payment recipient updated!');
   };
 
   const handleBroadcastSend = async () => {
@@ -1143,6 +1015,8 @@ export default function AdminTab() {
       readyToFinalize.push({ day: d, label: getSessionLabel(d) });
     }
   });
+  const notCompleted = playDays.map(pd => pd.id).filter(day =>
+    !completedSessions.some(s => s.week === getCompletedWeekKey(day) && s.day === day));
   const pendingExtra = extraSessions.filter(s => isExtraSessionEnded(s.session_date, s.end_time) && !s.auto_deducted && !s.cancelled);
   const pendingTransferCount = playerTransfers.filter(t => t.status === 'pending').length;
   const todoCount = readyToFinalize.length + pendingExtra.length + pendingTransferCount + pendingPayments.length;
@@ -1280,88 +1154,53 @@ export default function AdminTab() {
         <p className="text-[11px] text-slate-500 mb-3">Stop players changing their vote for a session.</p>
         {playDays.map(pd => <VotingLockToggle key={pd.id} day={pd.id} />)}
       </div>
-      <div className="neon-card card-sky mb-4">
-        <div className="text-sm font-semibold text-slate-200 mb-3">Courts</div>
-        <CourtHoursAlert />
-        <div className="text-[11px] text-slate-500 mb-3 bg-white/[0.03] border border-white/[0.06] rounded-lg p-2">
-          Courts open automatically as players vote — 1 court per 4 voters (max 4 courts, 20 accepted).
-          Extra attendees join the waitlist and auto-promote when a court opens or someone drops.
-        </div>
-        {playDays.map(pd => <SplitCourtConfig key={pd.id} day={pd.id} />)}
-      </div>
+      {notCompleted.length > 0 && (
       <div className="neon-card mb-4">
         <div className="flex items-center gap-2 mb-3">
           <CheckCircle size={15} className="text-violet-400" />
           <span className="text-sm font-semibold text-slate-200">Complete a session by hand</span>
         </div>
         <div className="text-xs text-slate-500 mb-3">Manually complete a session, deduct fees, and send emails to all players. Use this if auto-completion didn't trigger.</div>
-        {playDays.map(pd => pd.id).map(day => {
-          const week = getCompletedWeekKey(day);
-          const done = completedSessions.some(s => s.week === week && s.day === day);
-          return (
+        {notCompleted.map(day => (
             <div key={day} className="flex items-center justify-between bg-slate-800/50 rounded-xl px-4 py-3 mb-2">
               <div>
                 <div className="text-sm font-medium text-slate-200">{getSessionLabel(day)}</div>
-                <div className="text-xs text-slate-500 mt-0.5">{done ? 'Already completed this week' : 'Not yet completed'}</div>
+                <div className="text-xs text-slate-500 mt-0.5">Not completed this week</div>
               </div>
-              {done ? (
-                <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-semibold"><CheckCircle size={14} /> Done</div>
-              ) : (
-                <button onClick={() => handleCompleteSessionManual(day)} disabled={completing === day} className="text-xs px-3 py-1.5 rounded-lg bg-emerald-700/60 hover:bg-emerald-600/70 text-emerald-200 font-semibold border border-emerald-600/40 transition-colors disabled:opacity-50">
-                  {completing === day ? 'Completing...' : 'Complete'}
-                </button>
-              )}
+              <button onClick={() => handleCompleteSessionManual(day)} disabled={completing === day} className="text-xs px-3 py-1.5 rounded-lg bg-emerald-700/60 hover:bg-emerald-600/70 text-emerald-200 font-semibold border border-emerald-600/40 transition-colors disabled:opacity-50">
+                {completing === day ? 'Completing...' : 'Complete'}
+              </button>
             </div>
-          );
-        })}
+        ))}
       </div>
+      )}
+          <SetupHeading />
+          <Fold title="Court-hours alert" summary="Get told when bought court hours run low">
+            <div className="neon-card card-sky mb-4">
+              <CourtHoursAlert />
+            </div>
+          </Fold>
         </div>
       )}
 
       {section === 'money' && (
         <div className="fl-tab-in">
           <AllBalances />
-          <div className="neon-card card-amber mb-4">
-            <div className="text-sm font-semibold text-slate-200 mb-1">Balance rules</div>
-            <p className="text-[11px] text-slate-500">Who gets reminded to top up, and who can still vote.</p>
-            <LowBalanceReminders />
-            <MinVoteBalanceConfig />
-          </div>
           <PendingTransfers view="history" />
-      <div className="neon-card card-rose mb-4">
-        <div className="text-sm font-semibold text-slate-200 mb-1">Fund holder</div>
-        <p className="text-[11px] text-slate-500 mb-3">The player who collects members' payments and pays for courts and birdies. Wallet → Club Fund shows whether they are owed money. They get no low-balance reminders.</p>
-        <div className="flex gap-2">
-          <select value={fundHolder} onChange={e => setFundHolder(e.target.value)} className="flex-1 min-w-0 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none">
-            <option value="">No fund holder</option>
-            {players.filter(p => !p.archived).map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
-          </select>
-          <button onClick={handleSaveFundHolder} className="px-4 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 text-sm font-semibold border border-slate-700/40 transition-colors">Save</button>
-        </div>
-      </div>
-          <PaymentSettings />
-      <div className="neon-card card-cyan mb-4">
-        <div className="flex items-center gap-2 mb-3">
-          <span className="text-sm font-semibold text-slate-200">Payment recipient</span>
-        </div>
-        <p className="text-[11px] text-slate-500 mb-3">Who players send Interac e-Transfers to. Shown on the Home tab top-up screen.</p>
-        <label className="text-[11px] text-slate-400 block mb-1">Name</label>
-        <input
-          value={payName}
-          onChange={e => setPayName(e.target.value)}
-          placeholder="Recipient name"
-          className="w-full bg-slate-800/60 border border-slate-700/40 rounded-xl px-3 py-2 text-sm text-slate-100 outline-none mb-2"
-        />
-        <label className="text-[11px] text-slate-400 block mb-1">Interac email</label>
-        <input
-          value={payEmail}
-          onChange={e => setPayEmail(e.target.value)}
-          placeholder="email@example.com"
-          inputMode="email"
-          className="w-full bg-slate-800/60 border border-slate-700/40 rounded-xl px-3 py-2 text-sm text-slate-100 outline-none mb-3"
-        />
-        <button onClick={handleSavePaymentRecipient} className="w-full bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save Recipient</button>
-      </div>
+          <SetupHeading />
+          <Fold title="Fund holder" summary={settings.fund_manager ? `${settings.fund_manager} · hand over when they step down` : 'Nobody yet'}>
+            <FundHolderCard />
+          </Fold>
+          <Fold title="Balance rules" summary="Low-balance reminders, minimum balance to vote">
+            <div className="neon-card card-amber mb-4">
+              <p className="text-[11px] text-slate-500">Who gets reminded to top up, and who can still vote.</p>
+              <LowBalanceReminders />
+              <MinVoteBalanceConfig />
+            </div>
+          </Fold>
+          <Fold title="Payments" summary="How members pay, price, ways to pay">
+            <PaymentSettings />
+          </Fold>
         </div>
       )}
 
@@ -1415,12 +1254,12 @@ export default function AdminTab() {
           <button onClick={() => newAdmin && setAdmin(newAdmin, true)} disabled={!newAdmin || savingAdmin} className="px-4 rounded-xl bg-rose-700/60 hover:bg-rose-600/70 disabled:opacity-40 text-rose-100 text-sm font-semibold border border-rose-600/40 transition-colors">Add</button>
         </div>
       </div>
-          <ResetPlayerPin />
         </div>
       )}
 
       {section === 'club' && (
         <div className="fl-tab-in">
+          <Fold title="Club details" summary={settings.club_name || 'Name, town, web address, email sender'}>
       <div className="neon-card card-cyan mb-4">
         <div className="text-sm font-semibold text-slate-200 mb-1">Club details</div>
         <p className="text-[11px] text-slate-500 mb-3">Shown in emails, push alerts, calendar invites and PDFs.</p>
@@ -1443,7 +1282,11 @@ export default function AdminTab() {
         ))}
         <button onClick={handleSaveClub} className="w-full mt-1 bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save club details</button>
       </div>
-          <PlayDaysConfig />
+          </Fold>
+          <Fold title="Play days" summary={playDays.map(pd => getSessionLabel(pd.id)).join(', ')}>
+            <PlayDaysConfig />
+          </Fold>
+          <Fold title={`Admin PIN and ${biometricLabel()}`} summary="Change the admin PIN">
       <div className="neon-card card-rose mb-4">
         <div className="text-sm font-semibold text-slate-200 mb-1 flex items-center gap-2"><Lock size={14} className="text-rose-400" /> Admin PIN and {biometricLabel()}</div>
         <p className="text-[11px] text-slate-500 mb-3">Stored in the database so it survives every deploy. Use 4–8 digits.</p>
@@ -1461,6 +1304,7 @@ export default function AdminTab() {
         </div>
         <AdminFaceIdCard variant="setting" />
       </div>
+          </Fold>
         </div>
       )}
 

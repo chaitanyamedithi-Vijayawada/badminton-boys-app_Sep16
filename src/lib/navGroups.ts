@@ -12,7 +12,7 @@ export interface NavGroup {
 
 // Screens switched off for the whole club. Their code stays, so bringing one
 // back is a one-line change: remove it from this list.
-export const RETIRED_TABS: TabId[] = ['exercises'];
+export const RETIRED_TABS: TabId[] = ['exercises', 'match'];
 
 export function isRetiredTab(tab: TabId): boolean {
   return RETIRED_TABS.includes(tab);

@@ -25,7 +25,8 @@ describe('navGroups', () => {
     const play = groupOfTab('match');
     expect(tabForGroup(play, [], 'tournament')).toBe('tournament');
     expect(tabForGroup(play, ['match'])).toBe('tournament');
-    expect(tabForGroup(play, ['tournament'], 'tournament')).toBe('match');
+    // Matches is retired, so Play always lands on the Cup.
+    expect(tabForGroup(play, [], 'match')).toBe('tournament');
   });
 });
 
@@ -34,5 +35,8 @@ describe('retired tabs', () => {
     const more = groupOfTab('admin');
     expect(visibleTabsOf(more, [])).toEqual(['admin']);
     expect(tabForGroup(more, [], 'exercises')).toBe('admin');
+  });
+  it('keeps Matches out of the Play group', () => {
+    expect(visibleTabsOf(groupOfTab('tournament'), [])).toEqual(['tournament']);
   });
 });

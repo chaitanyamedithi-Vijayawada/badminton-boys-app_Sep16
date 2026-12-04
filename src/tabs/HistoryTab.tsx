@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { CheckCircle, Zap, UserPlus, X, Users, Clock, Plus, Share2, CalendarCheck } from 'lucide-react';
+import { CheckCircle, Zap, UserPlus, X, Users, Clock, Share2, CalendarCheck } from 'lucide-react';
 import EmptyState from '../components/EmptyState';
 import { useApp } from '../context/AppContext';
 import { makeInitials } from '../lib/constants';
@@ -9,7 +9,6 @@ import { usePlayerLedger } from '../hooks/usePlayerLedger';
 import { getSessionLabel } from '../lib/cutoff';
 import { supabase } from '../lib/supabase';
 import type { Day, GuestLevel, GuestEntry } from '../types';
-import LogPastSessionModal from '../components/history/LogPastSessionModal';
 import SessionRecapSheet from '../components/history/SessionRecapSheet';
 import { buildSessionRecap, longDateLabel, type SessionRecap } from '../lib/sessionRecap';
 
@@ -231,9 +230,6 @@ export default function HistoryTab() {
   } = useApp();
 
   const isAdmin = currentUser?.role === 'admin';
-
-  // Admin-only "Log past session" modal (retro-log a missed Sat/Tue session)
-  const [showLogPast, setShowLogPast] = useState(false);
 
   // ── Player-hours adjustment state ────────────────────────────────────────────
   const [adjustingHoursFor, setAdjustingHoursFor] = useState<string | null>(null);
@@ -1487,32 +1483,11 @@ export default function HistoryTab() {
 
   return (
     <div className="px-4 pt-4 pb-6">
-      {isAdmin && (
-        <div className="mb-3">
-          <button
-            onClick={() => setShowLogPast(true)}
-            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-amber-900/20 hover:bg-amber-900/30 border border-amber-700/40 text-amber-300 text-sm font-semibold transition-colors"
-          >
-            <Plus size={14} /> Log past session
-          </button>
-        </div>
-      )}
-
       {recap && (
         <SessionRecapSheet
           recap={recap}
           link={settings.app_url || undefined}
           onClose={() => setRecap(null)}
-          showToast={showToast}
-        />
-      )}
-
-      {showLogPast && (
-        <LogPastSessionModal
-          players={players}
-          ratePerCourt={ratePerCourt}
-          onClose={() => setShowLogPast(false)}
-          onSuccess={() => { loadCompletedSessions(); }}
           showToast={showToast}
         />
       )}

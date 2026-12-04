@@ -19,7 +19,7 @@ import { getUpcomingSessionDate, sortPlayDaysByUpcoming, sortExtraSessionsByDate
 import { useWaitlist } from '../hooks/useWaitlist';
 import { usePlayerLedger } from '../hooks/usePlayerLedger';
 import { sessionBalanceChange } from '../lib/ledger';
-import { MAX_COURTS, capacityFor, courtsOpenFor } from '../lib/waitlist';
+import { MAX_COURTS, BASE_PER_COURT, capacityFor, courtsOpenFor } from '../lib/waitlist';
 import { playMascot, shouldRemindOnce } from '../lib/mascot';
 import { showConfirmation } from '../lib/confirm';
 import { readPaymentConfig, canRsvp, formatMoney } from '../lib/payments';
@@ -85,7 +85,8 @@ function SessionCard({ day }: { day: Day }) {
   const acceptedCount = waitlist.accepted.length;
   const autoCourtsOpen = waitlist.courtsOpen;
   const autoCapacity = waitlist.capacity;
-  const maxCapacity = capacityFor(MAX_COURTS); // 20 hard ceiling
+  // Spots follow the courts open now (accepted players only), not the venue maximum.
+  const courtCapacity = autoCapacity > 0 ? autoCapacity : acceptedCount;
   const myStatus = myName ? rsvps[myName] : undefined;
   // Derived state for the current player: are they in, waiting, or out?
   const myWaitState: 'accepted' | 'waitlisted' | 'none' = myName
@@ -135,7 +136,7 @@ function SessionCard({ day }: { day: Day }) {
   const meRow = players.find(p => p.name === myName);
   const myLedger = usePlayerLedger(alreadyCompleted ? meRow?.id : undefined, meRow?.balance);
   const isInReviewWindow = sessionEnded && !alreadyCompleted && !isCancelled && !autoCancel;
-  const progressPercent = maxCapacity > 0 ? Math.min(100, (acceptedCount / maxCapacity) * 100) : 0;
+  const progressPercent = courtCapacity > 0 ? Math.min(100, (acceptedCount / courtCapacity) * 100) : 0;
 
   // Admin-set session length (hours per court) for this week+day, default 2.
   const sessionHours = Number(settings[`session_hours_${week}_${day}`]) || defaultSessionHours(day);
@@ -863,13 +864,13 @@ function SessionCard({ day }: { day: Day }) {
 
       {/* Progress bar */}
       <div className="mb-3" style={{ overflow: 'visible', position: 'relative' }}>
-        <div className="flex justify-between text-xs text-slate-400 mb-1">
+        <div className="flex justify-between text-xs text-slate-400 mb-5">
           {/* Accepted players only; anyone beyond capacity is shown as waiting. */}
           <span>
             {acceptedCount} confirmed
             {waitlist.waitlisted.length > 0 && <span className="text-amber-400"> · {waitlist.waitlisted.length} waiting</span>}
           </span>
-          <span>Max {maxCapacity}</span>
+          <span>{autoCourtsOpen > 0 ? `${autoCourtsOpen} court${autoCourtsOpen === 1 ? '' : 's'} · ${courtCapacity} spots` : `${BASE_PER_COURT} needed for a court`}</span>
         </div>
         <div className="progress-bar-wrap" style={{ position: 'relative', overflow: 'visible' }}>
           <div
@@ -880,17 +881,15 @@ function SessionCard({ day }: { day: Day }) {
               position: 'relative',
             }}
           />
-          {goingCount > 0 && goingCount < maxCapacity && (
-            <span style={{
+          {acceptedCount > 0 && (
+            <span className="rally-shuttle" aria-hidden="true" style={{
               position: 'absolute',
-              left: `${Math.min(96, progressPercent)}%`,
+              left: `${Math.min(93, progressPercent)}%`,
               top: '-10px',
-              fontSize: progressPercent >= 75 ? '20px' : '16px',
-              animation: 'runnerBounce 0.5s ease-in-out 6', // a few hops, then rest (battery)
+              fontSize: '15px',
               pointerEvents: 'none',
               lineHeight: 1,
               zIndex: 10,
-              transform: 'scaleX(-1)',
             }}>
               🏸
             </span>
