@@ -1353,15 +1353,6 @@ export default function AdminTab() {
         </div>
       )}
 
-      <button
-        onClick={() => {
-          if (!window.confirm('Log out?')) return;
-          logout();
-        }}
-        className="w-full py-3 rounded-xl border border-red-900/40 text-red-400 text-sm font-semibold hover:bg-red-900/20 transition-colors mt-2"
-      >
-        Log Out
-      </button>
     </div>
   );
 }

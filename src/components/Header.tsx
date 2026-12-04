@@ -13,7 +13,7 @@ const ALERT_OPTIONS: { kind: AlertKind; label: string; hint: string }[] = [
   { kind: 'payment',     label: 'Payments & charges', hint: 'Payment confirmed, session charges' },
 ];
 import { makeInitials, THEMES, getSavedTheme, applyTheme, type ThemeId } from '../lib/constants';
-import { Delete, Pencil, Mail, X } from 'lucide-react';
+import { Delete, Camera, Mail, X } from 'lucide-react';
 import { useDialog } from '../hooks/useDialog';
 import { canUseBiometrics, biometricLabel, hasPasskeyOnDevice, disablePasskeyOnDevice } from '../lib/passkeys';
 import type { TabId } from '../types';
@@ -150,7 +150,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
   // Shared styling for a collapsed settings row: label left, current value right.
   const settingRowStyle: React.CSSProperties = {
     width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-    padding: '11px 2px', background: 'none', border: 'none',
+    padding: '8px 2px', background: 'none', border: 'none',
     borderTop: '1px solid #1e1e2e', cursor: 'pointer', textAlign: 'left',
   };
   const settingLabelStyle: React.CSSProperties = { fontSize: 13, color: '#cbd5e1', fontWeight: 500 };
@@ -376,7 +376,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
             style={{
               background: '#0f172a', border: '1px solid #1e293b',
               borderRadius: 20, padding: '12px 24px 24px', width: '100%', maxWidth: 320,
-              display: 'flex', flexDirection: 'column', gap: 16,
+              display: 'flex', flexDirection: 'column', gap: 4,
               margin: 'auto',
               position: 'relative',
               outline: 'none',
@@ -401,9 +401,9 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
             </button>
      {/* Player info */}
      {myName && currentPlayer && (
-              <div style={{ paddingBottom: 16, borderBottom: '1px solid #1e293b' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-                  {/* Avatar with emoji picker — shows uploaded photo first,
+              <div style={{ paddingBottom: 8, borderBottom: '1px solid #1e293b' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8, position: 'relative' }}>
+                  {/* Avatar: tap to change photo or emoji — shows uploaded photo first,
                       falling back to emoji, then initials. */}
                   <button
                     onClick={() => setShowEmojiPicker(v => !v)}
@@ -417,7 +417,8 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                       cursor: 'pointer', flexShrink: 0, position: 'relative',
                       overflow: 'hidden', padding: 0,
                     }}
-                    title="Change emoji"
+                    title="Change photo or emoji"
+                    aria-label="Change photo or emoji"
                   >
                     {currentPlayer.avatar_url ? (
                       <img
@@ -428,15 +429,15 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                     ) : (
                       <>{currentPlayer.emoji || initials}</>
                     )}
-                    <span style={{
-                      position: 'absolute', bottom: -4, right: -4,
-                      background: '#1e293b', borderRadius: '50%',
-                      width: 18, height: 18, fontSize: 10,
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      border: '1px solid #334155',
-                    }}><Pencil size={10} /></span>
                   </button>
-                  <div>
+                  <span aria-hidden="true" style={{
+                      position: 'absolute', left: 40, top: 40,
+                      background: 'var(--accent)', borderRadius: '50%',
+                      width: 26, height: 26, pointerEvents: 'none',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      border: '2px solid #0f172a', boxShadow: '0 2px 6px rgba(0,0,0,0.5)',
+                    }}><Camera size={14} color="#fff" strokeWidth={2.5} /></span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: 16, fontWeight: 700, color: '#f1f5f9' }}>{myName}</div>
                     {/* Skill badge */}
                     {currentPlayer.skill && (
@@ -456,6 +457,56 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                          currentPlayer.skill === 'I' ? 'Intermediate' : 'Beginner'}
                       </span>
                     )}
+                    {/* Email */}
+                    <div style={{ marginTop: 6 }}>
+                  {editingEmail ? (
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <input
+                        type="email"
+                        value={emailDraft}
+                        onChange={e => setEmailDraft(e.target.value)}
+                        placeholder="your@email.com"
+                        autoFocus
+                        style={{
+                          flex: 1, background: '#1e293b', border: '1px solid #334155',
+                          borderRadius: 8, padding: '6px 10px', color: '#f1f5f9',
+                          fontSize: 13, outline: 'none',
+                        }}
+                      />
+                      <button
+                        onClick={() => handleSaveEmail(emailDraft)}
+                        style={{
+                          background: 'var(--accent)', color: '#fff', border: 'none',
+                          borderRadius: 8, padding: '6px 10px', fontSize: 12,
+                          fontWeight: 700, cursor: 'pointer',
+                        }}
+                      >Save</button>
+                      <button
+                        onClick={() => setEditingEmail(false)}
+                        style={{
+                          background: '#1e293b', color: '#94a3b8', border: '1px solid #334155',
+                          borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer',
+                        }}
+                      >✕</button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => { setEmailDraft(currentPlayer.email ?? ''); setEditingEmail(true); }}
+                      style={{
+                        background: 'none', border: 'none', cursor: 'pointer',
+                        display: 'flex', alignItems: 'center', gap: 6, padding: 0,
+                      }}
+                    >
+                      <Mail size={13} color="#94a3b8" />
+                      <span style={{
+                        fontSize: 12, color: currentPlayer.email ? '#94a3b8' : '#475569',
+                        textDecoration: 'underline', textDecorationStyle: 'dotted',
+                      }}>
+                        {currentPlayer.email ?? 'Add email address'}
+                      </span>
+                    </button>
+                  )}
+                </div>
                   </div>
                 </div>
 
@@ -466,6 +517,41 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                     background: '#1e293b', borderRadius: 12, padding: 12,
                     marginBottom: 8, border: '1px solid #334155',
                   }}>
+                    <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+                      <label style={{
+                        flex: 1, padding: '8px 12px', borderRadius: 10,
+                        background: 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 700,
+                        cursor: uploadingAvatar ? 'wait' : 'pointer', textAlign: 'center',
+                        opacity: uploadingAvatar ? 0.6 : 1,
+                      }}>
+                        {uploadingAvatar ? 'Uploading…' : currentPlayer.avatar_url ? 'Change photo' : 'Upload photo'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={uploadingAvatar}
+                          onChange={e => {
+                            const f = e.target.files?.[0];
+                            if (f) handleAvatarFile(f);
+                            e.target.value = '';
+                          }}
+                          style={{ display: 'none' }}
+                        />
+                      </label>
+                      {currentPlayer.avatar_url && !uploadingAvatar && (
+                        <button
+                          onClick={handleRemoveAvatar}
+                          style={{
+                            padding: '8px 12px', borderRadius: 10,
+                            background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.30)',
+                            color: '#f87171', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                          }}
+                        >Remove</button>
+                      )}
+                    </div>
+                    {avatarError && (
+                      <div style={{ width: '100%', fontSize: 11, color: '#f87171' }}>{avatarError}</div>
+                    )}
+                    <div style={{ width: '100%', fontSize: 11, color: '#64748b' }}>Or pick an emoji:</div>
                     {EMOJIS.map(e => (
                       <button
                         key={e}
@@ -488,54 +574,8 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                   </div>
                 )}
 
-                {/* Profile photo controls */}
-                <div style={{ marginTop: 14 }}>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <label
-                      style={{
-                        flex: 1, padding: '8px 12px', borderRadius: 10,
-                        background: '#1e293b', border: '1px solid #334155',
-                        color: '#cbd5e1', fontSize: 12, fontWeight: 600,
-                        cursor: uploadingAvatar ? 'wait' : 'pointer', textAlign: 'center',
-                        opacity: uploadingAvatar ? 0.6 : 1,
-                      }}
-                    >
-                      {uploadingAvatar
-                        ? '⏳ Uploading…'
-                        : currentPlayer.avatar_url ? 'Change photo' : 'Upload photo'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        disabled={uploadingAvatar}
-                        onChange={e => {
-                          const f = e.target.files?.[0];
-                          if (f) handleAvatarFile(f);
-                          // Reset so picking the same file again still fires onChange
-                          e.target.value = '';
-                        }}
-                        style={{ display: 'none' }}
-                      />
-                    </label>
-                    {currentPlayer.avatar_url && !uploadingAvatar && (
-                      <button
-                        onClick={handleRemoveAvatar}
-                        style={{
-                          padding: '8px 12px', borderRadius: 10,
-                          background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.30)',
-                          color: '#f87171', fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                        }}
-                      >Remove</button>
-                    )}
-                  </div>
-                  {avatarError && (
-                    <div style={{ marginTop: 6, fontSize: 11, color: '#f87171' }}>
-                      {avatarError}
-                    </div>
-                  )}
-                </div>
-
                 {/* Shirt size — collapsed to a summary row; expand to pick */}
-                <div style={{ marginTop: 12 }}>
+                <div style={{ marginTop: 4 }}>
                   <button onClick={() => setShirtOpen(o => !o)} style={settingRowStyle}>
                     <span style={settingLabelStyle}>Shirt size</span>
                     <span style={settingValueStyle}>
@@ -582,7 +622,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                 {/* Notifications status — lets players see and fix their own
                     push state (biggest cause of missed reminders is an expired
                     or never-granted subscription on their device). */}
-                <div style={{ marginTop: 12 }}>
+                <div style={{ marginTop: 0 }}>
                   <div style={{ ...settingRowStyle, cursor: 'default' }}>
                     <span style={settingLabelStyle}>Notifications</span>
                     {pushStatus === 'loading' ? (
@@ -660,56 +700,6 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                   )}
                 </div>
 
-                {/* Email */}
-                <div style={{ marginTop: 4 }}>
-                  {editingEmail ? (
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <input
-                        type="email"
-                        value={emailDraft}
-                        onChange={e => setEmailDraft(e.target.value)}
-                        placeholder="your@email.com"
-                        autoFocus
-                        style={{
-                          flex: 1, background: '#1e293b', border: '1px solid #334155',
-                          borderRadius: 8, padding: '6px 10px', color: '#f1f5f9',
-                          fontSize: 13, outline: 'none',
-                        }}
-                      />
-                      <button
-                        onClick={() => handleSaveEmail(emailDraft)}
-                        style={{
-                          background: 'var(--accent)', color: '#fff', border: 'none',
-                          borderRadius: 8, padding: '6px 10px', fontSize: 12,
-                          fontWeight: 700, cursor: 'pointer',
-                        }}
-                      >Save</button>
-                      <button
-                        onClick={() => setEditingEmail(false)}
-                        style={{
-                          background: '#1e293b', color: '#94a3b8', border: '1px solid #334155',
-                          borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer',
-                        }}
-                      >✕</button>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => { setEmailDraft(currentPlayer.email ?? ''); setEditingEmail(true); }}
-                      style={{
-                        background: 'none', border: 'none', cursor: 'pointer',
-                        display: 'flex', alignItems: 'center', gap: 6, padding: 0,
-                      }}
-                    >
-                      <Mail size={13} color="#94a3b8" />
-                      <span style={{
-                        fontSize: 12, color: currentPlayer.email ? '#94a3b8' : '#475569',
-                        textDecoration: 'underline', textDecorationStyle: 'dotted',
-                      }}>
-                        {currentPlayer.email ?? 'Add email address'}
-                      </span>
-                    </button>
-                  )}
-                </div>
               </div>
             )}
 
