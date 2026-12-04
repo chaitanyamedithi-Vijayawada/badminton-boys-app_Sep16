@@ -12,6 +12,7 @@ import { notifyRsvp } from '../lib/notifications';
 import ExtraSessionCard from '../components/ExtraSessionCard';
 import BroadcastBanner from '../components/BroadcastBanner';
 import PushNudge from '../components/PushNudge';
+import QuickSignInOffer from '../components/clubs/QuickSignInOffer';
 import PlayerAvatar from '../components/PlayerAvatar';
 import EmptyState from '../components/EmptyState';
 import NextUpCard from '../components/home/NextUpCard';
@@ -1329,6 +1330,7 @@ export default function HomeTab() {
 
 
       <BroadcastBanner />
+      <QuickSignInOffer />
       <PushNudge />
       {isLoggedIn && <InviteCard compact />}
 
