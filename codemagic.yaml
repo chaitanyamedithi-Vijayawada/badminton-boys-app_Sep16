@@ -1,0 +1,52 @@
+# Cloud iOS build (no Mac needed). Codemagic free tier: 500 macOS minutes/month.
+# One-time setup in Codemagic (see docs/ios/SETUP.md):
+#   1. Add this repo as an app.
+#   2. Team settings → Integrations → App Store Connect: add an API key, name it "courtcrew-asc".
+#   3. Code signing: let Codemagic fetch/create the distribution certificate and
+#      App Store profile for net.badmintonboys.courtcrew.
+# Run the "ios-testflight" workflow from the Codemagic dashboard; the build
+# lands in TestFlight about 10 to 20 minutes later.
+workflows:
+  ios-testflight:
+    name: iOS → TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    integrations:
+      app_store_connect: courtcrew-asc
+    environment:
+      xcode: latest
+      node: 20
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: net.badmintonboys.courtcrew
+      vars:
+        BUNDLE_ID: net.badmintonboys.courtcrew
+        XCODE_PROJECT: ios/App/App.xcodeproj
+        XCODE_SCHEME: App
+    triggering:
+      events: []   # manual runs only, so pushes don't spend build minutes
+    scripts:
+      - name: Install
+        script: npm ci
+      - name: Build web assets (bundled fallback) and sync iOS
+        script: |
+          npm run build
+          npx cap sync ios
+      - name: Production push entitlement
+        script: |
+          /usr/libexec/PlistBuddy -c "Set :aps-environment production" ios/App/App/App.entitlements
+      - name: Signing profiles
+        script: xcode-project use-profiles
+      - name: Build number
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0)
+          cd ios/App && agvtool new-version -all $((LATEST + 1))
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa --project "$XCODE_PROJECT" --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

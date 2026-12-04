@@ -1,0 +1,4 @@
+{
+  "webcredentials": { "apps": ["APPLE_TEAM_ID.net.badmintonboys.courtcrew"] },
+  "applinks": { "details": [{ "appIDs": ["APPLE_TEAM_ID.net.badmintonboys.courtcrew"], "components": [{ "/": "/*" }] }] }
+}

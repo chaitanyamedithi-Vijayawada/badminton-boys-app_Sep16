@@ -13,3 +13,7 @@
 
 /manifest.webmanifest
   Cache-Control: no-cache, no-store, must-revalidate
+
+# iOS app: Face ID passkeys + links (Apple fetches this; must be JSON).
+/.well-known/apple-app-site-association
+  Content-Type: application/json
