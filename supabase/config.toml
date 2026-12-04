@@ -42,3 +42,6 @@ verify_jwt = true
 
 [functions.waitlist-notify]
 verify_jwt = true
+
+[functions.account]
+verify_jwt = false

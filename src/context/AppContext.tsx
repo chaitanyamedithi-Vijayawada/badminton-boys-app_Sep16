@@ -1,6 +1,7 @@
 // @refresh reset
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useLiveTables } from '../lib/realtime';
+import { registerNativePush } from '../lib/nativePush';
 import { loginWithPasskey, prepareEnableAdminPasskey, unlockAdminWithPasskey, type PreparedPasskey } from '../lib/passkeys';
 import { loadBalanceMap } from '../lib/balances';
 import { fetchAllRows } from '../lib/fetchAll';
@@ -1505,6 +1506,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!myName || !dataReady) return;
     registerPlayerForNotifications(myName, adminNames);
+    registerNativePush(myName);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myName, dataReady, adminKey]);
 

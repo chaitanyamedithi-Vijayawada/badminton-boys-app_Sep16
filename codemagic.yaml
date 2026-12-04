@@ -1,0 +1,102 @@
+# Cloud iOS build (no Mac needed). Codemagic free tier: 500 macOS minutes/month.
+# One-time setup in Codemagic (see docs/ios/SETUP.md):
+#   1. Add this repo as an app.
+#   2. Team settings → Integrations → App Store Connect: add an API key, name it "courtcrew-asc".
+#   3. Code signing: let Codemagic fetch/create the distribution certificate and
+#      App Store profile for net.badmintonboys.courtcrew.
+# Run the "ios-testflight" workflow from the Codemagic dashboard; the build
+# lands in TestFlight about 10 to 20 minutes later.
+workflows:
+  ios-testflight:
+    name: iOS → TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    integrations:
+      app_store_connect: courtcrew-asc
+    environment:
+      xcode: latest
+      node: 22
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: net.badmintonboys.courtcrew
+      vars:
+        BUNDLE_ID: net.badmintonboys.courtcrew
+        XCODE_PROJECT: ios/App/App.xcodeproj
+        XCODE_SCHEME: App
+    triggering:
+      events: []   # manual runs only, so pushes don't spend build minutes
+    scripts:
+      - name: Install
+        script: npm ci
+      - name: Build web assets (bundled fallback) and sync iOS
+        script: |
+          npm run build
+          npx cap sync ios
+      - name: Production push entitlement
+        script: |
+          /usr/libexec/PlistBuddy -c "Set :aps-environment production" ios/App/App/App.entitlements
+      - name: Signing profiles
+        script: xcode-project use-profiles
+      - name: Build number
+        script: |
+          # Next number after TestFlight's latest; falls back to Codemagic's own
+          # build counter if the app's Apple ID isn't set or the lookup fails.
+          LATEST=$(app-store-connect get-latest-testflight-build-number "${APP_STORE_APPLE_ID:-}" 2>/dev/null || echo 0)
+          NEXT=$((LATEST + 1))
+          if [ "${BUILD_NUMBER:-0}" -gt "$NEXT" ]; then NEXT=$BUILD_NUMBER; fi
+          cd ios/App && agvtool new-version -all "$NEXT"
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa --project "$XCODE_PROJECT" --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+
+  android-play:
+    name: Android → Google Play (closed testing)
+    instance_type: linux_x2
+    max_build_duration: 40
+    environment:
+      node: 22
+      java: 21
+      android_signing:
+        - courtcrew-upload        # upload keystore added in Codemagic → Code signing
+      groups:
+        - google_play             # GCLOUD_SERVICE_ACCOUNT_CREDENTIALS (Play Console API JSON)
+        - firebase                # GOOGLE_SERVICES_JSON (base64 of google-services.json, for push)
+      vars:
+        PACKAGE_NAME: net.badmintonboys.courtcrew
+    triggering:
+      events: []   # manual runs only
+    scripts:
+      - name: Install
+        script: npm ci
+      - name: Build web assets and sync Android
+        script: |
+          npm run build
+          npx cap sync android
+      - name: Firebase config for push
+        script: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" | base64 --decode > android/app/google-services.json
+          else
+            echo "No GOOGLE_SERVICES_JSON: building without push"
+          fi
+      - name: Version code
+        script: |
+          LATEST=$(google-play get-latest-build-number --package-name "$PACKAGE_NAME" --tracks alpha,internal,production 2>/dev/null || echo 0)
+          echo "VERSION_CODE=$((LATEST + 1))" >> $CM_ENV
+      - name: Build signed AAB
+        script: |
+          cd android
+          ./gradlew bundleRelease -PversionCode=$VERSION_CODE
+    artifacts:
+      - android/app/build/outputs/bundle/release/*.aab
+    publishing:
+      google_play:
+        credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+        track: alpha            # "Closed testing" in Play Console
+        submit_as_draft: true   # first upload must be finished by hand in Play Console

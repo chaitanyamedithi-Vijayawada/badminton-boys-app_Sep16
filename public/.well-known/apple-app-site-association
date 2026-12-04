@@ -1,0 +1,4 @@
+{
+  "webcredentials": { "apps": ["52F27P64DK.net.badmintonboys.courtcrew"] },
+  "applinks": { "details": [{ "appIDs": ["52F27P64DK.net.badmintonboys.courtcrew"], "components": [{ "/": "/join/*" }] }] }
+}
