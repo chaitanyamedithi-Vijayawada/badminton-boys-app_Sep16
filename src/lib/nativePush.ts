@@ -1,0 +1,48 @@
+// Native push (iOS/Android app). The web build keeps using the OneSignal web
+// SDK from index.html; the app can't use web push, so it asks iOS/Android for a
+// push token and the `account` function links it to this player in OneSignal
+// with the same tags. Every existing push then reaches the app too.
+import { isNative, nativePlatform } from './native';
+import { invokeFunction } from './auth';
+
+let lastRegistered = '';
+
+export async function registerNativePush(playerName: string): Promise<void> {
+  if (!isNative() || !playerName) return;
+  try {
+    const { PushNotifications } = await import('@capacitor/push-notifications');
+    let perm = await PushNotifications.checkPermissions();
+    if (perm.receive === 'prompt' || perm.receive === 'prompt-with-rationale') {
+      perm = await PushNotifications.requestPermissions();
+    }
+    if (perm.receive !== 'granted') return;
+
+    await PushNotifications.removeAllListeners();
+    await PushNotifications.addListener('registration', async ({ value }) => {
+      const key = `${playerName}|${value}`;
+      if (key === lastRegistered) return;
+      lastRegistered = key;
+      const { error } = await invokeFunction('account', {
+        action: 'register-push',
+        token: value,
+        platform: nativePlatform(),
+        sandbox: import.meta.env.DEV === true,
+      });
+      if (error) { lastRegistered = ''; console.log('Native push register error:', error); }
+    });
+    await PushNotifications.addListener('registrationError', (e) => console.log('Push registration failed:', e));
+    // Tapping a notification opens the app; the app reloads its data on resume.
+    await PushNotifications.register();
+  } catch (e) {
+    console.log('Native push unavailable:', e);
+  }
+}
+
+/** Whether the native app may show notifications (for the Home "turn on alerts" nudge). */
+export async function nativePushEnabled(): Promise<boolean> {
+  if (!isNative()) return false;
+  try {
+    const { PushNotifications } = await import('@capacitor/push-notifications');
+    return (await PushNotifications.checkPermissions()).receive === 'granted';
+  } catch { return false; }
+}

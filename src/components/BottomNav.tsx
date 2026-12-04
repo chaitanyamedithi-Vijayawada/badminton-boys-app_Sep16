@@ -3,6 +3,7 @@ import { Home, Swords, Wallet, Users, History, ShieldCheck } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { TabId } from '../types';
+import { tapFeedback, scrollAppToTop } from '../lib/native';
 import { groupOfTab, tabForGroup, visibleGroups, type NavGroupId } from '../lib/navGroups';
 
 const ICONS: Record<NavGroupId, LucideIcon> = {
@@ -40,9 +41,9 @@ export default function BottomNav() {
             <button
               key={group.id}
               onClick={() => {
-                if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-                  try { navigator.vibrate(8); } catch { /* not supported */ }
-                }
+                tapFeedback();
+                // Tapping the tab you're already on scrolls it back to the top.
+                if (isActive) { scrollAppToTop(); return; }
                 setActiveTab(tabForGroup(group, hiddenTabs, lastOpen.current[group.id]));
               }}
               aria-current={isActive ? 'page' : undefined}

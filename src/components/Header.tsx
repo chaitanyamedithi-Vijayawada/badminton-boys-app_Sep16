@@ -18,6 +18,7 @@ import { useDialog } from '../hooks/useDialog';
 import { canUseBiometrics, biometricLabel, hasPasskeyOnDevice, disablePasskeyOnDevice } from '../lib/passkeys';
 import type { TabId } from '../types';
 import { isRetiredTab } from '../lib/navGroups';
+import AccountLegal from './AccountLegal';
 import { isMascotEnabled, setMascotEnabled, playMascot } from '../lib/mascot';
 
 const PAD = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
@@ -61,7 +62,7 @@ function PinPad({ pin, onChange, length = 4 }: { pin: string; onChange: (p: stri
 }
 
 export default function Header({ showAdmins = false }: { showAdmins?: boolean }) {
-  const { myName, players, adminNames, settings, logout, loginWithPin, setupPin, loadPlayers, hiddenTabs, toggleTabVisibility } = useApp();
+  const { myName, players, adminNames, settings, logout, showToast, loginWithPin, setupPin, loadPlayers, hiddenTabs, toggleTabVisibility } = useApp();
 
   const currentPlayer = players.find(p => p.name === myName);
   const initials = myName ? makeInitials(myName) : '?';
@@ -840,6 +841,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                 >
                   Log out
                 </button>
+                <AccountLegal showToast={showToast} onDeleted={() => { closeModal(); logout(); }} />
               </>
             )}
 
