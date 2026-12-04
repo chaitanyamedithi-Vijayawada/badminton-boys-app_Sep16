@@ -48,8 +48,6 @@ interface AttendeeItem {
 // FIX: auto-finalize logic removed — RegularSessionAutoFinalizer is the sole
 //      owner of that responsibility. SessionCard only renders UI.
 // ---------------------------------------------------------------------------
-const CANCEL_RSVP_EVENT = 'cc-cancel-rsvp';
-
 function SessionCard({ day }: { day: Day }) {
   const {
     myName, rsvpData, guestData, setGuestData, courtData, settings, players,
@@ -286,17 +284,6 @@ function SessionCard({ day }: { day: Day }) {
     notifyRsvp(myName, day, status, nextGoingPlayers + guestsCount);
 
   }, [myName, day, cutoffPassed, cutoffDeadline, sessionName, dateStr, timeStr, showToast, loadRSVPs, targetDayRsvps, guestData, blockedFromGoing, gateMsg]);
-
-  // "Cancel my spot" on the Next up card lands here for this day.
-  useEffect(() => {
-    const onCancel = (e: Event) => {
-      if ((e as CustomEvent<Day>).detail !== day) return;
-      if (!window.confirm('Cancel your spot? Someone on the waitlist may take it.')) return;
-      handleRsvp('skip');
-    };
-    window.addEventListener(CANCEL_RSVP_EVENT, onCancel);
-    return () => window.removeEventListener(CANCEL_RSVP_EVENT, onCancel);
-  }, [day, handleRsvp]);
 
   // -------------------------------------------------------------------------
   // Guest management
@@ -794,7 +781,7 @@ function SessionCard({ day }: { day: Day }) {
                   {!cutoffPassed ? (
                     <button
                       onClick={() => handleRsvp('skip')}
-                      className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-slate-700 text-slate-300 hover:border-red-500/50 hover:text-red-300 transition-colors"
+                      className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-red-500/60 text-red-400 bg-red-500/5 hover:bg-red-500/15 transition-colors"
                     >
                       Can't make it anymore
                     </button>
@@ -1370,15 +1357,7 @@ export default function HomeTab() {
       )}
 
       {myName && isLoggedIn && nextDay && activePlayerCount > 0 && (
-        <NextUpCard
-          day={nextDay}
-          onOpenSession={() => openSession(nextDay)}
-          onCancel={() => {
-            openSession(nextDay);
-            // The session card owns the RSVP logic; ask it to cancel once it shows this day.
-            window.setTimeout(() => window.dispatchEvent(new CustomEvent(CANCEL_RSVP_EVENT, { detail: nextDay })), 80);
-          }}
-        />
+        <NextUpCard day={nextDay} onOpenSession={() => openSession(nextDay)} />
       )}
 
 {/* Row 1: Regular day tabs */}
