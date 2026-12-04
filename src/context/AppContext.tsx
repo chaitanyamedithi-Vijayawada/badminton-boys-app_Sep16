@@ -8,6 +8,7 @@ import { supabase, DEMO_MODE } from '../lib/supabase';
 import { exitDemo } from '../lib/demo/mode';
 import type { Session } from '@supabase/supabase-js';
 import { adoptSession, authClient, currentSession, hasStoredSession, invokeFunction, resolveClub, signOut } from '../lib/auth';
+import { getClubId, preferredClubId, type Membership } from '../lib/clubScope';
 import { COLORS, makeInitials, getUpcomingSessionWeekKey, getCompletedWeekKey, parseCourtSplit } from '../lib/constants';
 import { getPacificNow, isExtraSessionEnded, applyClubSchedule, getPlayDays, getPlayDay, defaultSessionHours } from '../lib/cutoff';
 import { sessionEndAt, sessionDateForWeek, sessionDateStringForWeek, formatTimeRange, type PlayDay } from '../lib/schedule';
@@ -58,6 +59,8 @@ interface AppContextValue {
 
   // Player PIN login
   isLoggedIn: boolean;
+  /** Clubs this login belongs to (null: logged out, demo, or no clubs yet). */
+  memberships: Membership[] | null;
   loginWithPin: (name: string, pin: string) => Promise<boolean>;
   loginWithFaceId: (prep: PreparedPasskey) => Promise<'ok' | 'cancelled' | 'failed' | 'none'>;
   setupPin: (name: string, pin: string, currentPin?: string) => Promise<void>;
@@ -263,6 +266,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // localStorage flag on its own no longer counts, so everyone signs in once
   // after this update.
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => hasStoredSession());
+  const [memberships, setMemberships] = useState<Membership[] | null>(null);
   // Set by the bootstrap effect below; reloads every table the app shows.
   const reloadAllRef = useRef<(() => Promise<void>) | null>(null);
   // Admin status comes from the server (admin_players), carried in the session.
@@ -368,6 +372,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (DEMO_MODE) { exitDemo(); return; }
     setMyName('');
     setIsLoggedIn(false);
+    setMemberships(null);
     setPinVerified(false);
     adminPinRef.current = '';
     localStorage.removeItem('lb_name');
@@ -404,9 +409,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       playerRows = playerRows.map(r => ({ ...r, email: emails[(r as { id: string }).id] ?? null }));
     }
     if (full.error) {
-      // Logged out: only the login-screen columns are readable.
-      const basic = await readPlayers('id, name, has_pin, emoji, archived, avatar_url');
-      playerRows = ((basic.data ?? []) as unknown as PlayerRow[]).map(r => ({ ...r, skill: null }));
+      // Logged out: the names of the club this device used last (login_names),
+      // or none on a new device (it signs in by email). Before that function
+      // existed, anon could read the login-screen columns directly.
+      const club = preferredClubId();
+      const named = club ? await supabase.rpc('login_names', { p_club: club }) : null;
+      if (named && !named.error) {
+        playerRows = ((named.data ?? []) as unknown as PlayerRow[]).map(r => ({ ...r, skill: null }));
+      } else if (!club || named?.error) {
+        const basic = await readPlayers('id, name, has_pin, emoji, archived, avatar_url');
+        playerRows = ((basic.data ?? []) as unknown as PlayerRow[]).map(r => ({ ...r, skill: null }));
+      }
     }
     const balanceMap = await loadBalanceMap();
     const rows = playerRows ?? [];
@@ -1442,7 +1455,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const loadAll = async () => {
       // Pick the club first: every query below is kept inside it.
-      await resolveClub();
+      // Your name in this club comes from your membership, not the device.
+      const ms = await resolveClub();
+      setMemberships(ms);
+      const mine = ms?.find(m => m.club_id === getClubId());
+      if (mine) setMyName(mine.player_name);
       await Promise.all([
         loadPlayers(),
         loadSettings(),
@@ -1538,7 +1555,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [myName, players, settings, sessionAdminName]);
 
   const value: AppContextValue = {
-    myName, setMyName, currentUser, adminNames,
+    myName, setMyName, currentUser, adminNames, memberships,
     activeTab, setActiveTab,
     hiddenTabs, toggleTabVisibility,
     showNamePicker, setShowNamePicker,

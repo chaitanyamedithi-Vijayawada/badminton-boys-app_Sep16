@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import EmailSignIn from './clubs/EmailSignIn';
+import ClubStart from './clubs/ClubStart';
 import { Mail, ChevronRight, Check, ArrowLeft, Delete, ScanFace } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { makeInitials } from '../lib/constants';
@@ -82,10 +84,10 @@ function PinPad({ pin, onChange, length = 4 }: { pin: string; onChange: (p: stri
 
 export default function NamePicker() {
   const { players, setMyName, setShowNamePicker, showNamePicker, myName, dataReady,
-          loadPlayers, loginWithPin, loginWithFaceId, setupPin, isLoggedIn,
+          loadPlayers, loginWithPin, loginWithFaceId, setupPin, isLoggedIn, memberships,
           requestPinReset, startPinSetup, confirmPinReset } = useApp();
 
-  const [step, setStep] = useState<'pick' | 'email' | 'pin-entry' | 'forgot' | 'code' | 'pin-setup' | 'pin-confirm' | 'faceid-offer'>('pick');
+  const [step, setStep] = useState<'pick' | 'account' | 'email' | 'pin-entry' | 'forgot' | 'code' | 'pin-setup' | 'pin-confirm' | 'faceid-offer'>('pick');
   // Emailed-code flow: 'reset' = forgot PIN, 'setup' = first PIN for a player
   // whose email the club has. The code is checked when the new PIN is saved.
   const [codeMode, setCodeMode] = useState<'reset' | 'setup' | null>(null);
@@ -342,6 +344,9 @@ export default function NamePicker() {
   const selectedPlayer = players.find(p => p.name === selectedName);
   const emailValid = email.trim() === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
+  // Signed in by email but in no club yet: create one or join with an invite.
+  if (isLoggedIn && memberships && memberships.length === 0) return <ClubStart />;
+
   return (
     <div style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
@@ -360,7 +365,15 @@ export default function NamePicker() {
         {step === 'pick' && (
           <>
             <div style={{ fontSize: 24, fontWeight: 700, color: '#f0f0f5', marginBottom: 8 }}>Welcome to CourtCrew!</div>
-            <div style={{ fontSize: 13, color: '#55556a' }}>Who are you? Pick your name to get started.</div>
+            <div style={{ fontSize: 13, color: '#55556a' }}>
+              {players.length ? 'Who are you? Pick your name, or sign in with your email.' : 'Sign in with your email to start or join a club.'}
+            </div>
+            <button onClick={() => setStep('account')} style={{
+              marginTop: 14, marginRight: 8, padding: '9px 16px', borderRadius: 12, cursor: 'pointer',
+              background: 'var(--accent)', border: 'none', color: '#fff', fontSize: 13, fontWeight: 700,
+            }}>
+              Sign in with email
+            </button>
             <button onClick={enterDemo} style={{
               marginTop: 14, padding: '9px 16px', borderRadius: 12, cursor: 'pointer',
               background: 'transparent', border: '1px solid var(--card-border)',
@@ -425,6 +438,8 @@ export default function NamePicker() {
       </div>
 
       <div style={{ width: '100%', maxWidth: 430, padding: '8px 16px' }}>
+
+        {step === 'account' && <EmailSignIn onBack={() => setStep('pick')} />}
 
         {/* STEP: Pick name */}
         {step === 'pick' && (

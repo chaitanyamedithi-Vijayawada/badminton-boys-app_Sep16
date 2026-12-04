@@ -48,3 +48,17 @@ export async function replaceInviteCode(): Promise<string | null> {
   return error ? null : (data as string);
 }
 
+
+/** Names of the clubs this login is in (members can read their clubs' names). */
+export async function myClubNames(ids: string[]): Promise<Record<string, string>> {
+  if (!ids.length) return {};
+  const { data } = await supabase.from('clubs').select('id, name').in('id', ids);
+  return Object.fromEntries((data ?? []).map((c: { id: string; name: string }) => [c.id, c.name]));
+}
+
+/** Show another of your clubs. */
+export function switchClub(clubId: string) {
+  if (clubId === getClubId()) return;
+  setClubId(clubId);
+  window.location.reload();
+}

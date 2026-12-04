@@ -3,7 +3,7 @@
 // client (./supabase), so database calls and function calls both carry it.
 import type { Session } from '@supabase/supabase-js';
 import { supabase, DEMO_MODE } from './supabase';
-import { getClubId, pickClub, preferredClubId, setClubId, type Membership } from './clubScope';
+import { clubHeaders, pickClub, preferredClubId, setClubId, type Membership } from './clubScope';
 
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
@@ -32,12 +32,11 @@ export async function currentSession(): Promise<Session | null> {
 /** Headers for calling an edge function as the logged-in player. */
 export async function functionHeaders(): Promise<Record<string, string>> {
   const session = await currentSession();
-  const club = getClubId();
   return {
     'Content-Type': 'application/json',
     'Authorization': `Bearer ${session?.access_token ?? supabaseAnonKey}`,
     'apikey': supabaseAnonKey,
-    ...(club ? { 'X-Club-Id': club } : {}),
+    ...clubHeaders(),
   };
 }
 
@@ -56,13 +55,28 @@ export async function signOut() {
  * return their memberships. Logged out, in demo mode, or before the database
  * has clubs, the club stays unset and queries pass through unchanged.
  */
-export async function resolveClub(): Promise<Membership[]> {
-  if (DEMO_MODE) return [];
+export async function resolveClub(): Promise<Membership[] | null> {
+  if (DEMO_MODE) return null;
   const session = await currentSession();
-  if (!session) { setClubId(null); return []; }
+  if (!session) { setClubId(null); return null; }
   const { data, error } = await authClient.rpc('my_memberships');
-  if (error || !Array.isArray(data)) { setClubId(null); return []; }
+  if (error || !Array.isArray(data)) { setClubId(null); return null; }
   const memberships = data as Membership[];
   setClubId(pickClub(memberships, preferredClubId()));
   return memberships;
+}
+
+/** Email sign-in, step 1: send a code. */
+export async function startEmailSignIn(email: string): Promise<{ ok: boolean; retryAfterSeconds?: number }> {
+  const { data, error } = await supabase.functions.invoke('account-auth', { body: { action: 'start', email } });
+  if (error) return { ok: false };
+  return { ok: !!data?.ok, retryAfterSeconds: data?.retryAfterSeconds };
+}
+
+/** Email sign-in, step 2: the code -> a session for the person's account. */
+export async function confirmEmailSignIn(email: string, code: string): Promise<'ok' | 'bad_code' | 'error'> {
+  const { data, error } = await supabase.functions.invoke('account-auth', { body: { action: 'confirm', email, code } });
+  if (error) return 'error';
+  if (data?.error === 'bad_code') return 'bad_code';
+  return data?.ok && await adoptSession(data.session) ? 'ok' : 'error';
 }

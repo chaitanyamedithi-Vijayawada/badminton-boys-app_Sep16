@@ -95,8 +95,12 @@ export function scopeBuilder<B extends AnyBuilder>(builder: B, table: string, cl
   return scoped;
 }
 
-/** Headers that tell a server function which club a call is for. */
-export function clubHeaders(clubId: string | null = current): Record<string, string> {
+/**
+ * Headers that tell a server function which club a call is for. Logged out
+ * (no current club), the club this device used last, so a PIN or Face ID
+ * login finds the right player when names repeat across clubs.
+ */
+export function clubHeaders(clubId: string | null = current ?? preferredClubId()): Record<string, string> {
   return clubId ? { 'X-Club-Id': clubId } : {};
 }
 

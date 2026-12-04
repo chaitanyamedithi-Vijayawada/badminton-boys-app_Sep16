@@ -245,7 +245,7 @@ Deno.serve(async (req: Request) => {
     const name = String(body.name ?? "").trim();
     if (!name) return json({ ok: false, error: "invalid_input" }, 400);
 
-    const clubId = await loginClubId(body.club_id);
+    const clubId = await loginClubId(body.club_id ?? req.headers.get("x-club-id"));
     let pq = supabase.from("players").select("id, name").eq("name", name);
     if (clubId) pq = pq.eq("club_id", clubId);
     const { data: player } = await pq.maybeSingle();

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import ClubSwitcher from './clubs/ClubSwitcher';
 import { homeAdmins } from '../lib/homeAdmins';
 import { uploadAvatarFor, removeAvatarFor } from '../lib/avatar';
 import { getPushStatus, enablePush, onPushStatusChange, type PushStatus } from '../lib/notifications';
@@ -825,6 +826,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                     </span>
                   </button>
                 )}
+                <ClubSwitcher />
                 <button
                   onClick={() => {
                     if (!window.confirm('Log out?')) return;

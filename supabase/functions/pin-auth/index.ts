@@ -153,7 +153,7 @@ Deno.serve(async (req: Request) => {
   try {
     const body = await req.json().catch(() => ({})) as Record<string, unknown>;
     const action = String(body.action ?? "login");
-    const clubId = await loginClubId(body.club_id);
+    const clubId = await loginClubId(body.club_id ?? req.headers.get("x-club-id"));
 
     // ── LOGIN ────────────────────────────────────────────────────────────────
     if (action === "login") {
