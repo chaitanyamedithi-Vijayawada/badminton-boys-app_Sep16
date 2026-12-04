@@ -141,8 +141,33 @@ npm test           # vitest, all tests must pass
   added to the stand-in client too (tests in `__tests__/demo.test.ts`).
 - **Function-to-function calls** use the service role key; send-notification
   and send-email refuse the anon key.
-- **Still open until phase B runs:** the anon key can read/write most tables
-  (including `transactions`). Don't add new anon rules.
+- **Anon access is off** (phase B, live Dec 4 2026). Logged out, the app can
+  only call `login_names(club)`, `club_name_of(club)` and `club_by_invite(code)`.
+  Don't add new anon rules.
+
+## Groups (multi-club, live Dec 4 2026)
+
+- The UI says **"group"**; code and tables say `club`. Every club table has
+  `club_id` (club #1 = Badminton Boys, `00000000-0000-0000-0000-000000000001`,
+  plan `pro`). Settings, names, RSVP/attendance keys and admin unlocks are
+  unique per club. RLS limits members and admins to their own clubs
+  (`my_memberships()`, `my_club_ids()`, `is_unlocked_admin(club)`).
+- App: `src/lib/clubScope.ts` (copied to `_shared`) scopes every query to the
+  current club and sends `X-Club-Id` to functions; logged out it uses the last
+  club this device used. Functions read the club from that header
+  (`getCaller`, `loginClubId`); cron jobs loop over all clubs.
+- Accounts: one auth user per person across clubs (`player_auth` per club,
+  `account_emails`). Email-code sign-in is `account-auth`; after it, Home
+  offers a PIN and Face ID (`QuickSignInOffer`, pin-auth `set-own`).
+- Onboarding RPCs: `create_club`, `join_club(code, name)`, `club_invite`,
+  `new_invite_code`. Free plan = `free_player_cap()` (8) active players;
+  RSVPs open at `min_players_to_play()` (4). Paid plan will be "Group Pro".
+- Push: OneSignal login = auth user id, tags `club_<id>` / `admin_<id>`.
+- Migrations 20261211–20261217 (+ `20261217100000` fix); undo scripts and
+  tests in `supabase/rls/`. Pre-release backup: schema `backup_20261204`.
+- Supabase MCP writes ask an approval that doesn't reach the owner in project
+  threads: hand SQL to the owner for the SQL editor. Function deploys run on
+  the owner's PC (`npx.cmd supabase functions deploy --project-ref ...`).
 
 ## iOS + Android apps (Capacitor 8)
 
@@ -152,20 +177,18 @@ npm test           # vitest, all tests must pass
 - Native-only code lives in `src/lib/native.ts` / `nativePush.ts` and must be a
   no-op on the web. The web OneSignal SDK is skipped inside the app; native
   push tokens are linked to the player by the `account` function with the same
-  `player_name` / `is_admin` tags.
+  login id and tags as the web SDK.
 - Builds run on Codemagic (`codemagic.yaml`, manual triggers: iOS → TestFlight,
   Android → Play closed testing). Owner steps: `docs/ios/SETUP.md`,
   `docs/android/SETUP.md`; listings: `docs/ios/APP_STORE_LISTING.md`,
   `docs/android/PLAY_LISTING.md`. Android push needs `google-services.json`.
 - Invite links `https://badmintonboys.net/join/<code>` open the app
   (applinks entitlement, Android intent filter, `joinPathFrom` in native.ts).
-- Don't submit for public review (App Store or Play production) before
-  multi-club ships. Play closed testing (12 testers × 14 days) can start earlier.
+- Multi-club shipped Dec 4 2026, so public review is no longer blocked by it.
 
 ## Open to-dos
 
 - Move badmintonboys.net DNS to Vercel (flip redirect so `www` → apex).
-- Real authentication + row-level security before any App Store release.
 - About half the players have no working push subscription (installed from the
   old netlify.app address); they need to reinstall from badmintonboys.net.
 - `.github/workflows/main.yml` deploys an unused GitHub Pages copy and fails
