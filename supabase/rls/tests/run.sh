@@ -17,6 +17,11 @@ run_phase B e_b
 $P -f $R/migrations/20261212000000_clubs.sql -f $R/migrations/20261212000000_clubs.sql   # re-runnable
 run_phase clubs e_b
 $P -f $T/06_clubs.sql
+$P -f $R/migrations/20261213000000_club_rules.sql -f $R/migrations/20261213000000_club_rules.sql   # re-runnable
+run_phase club_rules e_b
+$P -f $T/07_club_isolation.sql
+$P -f $R/rls/club_rules_undo.sql
+run_phase club_rules_undo e_b
 $P -f $R/rls/clubs_undo.sql
 run_phase clubs_undo e_b
 $P -f $R/rls/phase_b_undo.sql
