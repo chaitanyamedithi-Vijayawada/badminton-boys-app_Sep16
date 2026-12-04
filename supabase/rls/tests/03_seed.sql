@@ -18,3 +18,4 @@ insert into public.player_transfers (player_name, amount) values ('Bob', 20);
 insert into public.tournaments (name) values ('Cup');
 insert into public.warmup_exercises (name) values ('Lunge');
 insert into storage.objects (bucket_id, name) values ('avatars','alice.jpg'),('avatars','bob.jpg');
+insert into public.extra_sessions (id, title) values (1, 'Extra');  -- prod has an FK from extra_session_rsvps

@@ -14,6 +14,11 @@ $P -f $R/migrations/20261130000000_rls_phase_a_player_rules.sql   # re-runnable
 run_phase A e_a
 $P -f $R/rls/phase_b_switch.sql
 run_phase B e_b
+$P -f $R/migrations/20261212000000_clubs.sql -f $R/migrations/20261212000000_clubs.sql   # re-runnable
+run_phase clubs e_b
+$P -f $T/06_clubs.sql
+$P -f $R/rls/clubs_undo.sql
+run_phase clubs_undo e_b
 $P -f $R/rls/phase_b_undo.sql
 run_phase undo e_a
 $P -c "select phase, count(*) filter (where pass) as pass, count(*) filter (where not pass) as fail from public._results group by phase order by min(ctid)" -c "select phase, label, who, expect, got from public._results where not pass"
