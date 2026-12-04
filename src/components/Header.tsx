@@ -357,8 +357,12 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
             position: 'fixed', inset: 0, zIndex: 9999,
             background: 'rgba(0,0,0,0.8)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
+            // Keep the sheet clear of the iPhone status bar and home bar.
             padding: 16,
+            paddingTop: 'max(16px, calc(env(safe-area-inset-top, 0px) + 12px))',
+            paddingBottom: 'max(16px, calc(env(safe-area-inset-bottom, 0px) + 12px))',
             overflowY: 'auto',
+            WebkitOverflowScrolling: 'touch',
           }}
           onClick={closeModal}
         >
@@ -371,8 +375,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
             onClick={e => e.stopPropagation()}
             style={{
               background: '#0f172a', border: '1px solid #1e293b',
-              // Extra top padding gives the Close button its own row.
-              borderRadius: 20, padding: '52px 24px 24px', width: '100%', maxWidth: 320,
+              borderRadius: 20, padding: '12px 24px 24px', width: '100%', maxWidth: 320,
               display: 'flex', flexDirection: 'column', gap: 16,
               margin: 'auto',
               position: 'relative',
@@ -385,7 +388,9 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
               onClick={closeModal}
               aria-label="Close profile"
               style={{
-                position: 'absolute', top: 10, right: 10, zIndex: 1,
+                // Stays pinned while a tall profile scrolls on a phone.
+                position: 'sticky', top: 'max(8px, calc(env(safe-area-inset-top, 0px) + 8px))', zIndex: 2,
+                alignSelf: 'flex-end', marginRight: -14,
                 display: 'flex', alignItems: 'center', gap: 4,
                 padding: '6px 10px', borderRadius: 10,
                 background: '#1e293b', border: '1px solid #334155',
@@ -769,7 +774,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                 <button onClick={() => setTabsOpen(o => !o)} style={settingRowStyle}>
                   <span style={settingLabelStyle}>Manage tabs</span>
                   <span style={{ ...settingValueStyle, color: tabsOpen ? 'var(--accent)' : '#8b93a7' }}>
-                    {hiddenTabs.length} hidden
+                    {hiddenTabs.filter(t => !isRetiredTab(t)).length} hidden
                     <span style={{ fontSize: 10 }}>{tabsOpen ? '▲' : '▼'}</span>
                   </span>
                 </button>
