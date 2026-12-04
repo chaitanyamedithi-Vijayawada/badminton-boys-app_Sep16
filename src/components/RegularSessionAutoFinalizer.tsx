@@ -4,7 +4,7 @@
 // immediately triggers the summary emails, so it no longer depends on a member
 // having the app open. This in-browser auto-finalizer is therefore intentionally
 // disabled (kept as a mounted no-op so App.tsx wiring is unchanged). The admin
-// "Log past session" tool remains for any manual edge case.
+// Admin → Sessions → "Complete a session by hand" covers manual edge cases.
 export default function RegularSessionAutoFinalizer() {
   return null;
 }

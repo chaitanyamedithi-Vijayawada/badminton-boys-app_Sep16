@@ -42,7 +42,7 @@ function TabContent() {
       {activeTab === 'fees' && <FeesTab />}
       {activeTab === 'history' && <HistoryTab />}
       {activeTab === 'admin' && <AdminTab />}
-      {activeTab === 'match' && <MatchTab />}
+      {activeTab === 'match' && !isRetiredTab('match') && <MatchTab />}
       {activeTab === 'tournament' && <TournamentTab />}
       {activeTab === 'exercises' && !isRetiredTab('exercises') && <ExercisesTab />}
       </div>

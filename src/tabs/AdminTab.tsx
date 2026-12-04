@@ -1,10 +1,9 @@
 import { useState, useEffect, useMemo, type ReactNode } from 'react';
-import { DollarSign, ToggleLeft, ToggleRight, Send, AlertCircle, Lock, Unlock, KeyRound, CalendarPlus, ShieldCheck, X, CheckCircle, Delete, Pencil, ChevronDown, ChevronRight, ScanFace } from 'lucide-react';
+import { DollarSign, Send, AlertCircle, Lock, Unlock, CalendarPlus, ShieldCheck, X, CheckCircle, Delete, Pencil, ChevronDown, ChevronRight, ScanFace } from 'lucide-react';
 import { hiddenAdmins, HIDDEN_ADMINS_KEY } from '../lib/homeAdmins';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
-import { getWeekKey, getCompletedWeekKey, sortExtraSessionsByDate, parseCourtSplit, courtSplitCourtHours, DEFAULT_COURT_SPLIT } from '../lib/constants';
-import type { CourtSplit, CourtSplitSegment } from '../lib/constants';
+import { getWeekKey, getCompletedWeekKey, sortExtraSessionsByDate } from '../lib/constants';
 import { getCurrentWeekRange, isExtraSessionEnded, getPacificNow, getSessionLabel, getPlayDay, getLastEndedSessionDate } from '../lib/cutoff';
 import { sessionEndAt, weekKeyForDate, ymd } from '../lib/schedule';
 import PlayDaysConfig from '../components/admin/PlayDaysConfig';
@@ -55,124 +54,6 @@ const TRANSFER_ALERT_STYLES = `
 `;
 
 
-
-function SplitCourtConfig({ day }: { day: Day }) {
-  const { settings, loadSettings, showToast, ratePerCourt, verifyAdminPin } = useApp();
-
-  const stored = parseCourtSplit(settings[`court_split_${day}`]);
-  const [enabled, setEnabled] = useState<boolean>(stored?.enabled ?? false);
-  const [segments, setSegments] = useState<CourtSplitSegment[]>(
-    stored && stored.segments.length ? stored.segments : DEFAULT_COURT_SPLIT.segments
-  );
-
-  // Re-sync if settings are reloaded (e.g. after our own save or a realtime update).
-  useEffect(() => {
-    const s = parseCourtSplit(settings[`court_split_${day}`]);
-    setEnabled(s?.enabled ?? false);
-    if (s && s.segments.length) setSegments(s.segments);
-  }, [settings, day]);
-
-  const perHour = ratePerCourt / 2;
-  const courtHours = courtSplitCourtHours({ enabled: true, segments });
-  const total = courtHours * perHour;
-
-  const persist = async (next: CourtSplit) => {
-    await supabase.from('settings').upsert(
-      { key: `court_split_${day}`, value: JSON.stringify(next) },
-      { onConflict: 'key' }
-    );
-    await loadSettings();
-  };
-
-  const handleToggle = async () => {
-    if (!verifyAdminPin()) return;
-    const next = !enabled;
-    setEnabled(next);
-    await persist({ enabled: next, segments });
-    showToast(next ? `${getSessionLabel(day)} split-court ON` : `${getSessionLabel(day)} split-court OFF — back to normal`);
-  };
-
-  const commit = async (segs: CourtSplitSegment[]) => {
-    setSegments(segs);
-    await persist({ enabled, segments: segs });
-  };
-
-  const setCourts = (i: number, courts: number) =>
-    commit(segments.map((s, idx) => (idx === i ? { ...s, courts } : s)));
-  const setHours = (i: number, hours: number) =>
-    commit(segments.map((s, idx) => (idx === i ? { ...s, hours } : s)));
-  const addSegment = () => commit([...segments, { courts: 1, hours: 1 }]);
-  const removeSegment = (i: number) => {
-    if (segments.length <= 1) return;
-    commit(segments.filter((_, idx) => idx !== i));
-  };
-
-  return (
-    <div className="bg-white/[0.05] border border-violet-400/10 rounded-xl p-3 mb-2">
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="text-sm font-medium text-slate-200 capitalize">{day} · split court</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">
-            Different courts per hour — turn on for this session, off after
-          </div>
-        </div>
-        <button
-          onClick={handleToggle}
-          className={`flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${
-            enabled
-              ? 'bg-amber-900/40 text-amber-400 border-amber-700/40'
-              : 'bg-slate-800/60 text-slate-400 border-slate-700/50'
-          }`}
-        >
-          {enabled ? <ToggleRight size={14} /> : <ToggleLeft size={14} />}
-          {enabled ? 'On' : 'Off'}
-        </button>
-      </div>
-
-      {enabled && (
-        <div className="mt-3 space-y-2">
-          {segments.map((seg, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <span className="text-[11px] text-slate-500 w-12">Block {i + 1}</span>
-              <select
-                value={seg.courts}
-                onChange={e => setCourts(i, Number(e.target.value))}
-                className="bg-slate-900/60 border border-slate-700/50 rounded-lg px-2 py-1 text-xs text-slate-100 focus:outline-none"
-              >
-                {[1,2,3,4,5,6,7,8,9].map(n => <option key={n} value={n}>{n} court{n !== 1 ? 's' : ''}</option>)}
-              </select>
-              <span className="text-[11px] text-slate-500">for</span>
-              <input
-                type="number"
-                min="0.5"
-                step="0.5"
-                value={seg.hours}
-                onChange={e => setHours(i, Number(e.target.value))}
-                className="w-16 bg-slate-900/60 border border-slate-700/50 rounded-lg px-2 py-1 text-xs text-slate-100 focus:outline-none"
-              />
-              <span className="text-[11px] text-slate-500">hr</span>
-              {segments.length > 1 && (
-                <button onClick={() => removeSegment(i)} className="ml-auto text-red-400/60 hover:text-red-400 p-1">
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-          ))}
-          <button
-            onClick={addSegment}
-            className="text-xs text-violet-400 hover:text-violet-300 font-medium"
-          >
-            + Add another block
-          </button>
-          <div className="mt-2 pt-2 border-t border-slate-700/40 flex items-center justify-between text-xs">
-            <span className="text-slate-400">{courtHours} court-hours @ ${perHour.toFixed(2)}/hr</span>
-            <span className="text-violet-300 font-semibold">Total: ${total.toFixed(2)}</span>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 function VotingLockToggle({ day }: { day: Day }) {
   const { settings, loadSettings, showToast } = useApp();
@@ -619,34 +500,6 @@ function AllBalances() {
       <button onClick={() => setShowAll(v => !v)} className="w-full mt-3 py-2 rounded-xl bg-slate-800/50 border border-slate-700/40 text-slate-300 text-xs font-semibold">
         {showAll ? 'Show only low balances' : `Show all ${sorted.length} players`}
       </button>
-    </div>
-  );
-}
-
-// Clear a player's PIN so they set a new one at their next login.
-function ResetPlayerPin() {
-  const { players, resetPlayerPin, verifyAdminPin, showToast } = useApp();
-  const [name, setName] = useState('');
-  const reset = async () => {
-    const p = players.find(x => x.name === name);
-    if (!p?.id) return;
-    if (!verifyAdminPin()) return;
-    if (!window.confirm(`Reset PIN for ${p.name}? They will need to set a new PIN on next login.`)) return;
-    await resetPlayerPin(p.id);
-    setName('');
-    showToast(`${p.name}'s PIN reset ✓`);
-  };
-  return (
-    <div className="neon-card card-rose mb-4">
-      <div className="text-sm font-semibold text-slate-200 mb-1 flex items-center gap-2"><KeyRound size={14} className="text-rose-400" /> Reset a player's PIN</div>
-      <p className="text-[11px] text-slate-500 mb-3">For a player who is locked out and has no email on file. Players with an email can use "Forgot PIN" themselves.</p>
-      <div className="flex gap-2">
-        <select value={name} onChange={e => setName(e.target.value)} className="flex-1 min-w-0 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none">
-          <option value="">Choose a player</option>
-          {players.filter(p => !p.archived).map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
-        </select>
-        <button onClick={reset} disabled={!name} className="px-4 rounded-xl bg-rose-700/60 hover:bg-rose-600/70 disabled:opacity-40 text-rose-100 text-sm font-semibold border border-rose-600/40 transition-colors">Reset</button>
-      </div>
     </div>
   );
 }
@@ -1322,10 +1175,9 @@ export default function AdminTab() {
       </div>
       )}
           <SetupHeading />
-          <Fold title="Courts" summary="Court-hours alert, split court">
+          <Fold title="Court-hours alert" summary="Get told when bought court hours run low">
             <div className="neon-card card-sky mb-4">
               <CourtHoursAlert />
-              {playDays.map(pd => <SplitCourtConfig key={pd.id} day={pd.id} />)}
             </div>
           </Fold>
         </div>
@@ -1402,7 +1254,6 @@ export default function AdminTab() {
           <button onClick={() => newAdmin && setAdmin(newAdmin, true)} disabled={!newAdmin || savingAdmin} className="px-4 rounded-xl bg-rose-700/60 hover:bg-rose-600/70 disabled:opacity-40 text-rose-100 text-sm font-semibold border border-rose-600/40 transition-colors">Add</button>
         </div>
       </div>
-          <ResetPlayerPin />
         </div>
       )}
 
