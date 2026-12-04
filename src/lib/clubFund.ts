@@ -72,6 +72,19 @@ export function isRealTopUp(t: TopUpRow): boolean {
 
 const monthOf = (d: string): string => d.slice(0, 7);
 
+/**
+ * Where the current fund holder's figures start: the last handover to them
+ * (with the cash they took over), or the beginning of the records.
+ */
+export interface HolderStart { at: string | null; cash: number }
+
+/** Is a row inside the current holder's time? A date-only row (yyyy-mm-dd) on
+ *  the handover day itself counts as the outgoing holder's. */
+export function onOrAfter(d: string, at: string | null): boolean {
+  if (at == null) return true;
+  return d.length <= 10 ? d > at.slice(0, 10) : d >= at;
+}
+
 /** Court payment rows: correction rows (no money) are skipped. */
 export function courtPaymentsToSpend(rows: { amount: number; hours_purchased?: number | null; paid_at: string; paid_by?: string | null; note?: string | null }[]): SpendRow[] {
   return rows
@@ -116,6 +129,8 @@ export function summarizeClubFund(input: {
   courtHoursRemaining: number;
   courtRate: number;
   monthsBack?: number;
+  /** Current holder's start (after a handover). Only changes holderPosition. */
+  start?: HolderStart;
 }): ClubFundSummary {
   const exclude = new Set((input.excludeNames ?? []).filter(Boolean).map(n => n.trim().toLowerCase()));
   const real = input.topUps.filter(isRealTopUp);
@@ -178,7 +193,7 @@ export function summarizeClubFund(input: {
     courtHoursBought,
     holderSpent: round2(holderSpent),
     membersSpent: round2(membersSpent),
-    holderPosition: round2(moneyIn - holderSpent),
+    holderPosition: holderPositionSince(real, input.spend, input.holderId, input.start),
     membersCredit,
     membersCount: members.length,
     lowCount,
@@ -213,19 +228,24 @@ export function clubFundMonth(input: {
   month: string;
   /** Month key of a date; pass one that uses the club's time zone. */
   keyOf?: (d: string) => string;
+  /** Current holder's start: the running position counts from here. */
+  start?: HolderStart;
 }): ClubFundMonth {
+  const at = input.start?.at ?? null;
+  const inTime = (d: string) => onOrAfter(d, at);
   const keyOf = input.keyOf ?? monthOf;
   const real = input.topUps.filter(isRealTopUp);
   const byHolder = (r: SpendRow) => !r.paid_by || (input.holderId != null && r.paid_by === input.holderId);
-  let before = 0, moneyIn = 0, membersSpent = 0, unapprovedIn = 0;
+  let before = 0, moneyIn = 0, membersSpent = 0, unapprovedIn = 0, posIn = 0, startCashIn = 0;
   const spent: Record<SpendCategory, number> = { courts: 0, birdies: 0, other: 0 };
   const byApprover = new Map<string, ApproverRow>();
   for (const t of real) {
     const a = Number(t.amount);
     const k = keyOf(t.created_at);
-    if (k < input.month) before += a;
+    if (k < input.month && inTime(t.created_at)) before += a;
     if (k !== input.month) continue;
     moneyIn += a;
+    if (inTime(t.created_at)) posIn += a;
     if (!t.approved_by) { unapprovedIn += a; continue; }
     let row = byApprover.get(t.approved_by);
     if (!row) { row = { id: t.approved_by, total: 0, cash: 0, count: 0 }; byApprover.set(t.approved_by, row); }
@@ -237,11 +257,17 @@ export function clubFundMonth(input: {
   for (const r of input.spend) {
     const k = keyOf(r.date);
     const holder = byHolder(r);
-    if (k < input.month) { if (holder) before -= r.amount; continue; }
+    if (k < input.month) { if (holder && inTime(r.date)) before -= r.amount; continue; }
     if (k > input.month) continue;
     spent[r.category] += r.amount;
-    if (holder) holderThisMonth += r.amount;
+    if (holder) { if (inTime(r.date)) holderThisMonth += r.amount; }
     else membersSpent += r.amount;
+  }
+  // The cash taken over at a handover joins the position in the handover's month.
+  if (at && input.start) {
+    const hk = keyOf(at);
+    if (hk < input.month) before += input.start.cash;
+    else if (hk === input.month) startCashIn = input.start.cash;
   }
   (Object.keys(spent) as SpendCategory[]).forEach(k => { spent[k] = round2(spent[k]); });
   return {
@@ -251,7 +277,7 @@ export function clubFundMonth(input: {
     totalSpent: round2(spent.courts + spent.birdies + spent.other),
     membersSpent: round2(membersSpent),
     carriedIn: round2(before),
-    carriedOut: round2(before + moneyIn - holderThisMonth),
+    carriedOut: round2(before + startCashIn + posIn - holderThisMonth),
     approvals: [...byApprover.values()]
       .map(r => ({ ...r, total: round2(r.total), cash: round2(r.cash) }))
       .sort((a, b) => b.total - a.total),
@@ -284,6 +310,15 @@ export function sessionsCovered(balance: number, transactions: { type: string; a
   const typical = recent.reduce((s, t) => s - Number(t.amount), 0) / recent.length;
   if (typical <= 0) return null;
   return { count: Math.floor(balance / typical), typical: round2(typical) };
+}
+
+function holderPositionSince(real: TopUpRow[], spend: SpendRow[], holderId: string | null | undefined, start?: HolderStart): number {
+  const at = start?.at ?? null;
+  const inSince = real.filter(t => onOrAfter(t.created_at, at)).reduce((s, t) => s + Number(t.amount), 0);
+  const outSince = spend
+    .filter(r => onOrAfter(r.date, at) && (!r.paid_by || (holderId != null && r.paid_by === holderId)))
+    .reduce((s, r) => s + r.amount, 0);
+  return round2((start?.cash ?? 0) + inSince - outSince);
 }
 
 function round2(n: number): number { return Math.round(n * 100) / 100; }

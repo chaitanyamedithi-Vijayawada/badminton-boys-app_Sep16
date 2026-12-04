@@ -3,7 +3,7 @@ import { Wallet, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabase';
 import {
-  METHOD_LABELS, parseMethods, readPaymentConfig,
+  METHOD_LABELS, readPaymentConfig,
   type GuestRule, type MethodType, type PayMethod, type PaymentMode, type PriceMode,
 } from '../../lib/payments';
 
@@ -32,6 +32,17 @@ const chip = (on: boolean) =>
     on ? 'bg-violet-500/20 border-violet-400/60 text-violet-200' : 'bg-slate-800/50 border-slate-700/40 text-slate-400'
   }`;
 
+// The first way to pay sets the old payment_recipient_* keys that the email
+// and reminder functions read.
+function recipientRows(methods: PayMethod[]): { key: string; value: string }[] {
+  const rows: { key: string; value: string }[] = [];
+  const payee = methods.find(m => m.payee)?.payee;
+  if (payee) rows.push({ key: 'payment_recipient_name', value: payee });
+  const interac = methods.find(m => m.type === 'interac' && m.handle.includes('@'));
+  if (interac) rows.push({ key: 'payment_recipient_email', value: interac.handle });
+  return rows;
+}
+
 // Admin → Payments: how this club collects money. Nothing here moves money;
 // it sets how charges are worked out and how players are told to pay.
 export default function PaymentSettings() {
@@ -44,14 +55,14 @@ export default function PaymentSettings() {
   const [guestRule, setGuestRule] = useState<GuestRule>(cfg.guestRule);
   const [currency, setCurrency] = useState(cfg.currency);
   const [maxOwed, setMaxOwed] = useState(String(cfg.maxOwed));
-  const [methods, setMethods] = useState<PayMethod[]>(parseMethods(settings.payment_methods));
+  const [methods, setMethods] = useState<PayMethod[]>(cfg.methods);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     const c = readPaymentConfig(settings);
     setMode(c.mode); setPriceMode(c.priceMode); setFixedPrice(String(c.fixedPrice || ''));
     setGuestRule(c.guestRule); setCurrency(c.currency); setMaxOwed(String(c.maxOwed));
-    setMethods(parseMethods(settings.payment_methods));
+    setMethods(c.methods);
   }, [settings]);
 
   const updateMethod = (i: number, patch: Partial<PayMethod>) =>
@@ -68,7 +79,7 @@ export default function PaymentSettings() {
     const clean = methods
       .map(m => ({ ...m, handle: m.handle.trim(), payee: m.payee?.trim() || undefined }))
       .filter(m => m.handle || m.type === 'cash');
-    if (mode !== 'off' && clean.length === 0 && !settings.payment_recipient_email) {
+    if (mode !== 'off' && clean.length === 0) {
       showToast('Add at least one way to pay'); return;
     }
     const modeChanged = mode !== cfg.mode;
@@ -85,6 +96,8 @@ export default function PaymentSettings() {
       { key: 'club_currency', value: currency },
       { key: 'max_owed', value: String(owed) },
       { key: 'payment_methods', value: JSON.stringify(clean) },
+      // Emails and reminders still read the old recipient keys: keep them in step.
+      ...recipientRows(clean),
     ];
     const { error } = await supabase.from('settings').upsert(rows, { onConflict: 'key' });
     setSaving(false);
@@ -150,15 +163,13 @@ export default function PaymentSettings() {
             )}
           </div>
           {mode === 'wallet' && (
-            <p className="text-[11px] text-slate-500 -mt-1 mb-3">The minimum balance to vote is under Voting control.</p>
+            <p className="text-[11px] text-slate-500 -mt-1 mb-3">The minimum balance to vote is under Balance rules.</p>
           )}
 
           <div className="text-[11px] text-slate-400 mb-1">Ways to pay</div>
           {methods.length === 0 && (
             <p className="text-[11px] text-slate-500 mb-2">
-              {settings.payment_recipient_email
-                ? `None added: players see Interac to ${settings.payment_recipient_email} (Payment recipient below).`
-                : 'None added yet.'}
+              None added yet.
             </p>
           )}
           <div className="space-y-2 mb-2">

@@ -10,6 +10,7 @@ import {
 } from '../lib/clubFund';
 import PayCard from '../components/wallet/PayCard';
 import { lowBalanceRule } from '../lib/lowBalance';
+import { readHandovers, holderStart, type HolderStart } from '../lib/fundHandover';
 import LedgerExport, { downloadCsv } from '../components/LedgerExport';
 import { buildLedgerCsv } from '../lib/ledgerCsv';
 import { monthKeyOf, monthLabelOf, fmtDateShort } from '../lib/ledgerMonths';
@@ -709,8 +710,8 @@ function PaymentsRecoveredCard({ items, money }: { items: RecoveryItem[]; money:
 // timestamp is read in the club's time zone.
 const fundMonthOf = (d: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.slice(0, 7) : monthKeyOf(d));
 
-function ClubFundView({ s, topUps, spend, holderId, holderName, hoursLeft, money, nameOf, recovery }: {
-  s: ClubFundSummary; topUps: TopUpRow[]; spend: SpendRow[]; holderId: string | null;
+function ClubFundView({ s, topUps, spend, holderId, holderName, start, hoursLeft, money, nameOf, recovery }: {
+  s: ClubFundSummary; topUps: TopUpRow[]; spend: SpendRow[]; holderId: string | null; start: HolderStart;
   holderName: string; hoursLeft: number; money: (n: number) => string; nameOf: (id?: string | null) => string;
   recovery: RecoveryItem[];
 }) {
@@ -727,7 +728,7 @@ function ClubFundView({ s, topUps, spend, holderId, holderName, hoursLeft, money
     topUps.some(t => isRealTopUp(t) && fundMonthOf(t.created_at) === mk) || spend.some(r => fundMonthOf(r.date) === mk);
   const [month, setMonth] = useState(() => (months.length > 1 && !hasActivity(months[0]) ? months[1] : months[0]));
   const idx = Math.max(0, months.indexOf(month));
-  const m = useMemo(() => clubFundMonth({ topUps, spend, holderId, month, keyOf: fundMonthOf }), [topUps, spend, holderId, month]);
+  const m = useMemo(() => clubFundMonth({ topUps, spend, holderId, month, keyOf: fundMonthOf, start }), [topUps, spend, holderId, month, start]);
   const isLatest = idx === 0;
   const owed = m.carriedOut < -0.005;
   const position = (n: number) => (n < -0.005 ? `owed ${money(-n)}` : `holding ${money(n)}`);
@@ -941,6 +942,8 @@ export default function FeesTab() {
   const holderName = settings.fund_manager || '';
   const treasurerName = settings.treasurer || '';
   const holderId = playerBalances.find(p => p.name === holderName)?.id ?? null;
+  // After a handover the holder's figures start from it (Admin → Money → Fund holder).
+  const start = useMemo(() => holderStart(readHandovers(settings), holderName), [settings.fund_handovers, holderName]); // eslint-disable-line react-hooks/exhaustive-deps
   const nameOf = (id?: string | null) => (id ? playerBalances.find(p => p.id === id)?.name ?? 'An admin' : '');
   const payCfg = readPaymentConfig(settings);
   const money = (n: number) => formatMoney(n, payCfg.currency);
@@ -957,7 +960,8 @@ export default function FeesTab() {
     lowThreshold: lowBalanceRule(settings).threshold,
     courtHoursRemaining: courtHours.remaining,
     courtRate,
-  }), [topUps, fundSpend, playerBalances, holderId, holderName, treasurerName, settings.low_balance_threshold, courtHours.remaining, courtRate]);
+    start,
+  }), [topUps, fundSpend, playerBalances, holderId, holderName, treasurerName, settings.low_balance_threshold, courtHours.remaining, courtRate, start]);
 
   const recovery = useMemo<RecoveryItem[]>(() => {
     const payer = (id: string | null) => (id && id !== holderId ? `paid by ${nameOf(id)}` : '');
@@ -1035,7 +1039,7 @@ export default function FeesTab() {
       {view === 'mine' && <MyWalletView transactions={myTransactions} myName={currentUser?.name || 'my'} nameOf={nameOf} />}
 
       {view === 'club' && (
-        <ClubFundView s={summary} topUps={topUps} spend={fundSpend} holderId={holderId} holderName={holderName} hoursLeft={courtHours.remaining} money={money} nameOf={nameOf} recovery={recovery} />
+        <ClubFundView s={summary} topUps={topUps} spend={fundSpend} holderId={holderId} holderName={holderName} start={start} hoursLeft={courtHours.remaining} money={money} nameOf={nameOf} recovery={recovery} />
       )}
 
       {view === 'manage' && canManageFunds && (
