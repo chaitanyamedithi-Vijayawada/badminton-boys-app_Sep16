@@ -31,6 +31,7 @@ Claude replaces `APPLE_TEAM_ID` in `public/.well-known/apple-app-site-associatio
   (role: App Manager). Download the `.p8`, note Issuer ID and Key ID.
 - App Privacy: answer from `docs/ios/APP_STORE_LISTING.md`.
 - Privacy Policy URL: `https://badmintonboys.net/privacy.html`.
+- Support email: courtcrew.support@gmail.com (Support URL can be the privacy page).
 
 ## 6. Cloud build with Codemagic (no Mac needed)
 - Sign up at https://codemagic.io with GitHub, add this repository.

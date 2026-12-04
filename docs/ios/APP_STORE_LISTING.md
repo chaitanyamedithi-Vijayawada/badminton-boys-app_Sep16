@@ -37,3 +37,4 @@ Tracking: **No.**
 - **Native features:** push notifications for session reminders and waitlist
   spots, Face ID login (passkeys), haptics, status-bar tap to top.
 - Privacy policy: https://badmintonboys.net/privacy.html
+- Support / contact: courtcrew.support@gmail.com
