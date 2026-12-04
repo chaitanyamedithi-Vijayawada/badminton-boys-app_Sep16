@@ -1025,7 +1025,8 @@ function SessionCard({ day }: { day: Day }) {
                           {formatVotedAt(a.added_at)}
                         </span>
                       )}
-                      {!a.isGuest && !alreadyCompleted && (
+                      {/* "Only 1h" pay-half toggle makes sense only for 2-hour sessions; other lengths split equally. */}
+                      {!a.isGuest && !alreadyCompleted && sessionHours === 2 && (
                         <button
                           onClick={async () => {
                             if (cutoffPassed && a.name !== myName && !isAdmin) return;
