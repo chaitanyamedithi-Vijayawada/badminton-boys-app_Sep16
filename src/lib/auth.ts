@@ -3,6 +3,7 @@
 // client (./supabase), so database calls and function calls both carry it.
 import type { Session } from '@supabase/supabase-js';
 import { supabase, DEMO_MODE } from './supabase';
+import { pickClub, preferredClubId, setClubId, type Membership } from './clubScope';
 
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
@@ -45,4 +46,20 @@ export function invokeFunction<T = unknown>(name: string, body: Record<string, u
 
 export async function signOut() {
   await authClient.auth.signOut({ scope: 'local' }).catch(() => {});
+}
+
+/**
+ * Work out which club to show for the logged-in player (see ./clubScope) and
+ * return their memberships. Logged out, in demo mode, or before the database
+ * has clubs, the club stays unset and queries pass through unchanged.
+ */
+export async function resolveClub(): Promise<Membership[]> {
+  if (DEMO_MODE) return [];
+  const session = await currentSession();
+  if (!session) { setClubId(null); return []; }
+  const { data, error } = await authClient.rpc('my_memberships');
+  if (error || !Array.isArray(data)) { setClubId(null); return []; }
+  const memberships = data as Membership[];
+  setClubId(pickClub(memberships, preferredClubId()));
+  return memberships;
 }

@@ -7,7 +7,7 @@ import { fetchAllRows } from '../lib/fetchAll';
 import { supabase, DEMO_MODE } from '../lib/supabase';
 import { exitDemo } from '../lib/demo/mode';
 import type { Session } from '@supabase/supabase-js';
-import { adoptSession, authClient, currentSession, hasStoredSession, invokeFunction, signOut } from '../lib/auth';
+import { adoptSession, authClient, currentSession, hasStoredSession, invokeFunction, resolveClub, signOut } from '../lib/auth';
 import { COLORS, makeInitials, getUpcomingSessionWeekKey, getCompletedWeekKey, parseCourtSplit } from '../lib/constants';
 import { getPacificNow, isExtraSessionEnded, applyClubSchedule, getPlayDays, getPlayDay, defaultSessionHours } from '../lib/cutoff';
 import { sessionEndAt, sessionDateForWeek, sessionDateStringForWeek, formatTimeRange, type PlayDay } from '../lib/schedule';
@@ -1443,6 +1443,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     bootstrapped.current = true;
 
     const loadAll = async () => {
+      // Pick the club first: every query below is kept inside it.
+      await resolveClub();
       await Promise.all([
         loadPlayers(),
         loadSettings(),
