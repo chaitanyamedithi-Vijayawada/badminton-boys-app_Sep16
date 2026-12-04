@@ -44,6 +44,16 @@ export function installNativeShell() {
   document.documentElement.classList.add('is-native', `is-${nativePlatform()}`);
   window.addEventListener('statusTap', scrollAppToTop);
 
+  // Invite links (https://badmintonboys.net/join/CODE) open the app via
+  // Universal Links / App Links. The app shows the live site, so going to the
+  // same path lets the web app's join screen take over.
+  import('@capacitor/app').then(({ App }) => {
+    App.addListener('appUrlOpen', ({ url }) => {
+      const path = joinPathFrom(url);
+      if (path && window.location.pathname !== path) window.location.assign(path);
+    });
+  }).catch(() => {});
+
   import('@capacitor/status-bar').then(({ StatusBar, Style }) => {
     StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
     if (nativePlatform() === 'android') StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
@@ -66,4 +76,15 @@ export function installNativeShell() {
       window.open(href, '_blank');
     });
   }, true);
+}
+
+/** "/join/CODE" for an invite link on the club's own site, else null. */
+export function joinPathFrom(url: string): string | null {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, '');
+    if (u.protocol !== 'https:' || host !== 'badmintonboys.net') return null;
+    const m = u.pathname.match(/^\/join\/([A-Za-z0-9_-]{4,32})\/?$/);
+    return m ? `/join/${m[1]}` : null;
+  } catch { return null; }
 }

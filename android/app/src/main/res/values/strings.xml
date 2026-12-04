@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CourtCrew</string>
+    <string name="title_activity_main">CourtCrew</string>
+    <string name="package_name">net.badmintonboys.courtcrew</string>
+    <string name="custom_url_scheme">net.badmintonboys.courtcrew</string>
+</resources>
