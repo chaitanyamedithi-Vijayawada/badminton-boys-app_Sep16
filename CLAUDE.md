@@ -144,24 +144,28 @@ npm test           # vitest, all tests must pass
 - **Still open until phase B runs:** the anon key can read/write most tables
   (including `transactions`). Don't add new anon rules.
 
-## iOS app (Capacitor)
+## iOS + Android apps (Capacitor 8)
 
-- `capacitor.config.ts`, native project in `ios/` (Swift Package Manager, no
-  CocoaPods). The app opens the live site (`server.url`), so web deploys reach
+- `capacitor.config.ts`, native projects in `ios/` (Swift Package Manager, no
+  CocoaPods) and `android/` (API 36, Play's minimum for new apps). The app opens the live site (`server.url`), so web deploys reach
   it at once; `CAP_BUNDLED=1 npx cap sync` ships `dist/` instead (breaks passkeys).
 - Native-only code lives in `src/lib/native.ts` / `nativePush.ts` and must be a
   no-op on the web. The web OneSignal SDK is skipped inside the app; native
   push tokens are linked to the player by the `account` function with the same
   `player_name` / `is_admin` tags.
-- Builds run on Codemagic (`codemagic.yaml`, manual trigger). Owner steps:
-  `docs/ios/SETUP.md`. Listing + review notes: `docs/ios/APP_STORE_LISTING.md`.
-- Don't submit to App Review before multi-club ships.
+- Builds run on Codemagic (`codemagic.yaml`, manual triggers: iOS → TestFlight,
+  Android → Play closed testing). Owner steps: `docs/ios/SETUP.md`,
+  `docs/android/SETUP.md`; listings: `docs/ios/APP_STORE_LISTING.md`,
+  `docs/android/PLAY_LISTING.md`. Android push needs `google-services.json`.
+- Invite links `https://badmintonboys.net/join/<code>` open the app
+  (applinks entitlement, Android intent filter, `joinPathFrom` in native.ts).
+- Don't submit for public review (App Store or Play production) before
+  multi-club ships. Play closed testing (12 testers × 14 days) can start earlier.
 
 ## Open to-dos
 
 - Move badmintonboys.net DNS to Vercel (flip redirect so `www` → apex).
 - Real authentication + row-level security before any App Store release.
-- Android build (Capacitor `android/`, FCM in OneSignal).
 - About half the players have no working push subscription (installed from the
   old netlify.app address); they need to reinstall from badmintonboys.net.
 - `.github/workflows/main.yml` deploys an unused GitHub Pages copy and fails

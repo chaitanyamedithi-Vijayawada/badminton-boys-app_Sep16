@@ -36,7 +36,8 @@ export function scrollAppToTop() {
  *  - tapping the iOS status bar scrolls the content to the top (Capacitor fires
  *    `statusTap` on window; the browser can't do this because content scrolls
  *    in an inner container),
- *  - the status bar text matches the dark theme and overlays the web view,
+ *  - the status bar text matches the dark theme (Capacitor 8 draws edge to edge
+ *    on both platforms; the CSS already pads with env(safe-area-inset-*)),
  *  - external links (mailto, payment links, other sites) open outside the app.
  */
 export function installNativeShell() {
@@ -56,7 +57,6 @@ export function installNativeShell() {
 
   import('@capacitor/status-bar').then(({ StatusBar, Style }) => {
     StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
-    if (nativePlatform() === 'android') StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
   }).catch(() => {});
 
   // Open links to other sites in the system browser / in-app Safari sheet

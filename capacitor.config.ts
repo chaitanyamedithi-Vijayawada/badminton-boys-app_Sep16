@@ -22,7 +22,14 @@ const config: CapacitorConfig = {
     backgroundColor: '#0b1020',
     limitsNavigationsToAppBoundDomains: false,
   },
+  android: {
+    backgroundColor: '#0b1020',
+  },
   plugins: {
+    SystemBars: {
+      // Expose safe-area insets to CSS on Android too, so env(safe-area-inset-*) works.
+      insetsHandling: 'css',
+    },
     SplashScreen: {
       launchShowDuration: 800,
       launchAutoHide: true,
