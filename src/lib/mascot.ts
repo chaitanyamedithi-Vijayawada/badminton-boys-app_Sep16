@@ -19,7 +19,7 @@ export const MASCOT_DURATION: Record<MascotState, number> = {
   sad: 2200,
   win: 3000,
   reminder: 3000,
-  welcome: 2200,
+  welcome: 3800,
 };
 
 export function isMascotEnabled(): boolean {
