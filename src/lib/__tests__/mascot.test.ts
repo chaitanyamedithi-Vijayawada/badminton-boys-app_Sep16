@@ -23,13 +23,13 @@ describe('welcome back', () => {
   it('needs a previous visit', () => {
     expect(isWelcomeDue(null, now, null, '2026-12-3')).toBe(false);
   });
-  it('needs 12 hours away', () => {
+  it('needs 6 hours away', () => {
+    expect(WELCOME_AWAY_MS).toBe(6 * 60 * 60 * 1000);
     expect(isWelcomeDue(now - WELCOME_AWAY_MS + 1, now, null, '2026-12-3')).toBe(false);
     expect(isWelcomeDue(now - WELCOME_AWAY_MS, now, null, '2026-12-3')).toBe(true);
   });
-  it('greets at most once a day', () => {
-    expect(isWelcomeDue(now - 2 * WELCOME_AWAY_MS, now, '2026-12-3', '2026-12-3')).toBe(false);
-    expect(isWelcomeDue(now - 2 * WELCOME_AWAY_MS, now, '2026-12-2', '2026-12-3')).toBe(true);
+  it('can greet again the same day after another 6 hours away', () => {
+    expect(isWelcomeDue(now - WELCOME_AWAY_MS, now, '2026-12-3', '2026-12-3')).toBe(true);
   });
   it('uses the first name only', () => {
     expect(firstName('  Sam   Lee ')).toBe('Sam');

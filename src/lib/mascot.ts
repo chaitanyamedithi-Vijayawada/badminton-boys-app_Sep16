@@ -79,18 +79,18 @@ export function shouldRemindOnce(sessionKey: string, today: string): boolean {
 }
 
 // ── Welcome back ────────────────────────────────────────────────────────────
-// When a player opens the app after 12+ hours away, the mascot waves and says
-// "Hi <first name>, welcome back!". At most once a day per device.
+// When a player opens the app after 6+ hours away, the mascot waves and says
+// "Welcome back, <first name>!". The 6-hour gap is the only limit.
 
-export const WELCOME_AWAY_MS = 12 * 60 * 60 * 1000;
+export const WELCOME_AWAY_MS = 6 * 60 * 60 * 1000;
 const SEEN_KEY = 'cc_last_seen';
 const WELCOMED_KEY = 'cc_mascot_welcomed';
 
 /** Pure rule: is a welcome due, given when the app was last seen and last greeted? */
 export function isWelcomeDue(lastSeen: number | null, now: number, lastWelcomeDay: string | null, today: string): boolean {
   if (!lastSeen || !Number.isFinite(lastSeen)) return false; // first ever open: no "back"
-  if (now - lastSeen < WELCOME_AWAY_MS) return false;
-  return lastWelcomeDay !== today;
+  void lastWelcomeDay; void today; // kept for callers; no once-a-day cap any more
+  return now - lastSeen >= WELCOME_AWAY_MS;
 }
 
 /** First word of the player's name, for a friendly greeting. */

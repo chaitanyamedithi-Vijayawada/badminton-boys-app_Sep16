@@ -22,7 +22,7 @@ const TONE: Record<Tone, string> = {
 // The one card at the top of Home: your next session, whether you're in,
 // waiting or haven't answered, when you can cancel by, and your balance.
 // Tapping the session part jumps to its RSVP buttons; the balance opens Wallet.
-export default function NextUpCard({ day, onOpenSession, onCancel }: { day: Day; onOpenSession: () => void; onCancel?: () => void }) {
+export default function NextUpCard({ day, onOpenSession }: { day: Day; onOpenSession: () => void }) {
   const {
     myName, players, settings, rsvpData, completedSessions, playerTransfers, setActiveTab, isLoggedIn,
   } = useApp();
@@ -103,17 +103,6 @@ export default function NextUpCard({ day, onOpenSession, onCancel }: { day: Day;
         </div>
         <ChevronRight size={18} className="text-slate-500 flex-shrink-0" aria-hidden="true" />
       </button>
-
-      {/* Undo a "going" vote right here, until the cancel-by time. */}
-      {onCancel && myStatus === 'going' && !isCancelled && !completed && !cutoffPassed && (
-        <button
-          type="button"
-          onClick={onCancel}
-          className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 border-t border-white/10 text-xs font-semibold text-slate-300 hover:text-red-300"
-        >
-          <XCircle size={14} aria-hidden="true" /> Can't make it? Cancel my spot
-        </button>
-      )}
 
       {showWallet && (
         <button
