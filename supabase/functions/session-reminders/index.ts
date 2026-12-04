@@ -1,12 +1,13 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
+import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import {
   readPlayDays, readTimeZone, wallClockNow, upcomingWeekKey, sessionDateForWeek,
   cutoffAt, wallToInstantMs, sessionLabel, formatClock, formatTimeRange, ymd,
   sessionStartAt, dayLabel,
 } from "../_shared/schedule.ts";
 
-const supabase = createClient(
+const service = createClient(
   Deno.env.get('SUPABASE_URL')!,
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
@@ -24,9 +25,11 @@ const DAY_BEFORE_WINDOW_MS = 12 * 60 * 60 * 1000;
 
 type AlertKind = 'reminder' | 'cancel_by';
 
-// Send a single targeted push via the existing send-notification function
-// (same player_name-tag filter the client uses, so delivery behaves identically).
-async function pushToPlayer(playerName: string, title: string, message: string, kind: AlertKind) {
+type Who = { id: string; name: string };
+
+// Send a single targeted push via send-notification, by player id (names
+// repeat across clubs).
+async function pushToPlayer(clubId: string | null, who: Who, title: string, message: string, kind: AlertKind) {
   try {
     await fetch(SEND_NOTIFICATION_URL, {
       method: 'POST',
@@ -35,28 +38,27 @@ async function pushToPlayer(playerName: string, title: string, message: string, 
         headings: { en: title },
         contents: { en: message },
         kind,
-        filters: [{ field: 'tag', key: 'player_name', relation: '=', value: playerName }],
+        to: { player_id: who.id },
+        club_id: clubId,
       }),
     });
   } catch (e) {
-    console.warn('session-reminders push error for', playerName, String(e));
+    console.warn('session-reminders push error for', who.name, String(e));
   }
 }
 
 // Recipients = every non-archived player EXCEPT those who voted 'skip' for this
 // week/day (i.e. non-voters + "going" voters).
-async function recipientsFor(week: string, day: string): Promise<string[]> {
+async function recipientsFor(supabase: ClubClient, week: string, day: string): Promise<Who[]> {
   const [{ data: players }, { data: skips }] = await Promise.all([
-    supabase.from('players').select('name').or('archived.is.null,archived.eq.false'),
+    supabase.from('players').select('id, name').or('archived.is.null,archived.eq.false'),
     supabase.from('rsvps').select('player_name').eq('week', week).eq('day', day).eq('status', 'skip'),
   ]);
   const skipSet = new Set((skips ?? []).map((r: { player_name: string }) => r.player_name));
-  return (players ?? [])
-    .map((p: { name: string }) => p.name)
-    .filter((n: string) => !skipSet.has(n));
+  return (players ?? []).filter((p: Who) => !skipSet.has(p.name));
 }
 
-async function alreadySent(key: string): Promise<boolean> {
+async function alreadySent(supabase: ClubClient, key: string): Promise<boolean> {
   const { data } = await supabase.from('reminders_sent').select('reminder_key').eq('reminder_key', key).maybeSingle();
   return !!data;
 }
@@ -73,6 +75,24 @@ Deno.serve(async (req: Request) => {
 
   try {
     const nowMs = Date.now();
+    const clubs: Record<string, unknown> = {};
+    for (const clubId of await clubIdsFor(req)) {
+      clubs[clubId ?? 'default'] = await runForClub(clubClient(service, clubId), nowMs, dryRun);
+    }
+    return new Response(JSON.stringify({ success: true, dryRun, clubs }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    });
+  } catch (err) {
+    return new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }), {
+      status: 500, headers: { 'Content-Type': 'application/json' },
+    });
+  }
+});
+
+// One club's reminders. Each club has its own play days, time zone and
+// players; reminder keys are per club (reminders_sent has club_id).
+async function runForClub(supabase: ClubClient, nowMs: number, dryRun: boolean) {
+  {
 
     // Settings map for cancelled / voting-locked gates.
     const { data: settingRows } = await supabase.from('settings').select('key, value');
@@ -104,10 +124,10 @@ Deno.serve(async (req: Request) => {
       if (!dryRun) {
         if (cancelled || locked) continue;
         if (!inWindow) continue;
-        if (await alreadySent(key)) continue;
+        if (await alreadySent(supabase, key)) continue;
       }
 
-      const recipients = await recipientsFor(weekKey, pd.id);
+      const recipients = await recipientsFor(supabase, weekKey, pd.id);
 
       if (dryRun) {
         results.push({ day: pd.id, week: weekKey, key, cancelled, locked, inWindow, reminderAt: new Date(reminderMs).toISOString(), cutoffAt: new Date(cutoffMs).toISOString(), recipients });
@@ -117,7 +137,7 @@ Deno.serve(async (req: Request) => {
       const when = ymd(cutoffWall) === ymd(nowWall) ? 'today' : 'tomorrow';
       const title = '⏰ Cancel-by in 2 hours';
       const message = `${sessionLabel(pd, playDays)}: changes close at ${formatClock(pd.cutoffTime)} ${when}. Vote now, or cancel if your plans changed.`;
-      await Promise.all(recipients.map(n => pushToPlayer(n, title, message, 'cancel_by')));
+      await Promise.all(recipients.map(n => pushToPlayer(supabase.clubId, n, title, message, 'cancel_by')));
 
       await supabase.from('reminders_sent').insert({ reminder_key: key, recipients: recipients.length });
       results.push({ day: pd.id, week: weekKey, sent: recipients.length });
@@ -137,14 +157,16 @@ Deno.serve(async (req: Request) => {
 
       if (!dryRun) {
         if (cancelled || !inWindow) continue;
-        if (await alreadySent(key)) continue;
+        if (await alreadySent(supabase, key)) continue;
       }
 
       const [{ data: going }, { data: state }] = await Promise.all([
-        supabase.from('rsvps').select('player_name').eq('week', weekKey).eq('day', pd.id).eq('status', 'going'),
+        supabase.from('rsvps').select('player_id, player_name').eq('week', weekKey).eq('day', pd.id).eq('status', 'going'),
         supabase.from('waitlist_state').select('waitlisted').eq('week', weekKey).eq('day', pd.id).maybeSingle(),
       ]);
-      const goingNames = (going ?? []).map((r: { player_name: string }) => r.player_name);
+      const goingPlayers: Who[] = (going ?? []).filter((r: { player_id: string | null }) => r.player_id)
+        .map((r: { player_id: string; player_name: string }) => ({ id: r.player_id, name: r.player_name }));
+      const goingNames = goingPlayers.map(p => p.name);
       const waitlisted: string[] = (state?.waitlisted as string[] | null) ?? [];
 
       if (dryRun) {
@@ -154,11 +176,11 @@ Deno.serve(async (req: Request) => {
 
       const label = dayLabel(pd.day);
       const time = formatTimeRange(pd);
-      await Promise.all(goingNames.map((n: string) => {
-        return waitlisted.includes(n)
-          ? pushToPlayer(n, '📋 Tomorrow: you\'re on the waitlist',
+      await Promise.all(goingPlayers.map((n: Who) => {
+        return waitlisted.includes(n.name)
+          ? pushToPlayer(supabase.clubId, n, '📋 Tomorrow: you\'re on the waitlist',
               `${label} ${time}. We'll tell you if a spot opens.`, 'reminder')
-          : pushToPlayer(n, '🏸 See you tomorrow!',
+          : pushToPlayer(supabase.clubId, n, '🏸 See you tomorrow!',
               `${label} ${time}. You're in, see you on court!`, 'reminder');
       }));
 
@@ -183,16 +205,16 @@ Deno.serve(async (req: Request) => {
 
       if (!dryRun) {
         if (!inWindow) continue;
-        if (await alreadySent(key)) continue;
+        if (await alreadySent(supabase, key)) continue;
       }
 
       // For an extra session, "skip" voters live in extra_session_rsvps.
       const [{ data: players }, { data: skips }] = await Promise.all([
-        supabase.from('players').select('name').or('archived.is.null,archived.eq.false'),
+        supabase.from('players').select('id, name').or('archived.is.null,archived.eq.false'),
         supabase.from('extra_session_rsvps').select('player_name').eq('session_id', s.id).eq('status', 'skip'),
       ]);
       const skipSet = new Set((skips ?? []).map((x: { player_name: string }) => x.player_name));
-      const recipients = (players ?? []).map((p: { name: string }) => p.name).filter((n: string) => !skipSet.has(n));
+      const recipients: Who[] = (players ?? []).filter((p: Who) => !skipSet.has(p.name));
 
       if (dryRun) {
         results.push({ extra: s.id, title: s.title, key, inWindow, reminderAt: new Date(reminderMs).toISOString(), cutoffAt: new Date(cutoffMs).toISOString(), recipients });
@@ -202,18 +224,12 @@ Deno.serve(async (req: Request) => {
       const closeLocal = new Date(cutoffMs).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
       const title = '⏰ Cancel-by in 2 hours';
       const message = `${s.title}: changes close at ${closeLocal}. Vote now, or cancel if your plans changed.`;
-      await Promise.all(recipients.map((n: string) => pushToPlayer(n, title, message, 'cancel_by')));
+      await Promise.all(recipients.map((n: Who) => pushToPlayer(supabase.clubId, n, title, message, 'cancel_by')));
 
       await supabase.from('reminders_sent').insert({ reminder_key: key, recipients: recipients.length });
       results.push({ extra: s.id, sent: recipients.length });
     }
 
-    return new Response(JSON.stringify({ success: true, dryRun, results }), {
-      status: 200, headers: { 'Content-Type': 'application/json' },
-    });
-  } catch (err) {
-    return new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }), {
-      status: 500, headers: { 'Content-Type': 'application/json' },
-    });
+    return results;
   }
-});
+}

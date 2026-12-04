@@ -1,4 +1,5 @@
-import { functionHeaders } from './auth';
+import { currentSession, functionHeaders } from './auth';
+import { getClubId } from './clubScope';
 import { getSessionLabel } from './cutoff';
 import type { AlertKind } from './alertPrefs';
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
@@ -20,22 +21,23 @@ async function sendPush(title: string, message: string, adminOnly = false) {
     headings: { en: title },
     contents: { en: message },
   };
-  if (adminOnly) {
-    body.filters = [{ field: 'tag', key: 'is_admin', relation: '=', value: 'true' }];
-  } else {
-    body.included_segments = ['All'];
-  }
+  // The server sends it to this club only (club from the X-Club-Id header).
+  // filters / included_segments: the same target for an older server.
+  body.to = adminOnly ? { admins: true } : { club: true };
+  if (adminOnly) body.filters = [{ field: 'tag', key: 'is_admin', relation: '=', value: 'true' }];
+  else body.included_segments = ['All'];
   await postNotification(body);
 }
 
-// Targeted push to a single player, matched by the player_name tag that
-// registerPlayerForNotifications sets on each device.
+// Targeted push to a single player in this club. The server finds their
+// login and reaches the devices they signed in on.
 // `kind` lets the server skip players who turned that alert off.
 async function sendPushToPlayer(playerName: string, title: string, message: string, kind?: AlertKind) {
   await postNotification({
     headings: { en: title },
     contents: { en: message },
     ...(kind ? { kind } : {}),
+    to: { player_name: playerName },
     filters: [{ field: 'tag', key: 'player_name', relation: '=', value: playerName }],
   });
 }
@@ -116,6 +118,7 @@ export async function notifySessionComplete(params: {
         headings: { en: `🏸 ${dayLabel} session done!` },
         contents: { en: body },
         kind: 'payment',
+        to: { player_name: p.name },
         filters: [{ field: 'tag', key: 'player_name', relation: '=', value: p.name }],
       }),
     }).catch(() => {});
@@ -225,14 +228,29 @@ export async function sendSessionEmail(params: {
   return { sent, failed, eligible: withEmail.length };
 }
 
+// Who this device is, for pushes: the login (auth user id, the same in every
+// club the person joins) plus per-club tags for club-wide and admin pushes.
+// player_name / is_admin stay for older server code during the switch.
+async function applyPushIdentity(OneSignal: OneSignalInstance, playerName: string, adminNames: string[]) {
+  const userId = (await currentSession())?.user?.id;
+  await OneSignal.login(userId ?? playerName);
+  const isAdmin = adminNames.includes(playerName);
+  await OneSignal.User.addTag('player_name', playerName);
+  await OneSignal.User.addTag('is_admin', isAdmin ? 'true' : 'false');
+  const club = getClubId();
+  if (club) {
+    await OneSignal.User.addTag(`club_${club}`, '1');
+    if (isAdmin) await OneSignal.User.addTag(`admin_${club}`, '1');
+    else await OneSignal.User.removeTag?.(`admin_${club}`);
+  }
+}
+
 export function registerPlayerForNotifications(playerName: string, adminNames: string[]) {
   const w = window as Window & { OneSignalDeferred?: ((os: OneSignalInstance) => Promise<void>)[] };
   if (!w.OneSignalDeferred) return;
   w.OneSignalDeferred.push(async (OneSignal: OneSignalInstance) => {
     try {
-      await OneSignal.login(playerName);
-      await OneSignal.User.addTag('player_name', playerName);
-      await OneSignal.User.addTag('is_admin', adminNames.includes(playerName) ? 'true' : 'false');
+      await applyPushIdentity(OneSignal, playerName, adminNames);
     } catch (e) {
       console.log('OneSignal register error:', e);
     }
@@ -243,6 +261,7 @@ interface OneSignalInstance {
   login(id: string): Promise<void>;
   User: {
     addTag(key: string, value: string): Promise<void>;
+    removeTag?(key: string): Promise<void>;
     PushSubscription?: {
       optedIn?: boolean;
       optIn(): Promise<void>;
@@ -301,9 +320,7 @@ export async function enablePush(playerName: string, adminNames: string[]): Prom
   await withOneSignal(async (OneSignal) => {
     await OneSignal.Notifications?.requestPermission();
     await OneSignal.User?.PushSubscription?.optIn();
-    await OneSignal.login(playerName);
-    await OneSignal.User.addTag('player_name', playerName);
-    await OneSignal.User.addTag('is_admin', adminNames.includes(playerName) ? 'true' : 'false');
+    await applyPushIdentity(OneSignal, playerName, adminNames);
   });
   return getPushStatus();
 }

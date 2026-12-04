@@ -18,11 +18,20 @@ export type Club = {
 };
 
 const KEYS = ["club_name", "club_location", "app_url", "email_from", "preview_host_suffix"];
-let cached: { at: number; club: Club } | null = null;
+const cache = new Map<string, { at: number; club: Club }>();
 
-export async function getClub(): Promise<Club> {
+/**
+ * One club's details. Pass the club id whenever the work is for a club
+ * (settings are per club); with none (before clubs existed) it reads the
+ * only club there is.
+ */
+export async function getClub(clubId?: string | null): Promise<Club> {
+  const cacheKey = clubId ?? "";
+  const cached = cache.get(cacheKey);
   if (cached && Date.now() - cached.at < 60_000) return cached.club;
-  const { data } = await admin.from("settings").select("key, value").in("key", KEYS);
+  let q = admin.from("settings").select("key, value").in("key", KEYS);
+  if (clubId) q = q.eq("club_id", clubId);
+  const { data } = await q;
   const m: Record<string, string> = {};
   (data ?? []).forEach((r: { key: string; value: string }) => { m[r.key] = (r.value ?? "").trim(); });
   const appUrl = (m.app_url || "").replace(/\/+$/, "");
@@ -37,7 +46,7 @@ export async function getClub(): Promise<Club> {
     emailFrom: m.email_from || "",
     previewHostSuffix: m.preview_host_suffix || "",
   };
-  cached = { at: Date.now(), club };
+  cache.set(cacheKey, { at: Date.now(), club });
   return club;
 }
 

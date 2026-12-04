@@ -173,7 +173,7 @@ export default function PlayDaysConfig() {
         className="w-full mb-3 py-2 rounded-xl border border-dashed border-slate-600 text-slate-300 text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
       ><Plus size={14} /> Add a session</button>
 
-      <label className="text-[11px] text-slate-400 block mb-1">Club time zone</label>
+      <label className="text-[11px] text-slate-400 block mb-1">Group time zone</label>
       <select value={tz} onChange={e => setTz(e.target.value)} className={`${inputCls} mb-1`}>
         {zones.map(z => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
       </select>

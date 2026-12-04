@@ -6,6 +6,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { initMonitoring } from './lib/monitoring';
 import { applyTheme, getSavedTheme } from './lib/constants';
 import { installBottomGapFix } from './lib/bottomGap';
+import { captureInviteFromLocation } from './lib/invite';
 import { installNativeShell, isNative } from './lib/native';
 
 // Set theme colours before React's first paint (no colour flash at launch).
@@ -16,6 +17,9 @@ initMonitoring();
 
 // Stop iPhones adding a second home-indicator gap under the bottom bar (iOS 26).
 try { installBottomGapFix(); } catch { /* never block startup */ }
+
+// A /join/<code> invite link: keep the code until the person is signed in.
+try { captureInviteFromLocation(); } catch { /* never block startup */ }
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean }> {
   state = { hasError: false };

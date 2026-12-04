@@ -3,6 +3,14 @@ import { supabase } from '../lib/supabase';
 import { useLiveTables } from '../lib/realtime';
 import { loadPlayerBalances } from '../lib/balances';
 import { fetchAllRows } from '../lib/fetchAll';
+
+/** Page through club_fund_ledger, or the plain ledger where that view isn't there yet. */
+async function fetchFundRows<T>(
+  page: (table: 'club_fund_ledger' | 'transactions') => (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+): Promise<{ data: T[]; error: unknown }> {
+  const res = await fetchAllRows<T>(page('club_fund_ledger'));
+  return res.error ? fetchAllRows<T>(page('transactions')) : res;
+}
 import { splitCents, type SessionCostRow } from '../lib/clubFund';
 
 const COURT_HOURS_ALERT_THRESHOLD = 20;
@@ -174,10 +182,12 @@ export function useFunds(currentUser: CurrentUser | null) {
   }, [currentUser?.id]);
 
   // Every top-up, for the Club Fund's "money in". A few hundred rows a year.
+  // club_fund_ledger: what every member may see of the ledger (no names on
+  // top-ups); the plain table is the fallback before that view existed.
   const fetchTopUps = useCallback(async () => {
-    const { data, error } = await fetchAllRows<TopUpRow>(
-      (from, to) => supabase
-        .from('transactions')
+    const { data, error } = await fetchFundRows<TopUpRow>(
+      (table) => (from, to) => supabase
+        .from(table)
         .select('amount, created_at, note, approved_by, method')
         .eq('type', 'top_up')
         .order('created_at', { ascending: true })
@@ -189,9 +199,9 @@ export function useFunds(currentUser: CurrentUser | null) {
   }, []);
 
   const fetchMiscLinked = useCallback(async () => {
-    const { data, error } = await fetchAllRows<{ misc_charge_id: string | null; amount: number }>(
-      (from, to) => supabase
-        .from('transactions')
+    const { data, error } = await fetchFundRows<{ misc_charge_id: string | null; amount: number }>(
+      (table) => (from, to) => supabase
+        .from(table)
         .select('misc_charge_id, amount')
         .eq('type', 'misc_charge')
         .not('misc_charge_id', 'is', null)
@@ -221,11 +231,25 @@ export function useFunds(currentUser: CurrentUser | null) {
   }, []);
 
   const fetchAllAdjustments = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('transactions')
-      .select('id, player_id, type, amount, created_at, note, session_id, misc_charge_id, players!inner(name)')
+    let data: unknown[] | null;
+    let error: unknown;
+    const view = await supabase
+      .from('club_fund_ledger')
+      .select('id, player_id, type, amount, created_at, note, session_id, misc_charge_id, player_name')
       .eq('type', 'adjustment')
       .order('created_at', { ascending: false });
+    if (!view.error) {
+      data = (view.data ?? []).map((r: Record<string, unknown>) => ({ ...r, players: { name: r.player_name } }));
+      error = null;
+    } else {
+      const table = await supabase
+        .from('transactions')
+        .select('id, player_id, type, amount, created_at, note, session_id, misc_charge_id, players!inner(name)')
+        .eq('type', 'adjustment')
+        .order('created_at', { ascending: false });
+      data = table.data;
+      error = table.error;
+    }
     if (error) throw error;
     // players!inner(name) is a many-to-one join, so at runtime `players` is a
     // single object even though the generated type says array.

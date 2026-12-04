@@ -2,13 +2,14 @@ import { createClient } from '@supabase/supabase-js';
 import { isDemoMode, DEMO_PLAYER } from './demo/mode';
 import { createDemoClient, DemoDatabase } from './demo/client';
 import { buildDemoTables } from './demo/seed';
+import { installClubScope } from './clubScope';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 
-const makeRealClient = () => createClient(supabaseUrl, supabaseAnonKey, {
+const makeRealClient = () => installClubScope(createClient(supabaseUrl, supabaseAnonKey, {
   auth: { storageKey: 'cc-auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
-});
+}));
 type Client = ReturnType<typeof makeRealClient>;
 
 /** True while a guest is trying the app with the made-up demo club. */
@@ -41,4 +42,5 @@ function installDemoFetchGuard(base: string) {
 // pin-auth / passkey-auth, kept under 'cc-auth'), every database call, file
 // upload and function call carries that session, and the database rules
 // check who they are. Logged out, it falls back to the public anon key.
+// Every call on a club table is kept inside the current club (./clubScope).
 export const supabase: Client = DEMO_MODE ? makeDemoClient() : makeRealClient();

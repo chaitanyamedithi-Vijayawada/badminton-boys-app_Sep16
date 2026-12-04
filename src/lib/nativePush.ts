@@ -1,9 +1,10 @@
 // Native push (iOS/Android app). The web build keeps using the OneSignal web
 // SDK from index.html; the app can't use web push, so it asks iOS/Android for a
 // push token and the `account` function links it to this player in OneSignal
-// with the same tags. Every existing push then reaches the app too.
+// with the same login id and group tags. Every push then reaches the app too.
 import { isNative, nativePlatform } from './native';
 import { invokeFunction } from './auth';
+import { getClubId } from './clubScope';
 
 let lastRegistered = '';
 
@@ -19,7 +20,8 @@ export async function registerNativePush(playerName: string): Promise<void> {
 
     await PushNotifications.removeAllListeners();
     await PushNotifications.addListener('registration', async ({ value }) => {
-      const key = `${playerName}|${value}`;
+      // Re-link after switching groups (each group has its own push tags).
+      const key = `${getClubId() ?? ''}|${playerName}|${value}`;
       if (key === lastRegistered) return;
       lastRegistered = key;
       const { error } = await invokeFunction('account', {

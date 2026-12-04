@@ -22,6 +22,7 @@ import { sessionBalanceChange } from '../lib/ledger';
 import { MAX_COURTS, BASE_PER_COURT, capacityFor, courtsOpenFor } from '../lib/waitlist';
 import { playMascot, shouldRemindOnce } from '../lib/mascot';
 import { showConfirmation } from '../lib/confirm';
+import InviteCard from '../components/clubs/InviteCard';
 import { readPaymentConfig, canRsvp, formatMoney } from '../lib/payments';
 
 // LEVEL_LABELS is only used inside the guest modal — colocated with LEVEL_COLORS for clarity
@@ -1329,6 +1330,7 @@ export default function HomeTab() {
 
       <BroadcastBanner />
       <PushNudge />
+      {isLoggedIn && <InviteCard compact />}
 
       {!myName && (
         <button
@@ -1346,7 +1348,7 @@ export default function HomeTab() {
           <EmptyState
             icon={Users}
             className="!py-6"
-            title={activePlayerCount === 0 ? 'Your club is empty' : "It's just you so far"}
+            title={activePlayerCount === 0 ? 'Your group is empty' : "It's just you so far"}
             text={isAdmin
               ? 'Add your players so they can say if they are coming. Sessions fill up from here.'
               : 'Your organiser is still adding players. Check back soon.'}

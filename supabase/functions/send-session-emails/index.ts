@@ -1,9 +1,10 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
+import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import { readPlayDays, playDayFor, formatTimeRange } from "../_shared/schedule.ts";
 import { readPaymentConfig } from "../_shared/payments.ts";
 
-const supabase = createClient(
+const service = createClient(
   Deno.env.get('SUPABASE_URL')!,
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
@@ -36,6 +37,21 @@ Deno.serve(async (req: Request) => {
   try { dryRun = (await req.json())?.dryRun === true; } catch { /* cron: empty body */ }
 
   try {
+    const clubs: Record<string, unknown> = {};
+    for (const clubId of await clubIdsFor(req)) {
+      clubs[clubId ?? 'default'] = await runForClub(clubClient(service, clubId), dryRun);
+    }
+    return new Response(JSON.stringify({ success: true, dryRun, clubs }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } });
+  } catch (err) {
+    return new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } });
+  }
+});
+
+// One club's finalized sessions that still need their summary email.
+async function runForClub(supabase: ClubClient, dryRun: boolean): Promise<unknown> {
+  {
     // Candidate sessions: regular, finalized, not yet emailed. Window to the last
     // 7 days as a belt-and-suspenders guard on top of the dedup table.
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -52,8 +68,7 @@ Deno.serve(async (req: Request) => {
 
     const pending = (sessions ?? []).filter((s: { id: number }) => !alreadySent.has(Number(s.id)));
     if (pending.length === 0) {
-      return new Response(JSON.stringify({ success: true, dryRun, message: 'No sessions pending emails', results: [] }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return 'No sessions pending emails';
     }
 
     // Settings (for session times) + balances (from the full ledger).
@@ -151,6 +166,7 @@ Deno.serve(async (req: Request) => {
             headers: { 'Authorization': `Bearer ${SERVICE_KEY}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({
               type: 'session',
+              club_id: supabase.clubId,
               to: email,
               playerName: name,
               day,
@@ -189,10 +205,6 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    return new Response(JSON.stringify({ success: true, dryRun, results }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } });
-  } catch (err) {
-    return new Response(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } });
+    return results;
   }
-});
+}

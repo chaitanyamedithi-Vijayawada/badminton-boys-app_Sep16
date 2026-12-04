@@ -15,8 +15,8 @@ export function looksLikeEmail(s: string | null | undefined): s is string {
 }
 
 /** Sends one short email. `bodyHtml` must already be escaped. */
-export async function sendAccountEmail(to: string, subject: string, bodyHtml: string): Promise<boolean> {
-  const club = await getClub();
+export async function sendAccountEmail(to: string, subject: string, bodyHtml: string, clubId?: string | null): Promise<boolean> {
+  const club = await getClub(clubId);
   if (!RESEND_API_KEY || !club.emailFrom) {
     console.error("account email: RESEND_API_KEY or email_from is not set");
     return false;

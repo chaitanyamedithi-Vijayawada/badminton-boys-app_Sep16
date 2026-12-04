@@ -12,8 +12,8 @@ export default function AccountLegal({ onDeleted, showToast }: {
   const remove = async () => {
     const typed = window.prompt(
       'Delete your CourtCrew account?\n\n'
-      + 'This removes your login, Face ID, PIN, email, photo and push alerts, and takes you off the player list. '
-      + 'The club keeps its money records (top-ups and session charges) for its accounts. '
+      + 'This removes your login, Face ID, PIN, email, photo and push alerts, and takes you off the player list of every group you are in. '
+      + 'Each group keeps its money records (top-ups and session charges) for its accounts. '
       + 'Settle any balance with your organiser first.\n\nType DELETE to confirm.',
     );
     if (typed?.trim().toUpperCase() !== 'DELETE') return;
@@ -25,7 +25,7 @@ export default function AccountLegal({ onDeleted, showToast }: {
       if (error || !data?.ok) {
         const code = data?.error;
         showToast(code === 'last_admin'
-          ? 'You are the only admin. Make someone else an admin first.'
+          ? 'You are the only admin of a group. Make someone else an admin first.'
           : 'Could not delete your account. Please try again or ask an admin.');
         return;
       }
