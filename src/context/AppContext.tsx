@@ -464,7 +464,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (error) {
       const status = (error as { context?: Response }).context?.status;
       if (status === 401) showToast('Please log in again, then unlock admin mode.');
-      else if (status === 403) showToast('Only club admins can unlock admin mode.');
+      else if (status === 403) showToast('Only group admins can unlock admin mode.');
       else showToast('Could not check the PIN. Check your connection.');
       return false;
     }

@@ -64,7 +64,7 @@ export default function NextUpCard({ day, onOpenSession }: { day: Day; onOpenSes
     tone = 'out'; label = 'Not coming'; Icon = XCircle;
     hint = votingShut ? 'Voting is closed.' : 'Changed your mind? You can still join.';
   } else if (!isLoggedIn || !myName) {
-    tone = 'todo'; label = 'Log in to answer'; hint = 'Tell the club if you are coming.';
+    tone = 'todo'; label = 'Log in to answer'; hint = 'Tell the group if you are coming.';
   } else if (votingShut) {
     tone = 'muted'; label = 'Voting closed'; hint = "You didn't answer for this one."; Icon = XCircle;
   } else {

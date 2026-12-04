@@ -123,7 +123,7 @@ export default function PayCard({ onShowHistory }: { onShowHistory?: () => void 
               <div className="text-xs text-slate-500 mb-2">
                 Pay {firstMethod?.payee || settings.payment_recipient_name || 'an admin'} directly, then tap Notify Admin
               </div>
-              <PayNow cfg={payCfg} amount={parseFloat(customAmount) || 0} note={`${settings.club_name || 'Club'} · ${myName}`} />
+              <PayNow cfg={payCfg} amount={parseFloat(customAmount) || 0} note={`${settings.club_name || 'Group'} · ${myName}`} />
               <div className="flex gap-2">
                 <div className="relative w-28 flex-shrink-0">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-semibold pointer-events-none">{currencySymbol}</span>

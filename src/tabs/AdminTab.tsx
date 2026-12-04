@@ -935,7 +935,7 @@ export default function AdminTab() {
     const { error } = await supabase.rpc('set_player_admin', { p_player_id: player.id, p_admin: makeAdmin });
     setSavingAdmin(false);
     if (error) {
-      showToast(error.message.includes('at least one admin') ? 'The club needs at least one admin' : `Could not update admins: ${error.message}`);
+      showToast(error.message.includes('at least one admin') ? 'The group needs at least one admin' : `Could not update admins: ${error.message}`);
       return;
     }
     setNewAdmin('');
@@ -956,7 +956,7 @@ export default function AdminTab() {
   };
 
   const handleSaveClub = async () => {
-    if (!club.club_name.trim()) { showToast('Club name required'); return; }
+    if (!club.club_name.trim()) { showToast('Group name required'); return; }
     if (club.app_url.trim() && !/^https:\/\/[^/\s]+$/.test(club.app_url.trim().replace(/\/+$/, ''))) {
       showToast('Web address must look like https://yourclub.com'); return;
     }
@@ -967,7 +967,7 @@ export default function AdminTab() {
     const { error } = await supabase.from('settings').upsert(rows, { onConflict: 'key' });
     if (error) { showToast(`Save failed: ${error.message}`); return; }
     await loadSettings();
-    showToast('Club details saved');
+    showToast('Group details saved');
   };
 
   const handleBroadcastSend = async () => {
@@ -1256,7 +1256,7 @@ export default function AdminTab() {
       <div className="neon-card card-cyan mb-4">
         <div className="flex items-center gap-2 mb-3">
           <Send size={16} className="text-violet-400" />
-          <span className="text-sm font-semibold text-slate-200">Message the club</span>
+          <span className="text-sm font-semibold text-slate-200">Message the group</span>
         </div>
         <div className="flex flex-col gap-2">
           <button onClick={handleScheduleReminder} className="w-full bg-slate-800/50 border border-slate-700/40 text-slate-200 rounded-xl py-2.5 text-sm font-medium text-left px-4 hover:bg-slate-700/50 transition-colors">Send session reminder</button>
@@ -1306,15 +1306,15 @@ export default function AdminTab() {
 
       {section === 'club' && (
         <div className="fl-tab-in">
-          <Fold title="Club details" summary={settings.club_name || 'Name, town, web address, email sender'}>
+          <Fold title="Group details" summary={settings.club_name || 'Name, town, web address, email sender'}>
       <div className="neon-card card-cyan mb-4">
-        <div className="text-sm font-semibold text-slate-200 mb-1">Club details</div>
+        <div className="text-sm font-semibold text-slate-200 mb-1">Group details</div>
         <p className="text-[11px] text-slate-500 mb-3">Shown in emails, push alerts, calendar invites and PDFs.</p>
         {([
-          ['club_name', 'Club name', 'e.g. Riverside Badminton'],
+          ['club_name', 'Group name', 'e.g. Riverside Badminton'],
           ['club_location', 'Town', 'e.g. Springfield'],
           ['app_url', 'Web address', 'https://yourclub.com'],
-          ['email_from', 'Email sender', 'Club name <notifications@yourclub.com>'],
+          ['email_from', 'Email sender', 'Group name <notifications@yourgroup.com>'],
           ['preview_host_suffix', 'Test-link ending (optional)', 'e.g. -yourteam.vercel.app'],
         ] as const).map(([k, label, ph]) => (
           <div key={k}>
@@ -1327,7 +1327,7 @@ export default function AdminTab() {
             />
           </div>
         ))}
-        <button onClick={handleSaveClub} className="w-full mt-1 bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save club details</button>
+        <button onClick={handleSaveClub} className="w-full mt-1 bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40">Save group details</button>
       </div>
           </Fold>
           <Fold title="Play days" summary={playDays.map(pd => getSessionLabel(pd.id)).join(', ')}>

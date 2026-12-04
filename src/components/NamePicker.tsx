@@ -212,8 +212,8 @@ export default function NamePicker() {
       ? `Too many codes asked for. Try again in ${minutes(res.retryAfterSeconds)} min, or use the last code you got.`
       : 'Could not send a code. Check your connection and try again.');
     setCodeNote(mode === 'setup'
-      ? 'We emailed a 6-digit code to the address the club has for you. Enter it to set your PIN.'
-      : "If the club has an email for you, we've sent a 6-digit code to it. It can take a minute, so check spam too.");
+      ? 'We emailed a 6-digit code to the address the group has for you. Enter it to set your PIN.'
+      : "If the group has an email for you, we've sent a 6-digit code to it. It can take a minute, so check spam too.");
     setStep('code');
   };
 

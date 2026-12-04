@@ -1348,7 +1348,7 @@ export default function HomeTab() {
           <EmptyState
             icon={Users}
             className="!py-6"
-            title={activePlayerCount === 0 ? 'Your club is empty' : "It's just you so far"}
+            title={activePlayerCount === 0 ? 'Your group is empty' : "It's just you so far"}
             text={isAdmin
               ? 'Add your players so they can say if they are coming. Sessions fill up from here.'
               : 'Your organiser is still adding players. Check back soon.'}

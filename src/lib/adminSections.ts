@@ -8,7 +8,7 @@ export const ADMIN_SECTIONS: { id: AdminSection; label: string }[] = [
   { id: 'sessions', label: 'Sessions' },
   { id: 'money', label: 'Money' },
   { id: 'players', label: 'Players' },
-  { id: 'club', label: 'Club' },
+  { id: 'club', label: 'Group' },
 ];
 
 const KEY = 'cc-admin-section';

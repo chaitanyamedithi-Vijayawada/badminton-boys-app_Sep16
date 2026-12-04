@@ -610,7 +610,7 @@ function RecordSpendingSection({ courtPayments, miscCharges, players, holderName
   return (
     <Card>
       <div className="flex items-center justify-between mb-3">
-        <SectionTitle title="Club spending" />
+        <SectionTitle title="Group spending" />
         <Btn size="sm" variant="ghost" onClick={() => setOpen(v => !v)}>
           {open ? 'Cancel' : '+ Record'}
         </Btn>
@@ -1009,7 +1009,7 @@ export default function FeesTab() {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-4 px-6">
         <Lock size={36} className="mx-auto text-slate-500" />
-        <p className="text-slate-300 text-sm font-semibold text-center">Log in to see your wallet and the club fund</p>
+        <p className="text-slate-300 text-sm font-semibold text-center">Log in to see your wallet and the group fund</p>
         <button
           onClick={() => setShowNamePicker(true)}
           className="px-6 py-2.5 bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold rounded-xl transition-colors"
@@ -1022,7 +1022,7 @@ export default function FeesTab() {
 
   const views: { id: WalletView; label: string }[] = [
     { id: 'mine', label: 'My Wallet' },
-    { id: 'club', label: 'Club Fund' },
+    { id: 'club', label: 'Group Fund' },
     ...(canManageFunds ? [{ id: 'manage' as const, label: 'Manage' }] : []),
   ];
 
