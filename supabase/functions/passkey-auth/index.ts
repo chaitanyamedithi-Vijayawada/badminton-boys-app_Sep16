@@ -8,7 +8,7 @@ import {
 } from "npm:@simplewebauthn/server@14";
 import { isoBase64URL } from "npm:@simplewebauthn/server@14/helpers";
 import {
-  ADMIN_UNLOCK_HOURS, checkAdminPin, getCaller, issueSession, verifyPlayerPin,
+  ADMIN_UNLOCK_HOURS, checkAdminPin, getCaller, issueSession, loginClubId, verifyPlayerPin,
 } from "../_shared/security.ts";
 import { getClub } from "../_shared/club.ts";
 
@@ -80,26 +80,31 @@ async function rpFor(origin: string | null): Promise<{ rpID: string; origin: str
 
 // Rate-limited and shared with pin-auth, so these PIN-gated actions can't be
 // used to guess a player's PIN.
-async function pinMatches(name: string, pin: string): Promise<boolean> {
+async function pinMatches(who: Who, pin: string): Promise<boolean> {
   if (!pin || pin.length < 4) return false;
-  return (await verifyPlayerPin(name, pin)).ok;
+  return (await verifyPlayerPin(who.name, pin, who.clubId)).ok;
 }
+
+// A player row. Names repeat across clubs, so keys and challenges belong to
+// the row's id (player_passkeys.player_id; the challenge table keeps the id
+// in its old player_name column).
+type Who = { id: string; name: string; clubId: string | null };
 
 type ChallengeKind = "register" | "login" | "admin_enable" | "admin_unlock";
 
-async function saveChallenge(name: string, kind: ChallengeKind, challenge: string) {
+async function saveChallenge(who: Who, kind: ChallengeKind, challenge: string) {
   await supabase.from("passkey_challenges").upsert(
-    { player_name: name, kind, challenge, created_at: new Date().toISOString() },
+    { player_name: who.id, kind, challenge, created_at: new Date().toISOString() },
     { onConflict: "player_name,kind" },
   );
 }
 
 // One-time use: read and delete in the same step, and reject stale ones.
-async function takeChallenge(name: string, kind: ChallengeKind): Promise<string | null> {
+async function takeChallenge(who: Who, kind: ChallengeKind): Promise<string | null> {
   const { data } = await supabase
     .from("passkey_challenges")
     .delete()
-    .eq("player_name", name).eq("kind", kind)
+    .eq("player_name", who.id).eq("kind", kind)
     .select("challenge, created_at")
     .maybeSingle();
   if (!data) return null;
@@ -109,23 +114,33 @@ async function takeChallenge(name: string, kind: ChallengeKind): Promise<string 
 
 type StoredPasskey = { id: string; public_key: string; counter: number | string; transports: string[] | null };
 
-async function passkeysFor(name: string, adminOnly = false): Promise<StoredPasskey[]> {
-  let q = supabase
-    .from("player_passkeys")
-    .select("id, public_key, counter, transports")
-    .eq("player_name", name);
-  if (adminOnly) q = q.eq("admin_unlock", true);
-  const { data } = await q;
+async function passkeysFor(who: Who, adminOnly = false): Promise<StoredPasskey[]> {
+  const read = (col: "player_id" | "player_name", value: string) => {
+    let q = supabase.from("player_passkeys").select("id, public_key, counter, transports").eq(col, value);
+    if (adminOnly) q = q.eq("admin_unlock", true);
+    return q;
+  };
+  const byId = await read("player_id", who.id);
+  if (!byId.error) return (byId.data ?? []) as StoredPasskey[];
+  // Before 20261217000000 (no player_id column): one club, names unique.
+  const { data } = await read("player_name", who.name);
   return (data ?? []) as StoredPasskey[];
+}
+
+/** Narrow a player_passkeys write to this player's keys. */
+// deno-lint-ignore no-explicit-any
+async function ownKeys(who: Who, build: () => any) {
+  const res = await build().eq("player_id", who.id);
+  if (res.error) await build().eq("player_name", who.name);
 }
 
 // Checks a signed Face ID response against one of `creds`, using the one-time
 // challenge saved under `kind`. Returns the passkey that signed, or an error.
 async function checkAssertion(
-  name: string, kind: ChallengeKind, creds: StoredPasskey[],
+  who: Who, kind: ChallengeKind, creds: StoredPasskey[],
   rp: { rpID: string; origin: string }, response: unknown,
 ): Promise<{ ok: true; credId: string } | { ok: false; error: string; status: number }> {
-  const expectedChallenge = await takeChallenge(name, kind);
+  const expectedChallenge = await takeChallenge(who, kind);
   if (!expectedChallenge) return { ok: false, error: "challenge_expired", status: 400 };
   // deno-lint-ignore no-explicit-any
   const resp = response as any;
@@ -170,43 +185,46 @@ async function handleAdmin(
   const caller = await getCaller(req);
   if (caller.kind !== "player") return json({ ok: false, error: "login_required" }, 401);
   if (!caller.isAdmin) return json({ ok: false, error: "not_admin" }, 403);
-  const name = caller.playerName;
+  const who: Who = { id: caller.playerId, name: caller.playerName, clubId: caller.clubId };
 
   if (action === "admin-enable-options") {
     const check = await checkAdminPin(caller, String(body.adminPin ?? ""));
     if (!check.ok) return json({ ...check, error: check.error ?? "admin_pin_wrong" }, 403);
-    const creds = await passkeysFor(name);
+    const creds = await passkeysFor(who);
     if (!creds.length) return json({ ok: false, error: "no_passkeys" });
     const options = await assertionOptions(rp.rpID, creds);
-    await saveChallenge(name, "admin_enable", options.challenge);
+    await saveChallenge(who, "admin_enable", options.challenge);
     return json({ ok: true, options });
   }
 
   if (action === "admin-enable-verify") {
-    const res = await checkAssertion(name, "admin_enable", await passkeysFor(name), rp, body.response);
+    const res = await checkAssertion(who, "admin_enable", await passkeysFor(who), rp, body.response);
     if (!res.ok) return json({ ok: false, error: res.error }, res.status);
     await supabase.from("player_passkeys").update({ admin_unlock: true }).eq("id", res.credId);
     return json({ ok: true });
   }
 
   if (action === "admin-unlock-options") {
-    const creds = await passkeysFor(name, true);
+    const creds = await passkeysFor(who, true);
     if (!creds.length) return json({ ok: false, error: "no_passkeys" });
     const options = await assertionOptions(rp.rpID, creds);
-    await saveChallenge(name, "admin_unlock", options.challenge);
+    await saveChallenge(who, "admin_unlock", options.challenge);
     return json({ ok: true, options });
   }
 
   if (action === "admin-unlock-verify") {
-    const res = await checkAssertion(name, "admin_unlock", await passkeysFor(name, true), rp, body.response);
+    const res = await checkAssertion(who, "admin_unlock", await passkeysFor(who, true), rp, body.response);
     if (!res.ok) return json({ ok: false, error: res.error }, res.status);
     const expires_at = new Date(Date.now() + ADMIN_UNLOCK_HOURS * 3600_000).toISOString();
-    await supabase.from("admin_unlocks").upsert({ user_id: caller.userId, expires_at }, { onConflict: "user_id" });
+    const row: Record<string, unknown> = { user_id: caller.userId, expires_at };
+    if (caller.clubId) row.club_id = caller.clubId;
+    const { error } = await supabase.from("admin_unlocks").upsert(row, { onConflict: caller.clubId ? "user_id,club_id" : "user_id" });
+    if (error && caller.clubId) await supabase.from("admin_unlocks").upsert(row, { onConflict: "user_id" });
     return json({ ok: true });
   }
 
   if (action === "admin-disable") {
-    await supabase.from("player_passkeys").update({ admin_unlock: false }).eq("player_name", name);
+    await ownKeys(who, () => supabase.from("player_passkeys").update({ admin_unlock: false }));
     return json({ ok: true });
   }
 
@@ -227,16 +245,19 @@ Deno.serve(async (req: Request) => {
     const name = String(body.name ?? "").trim();
     if (!name) return json({ ok: false, error: "invalid_input" }, 400);
 
-    const { data: player } = await supabase
-      .from("players").select("id, name").eq("name", name).maybeSingle();
+    const clubId = await loginClubId(body.club_id);
+    let pq = supabase.from("players").select("id, name").eq("name", name);
+    if (clubId) pq = pq.eq("club_id", clubId);
+    const { data: player } = await pq.maybeSingle();
     if (!player) return json({ ok: false, error: "no_such_player" }, 404);
+    const who: Who = { id: player.id, name: player.name, clubId };
 
     // ── Register a new passkey (needs PIN) ─────────────────────────────────
     if (action === "register-options") {
-      if (!(await pinMatches(name, String(body.pin ?? "")))) {
+      if (!(await pinMatches(who, String(body.pin ?? "")))) {
         return json({ ok: false, error: "pin_required" }, 403);
       }
-      const existing = await passkeysFor(name);
+      const existing = await passkeysFor(who);
       const options = await generateRegistrationOptions({
         rpName: RP_NAME,
         rpID: rp.rpID,
@@ -252,12 +273,12 @@ Deno.serve(async (req: Request) => {
           authenticatorAttachment: "platform",   // this phone, not a USB key
         },
       });
-      await saveChallenge(name, "register", options.challenge);
+      await saveChallenge(who, "register", options.challenge);
       return json({ ok: true, options });
     }
 
     if (action === "register-verify") {
-      const expectedChallenge = await takeChallenge(name, "register");
+      const expectedChallenge = await takeChallenge(who, "register");
       if (!expectedChallenge) return json({ ok: false, error: "challenge_expired" }, 400);
       const verification = await verifyRegistrationResponse({
         // deno-lint-ignore no-explicit-any
@@ -271,29 +292,32 @@ Deno.serve(async (req: Request) => {
         return json({ ok: false, error: "verification_failed" }, 400);
       }
       const { credential } = verification.registrationInfo;
-      const { error } = await supabase.from("player_passkeys").upsert({
+      const key = {
         id: credential.id,
         player_name: name,
         public_key: isoBase64URL.fromBuffer(credential.publicKey),
         counter: credential.counter,
         transports: credential.transports ?? [],
         device_label: String(body.deviceLabel ?? "").slice(0, 80) || null,
-      });
+      };
+      let { error } = await supabase.from("player_passkeys").upsert({ ...key, player_id: player.id });
+      // Before 20261217000000 there's no player_id column.
+      if (error) ({ error } = await supabase.from("player_passkeys").upsert(key));
       if (error) return json({ ok: false, error: error.message }, 500);
       return json({ ok: true });
     }
 
     // ── Log in with a passkey ──────────────────────────────────────────────
     if (action === "login-options") {
-      const creds = await passkeysFor(name);
+      const creds = await passkeysFor(who);
       if (!creds.length) return json({ ok: false, error: "no_passkeys" });
       const options = await assertionOptions(rp.rpID, creds);
-      await saveChallenge(name, "login", options.challenge);
+      await saveChallenge(who, "login", options.challenge);
       return json({ ok: true, options });
     }
 
     if (action === "login-verify") {
-      const res = await checkAssertion(name, "login", await passkeysFor(name), rp, body.response);
+      const res = await checkAssertion(who, "login", await passkeysFor(who), rp, body.response);
       if (!res.ok) return json({ ok: false, error: res.error }, res.status);
       const issued = await issueSession(player.id);
       return json({ ok: true, ...issued });
@@ -301,10 +325,10 @@ Deno.serve(async (req: Request) => {
 
     // ── Turn Face ID off for this player (needs PIN) ───────────────────────
     if (action === "remove") {
-      if (!(await pinMatches(name, String(body.pin ?? "")))) {
+      if (!(await pinMatches(who, String(body.pin ?? "")))) {
         return json({ ok: false, error: "pin_required" }, 403);
       }
-      await supabase.from("player_passkeys").delete().eq("player_name", name);
+      await ownKeys(who, () => supabase.from("player_passkeys").delete());
       return json({ ok: true });
     }
 

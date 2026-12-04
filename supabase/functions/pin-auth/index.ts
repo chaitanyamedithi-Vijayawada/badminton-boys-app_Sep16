@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {
   admin as supabase, ADMIN_HASH_KEY, ADMIN_UNLOCK_HOURS, checkAdminPin, checkPin, clearFailures,
-  getCaller, hashPin, isTrustedAdmin, issueSession, lockedFor, recordFailure, verifyPlayerPin,
+  getCaller, hashPin, isTrustedAdmin, issueSession, loginClubId, pinBucket, verifyPlayerPin,
 } from "../_shared/security.ts";
 import { escapeHtml, inBackground, looksLikeEmail, sendAccountEmail } from "../_shared/mail.ts";
 import { getClub } from "../_shared/club.ts";
@@ -26,11 +26,14 @@ const corsHeaders = {
 // ── Player PINs: 4 or 6 digits ───────────────────────────────────────────────
 const PLAYER_PIN = /^(\d{4}|\d{6})$/;
 
-type PlayerRow = { id: string; name: string; pin: string | null; email: string | null; archived: boolean | null };
+type PlayerRow = { id: string; name: string; pin: string | null; email: string | null; archived: boolean | null; club_id?: string | null };
 
-async function findPlayer(name: string): Promise<PlayerRow | null> {
-  const { data } = await supabase
-    .from("players").select("id, name, pin, email, archived").eq("name", name).maybeSingle();
+// Names are unique per club, so a logged-out request names its club
+// (body.club_id); older app versions mean the original club (loginClubId).
+async function findPlayer(name: string, clubId: string | null): Promise<PlayerRow | null> {
+  let q = supabase.from("players").select("*").eq("name", name);
+  if (clubId) q = q.eq("club_id", clubId);
+  const { data } = await q.maybeSingle();
   return data as PlayerRow | null;
 }
 
@@ -81,7 +84,7 @@ async function issueResetCode(player: PlayerRow | null): Promise<{ ok: true } | 
 
   if (email) {
     inBackground((async () => {
-      const club = await getClub();
+      const club = await getClub(player.club_id ?? null);
       await sendAccountEmail(
         email,
         `${code} is your ${club.name} PIN code`,
@@ -108,7 +111,7 @@ function notifyPinChanged(player: PlayerRow) {
   if (player.archived || !looksLikeEmail(player.email)) return;
   const to = player.email.trim();
   inBackground((async () => {
-    const club = await getClub();
+    const club = await getClub(player.club_id ?? null);
     await sendAccountEmail(
       to,
       `Your ${club.name} PIN was changed`,
@@ -117,6 +120,22 @@ function notifyPinChanged(player: PlayerRow) {
   <p style="margin:0;color:#94a3b8;font-size:13px;">If this wasn't you, tell a club admin straight away.</p>`,
     );
   })());
+}
+
+async function hasAdminPin(clubId: string | null): Promise<boolean> {
+  let q = supabase.from("settings").select("value").in("key", [ADMIN_HASH_KEY, "admin_pin"]);
+  if (clubId) q = q.eq("club_id", clubId);
+  const { data } = await q;
+  return (data ?? []).some((r: { value: string | null }) => !!r.value);
+}
+
+/** Admin mode stays unlocked for this login in this club only. */
+async function saveUnlock(userId: string, clubId: string | null, expires_at: string) {
+  const row: Record<string, unknown> = { user_id: userId, expires_at };
+  if (clubId) row.club_id = clubId;
+  const { error } = await supabase.from("admin_unlocks").upsert(row, { onConflict: clubId ? "user_id,club_id" : "user_id" });
+  // Before 20261217000000 the key is user_id alone.
+  if (error && clubId) await supabase.from("admin_unlocks").upsert(row, { onConflict: "user_id" });
 }
 
 function json(body: unknown, status = 200): Response {
@@ -134,6 +153,7 @@ Deno.serve(async (req: Request) => {
   try {
     const body = await req.json().catch(() => ({})) as Record<string, unknown>;
     const action = String(body.action ?? "login");
+    const clubId = await loginClubId(body.club_id);
 
     // ── LOGIN ────────────────────────────────────────────────────────────────
     if (action === "login") {
@@ -141,7 +161,7 @@ Deno.serve(async (req: Request) => {
       const pin = String(body.pin ?? "");
       if (!name || pin.length < 4) return json({ ok: false, error: "invalid_input" }, 400);
 
-      const res = await verifyPlayerPin(name, pin);
+      const res = await verifyPlayerPin(name, pin, clubId);
       if (!res.ok) {
         return res.retryAfterSeconds
           ? json({ ok: false, locked: true, retryAfterSeconds: res.retryAfterSeconds })
@@ -158,13 +178,13 @@ Deno.serve(async (req: Request) => {
       const currentPin = body.currentPin != null ? String(body.currentPin) : "";
       if (!name || !PLAYER_PIN.test(newPin)) return json({ ok: false, error: "invalid_input" }, 400);
 
-      const player = await findPlayer(name);
+      const player = await findPlayer(name, clubId);
       if (!player) return json({ ok: false, error: "no_such_player" }, 404);
 
       if (player.pin) {
         // Changing a PIN needs the current one (rate-limited, so this can't
         // be used to guess PINs).
-        const check = await verifyPlayerPin(name, currentPin);
+        const check = await verifyPlayerPin(name, currentPin, clubId);
         if (!check.ok) {
           return json({ ok: false, error: "current_pin_required", retryAfterSeconds: check.retryAfterSeconds });
         }
@@ -177,7 +197,7 @@ Deno.serve(async (req: Request) => {
       const { error } = await savePin(player.id, newPin);
       if (error) return json({ ok: false, error: error.message }, 500);
 
-      await clearFailures(name);
+      await clearFailures(pinBucket(name, clubId));
       if (player.pin) notifyPinChanged(player);
       const issued = await issueSession(player.id);
       return json({ ok: true, ...issued });
@@ -188,7 +208,7 @@ Deno.serve(async (req: Request) => {
     // who has an email on file among players who already log in.
     if (action === "setup-start") {
       const name = String(body.name ?? "").trim();
-      const player = name ? await findPlayer(name) : null;
+      const player = name ? await findPlayer(name, clubId) : null;
       if (!player || player.pin || player.archived || !looksLikeEmail(player.email)) {
         return json({ ok: true, codeRequired: false });
       }
@@ -203,7 +223,7 @@ Deno.serve(async (req: Request) => {
     if (action === "reset-request") {
       const name = String(body.name ?? "").trim();
       if (!name) return json({ ok: false, error: "invalid_input" }, 400);
-      const sent = await issueResetCode(await findPlayer(name));
+      const sent = await issueResetCode(await findPlayer(name, clubId));
       return sent.ok ? json({ ok: true }) : json({ ok: false, error: "too_many", retryAfterSeconds: sent.retryAfterSeconds });
     }
 
@@ -214,14 +234,14 @@ Deno.serve(async (req: Request) => {
       const newPin = String(body.newPin ?? "");
       if (!name || !PLAYER_PIN.test(newPin)) return json({ ok: false, error: "invalid_input" }, 400);
 
-      const player = await findPlayer(name);
+      const player = await findPlayer(name, clubId);
       if (!player || !(await checkResetCode(player.id, code))) return json({ ok: false, error: "bad_code" });
 
       const { error } = await savePin(player.id, newPin);
       if (error) return json({ ok: false, error: error.message }, 500);
       await supabase.from("pin_reset_codes")
         .update({ code_hash: null, expires_at: null }).eq("player_id", player.id);
-      await clearFailures(name);
+      await clearFailures(pinBucket(name, clubId));
       if (player.pin) notifyPinChanged(player);
       const issued = await issueSession(player.id);
       return json({ ok: true, ...issued });
@@ -231,10 +251,13 @@ Deno.serve(async (req: Request) => {
 
     // ── ADMIN PIN: VERIFY (unlock admin mode) ─────────────────────────────────
     if (action === "verify-admin") {
+      if (caller.kind === "player" && caller.isAdmin && !(await hasAdminPin(caller.clubId))) {
+        return json({ ok: false, error: "no_admin_pin" });
+      }
       const result = await checkAdminPin(caller, String(body.pin ?? ""));
       if (result.ok && caller.kind === "player") {
         const expires_at = new Date(Date.now() + ADMIN_UNLOCK_HOURS * 3600_000).toISOString();
-        await supabase.from("admin_unlocks").upsert({ user_id: caller.userId, expires_at }, { onConflict: "user_id" });
+        await saveUnlock(caller.userId, caller.clubId, expires_at);
       }
       return json(result, result.error === "login_required" ? 401 : result.error === "not_admin" ? 403 : 200);
     }
@@ -243,18 +266,31 @@ Deno.serve(async (req: Request) => {
     if (action === "set-admin") {
       const newPin = String(body.newPin ?? "");
       if (!/^\d{4,8}$/.test(newPin)) return json({ ok: false, error: "invalid_input" }, 400);
-      const check = await checkAdminPin(caller, String(body.currentPin ?? ""));
-      if (!check.ok) return json({ ...check, error: check.error ?? "admin_auth_failed" }, 403);
+      if (caller.kind !== "player") return json({ ok: false, error: "login_required" }, 401);
+      // A new club has no admin PIN yet: its unlocked admin (the creator is
+      // unlocked when the club is made) sets the first one without a current PIN.
+      const firstPin = isTrustedAdmin(caller) && !(await hasAdminPin(caller.clubId));
+      if (!firstPin) {
+        const check = await checkAdminPin(caller, String(body.currentPin ?? ""));
+        if (!check.ok) return json({ ...check, error: check.error ?? "admin_auth_failed" }, 403);
+      }
 
-      const { error } = await supabase.from("settings").upsert(
-        { key: ADMIN_HASH_KEY, value: await hashPin(newPin) },
-        { onConflict: "key" },
-      );
+      const club = caller.clubId;
+      const row: Record<string, unknown> = { key: ADMIN_HASH_KEY, value: await hashPin(newPin) };
+      if (club) row.club_id = club;
+      const { error } = await supabase.from("settings").upsert(row, { onConflict: club ? "club_id,key" : "key" });
       if (error) return json({ ok: false, error: error.message }, 500);
-      await supabase.from("settings").delete().eq("key", "admin_pin");
-      // A new admin PIN turns Face ID admin unlock off on every device; each
-      // admin turns it back on with the new PIN.
-      await supabase.from("player_passkeys").update({ admin_unlock: false }).eq("admin_unlock", true);
+      let old = supabase.from("settings").delete().eq("key", "admin_pin");
+      if (club) old = old.eq("club_id", club);
+      await old;
+      // A new admin PIN turns Face ID admin unlock off on every device in
+      // this club; each admin turns it back on with the new PIN.
+      let keys = supabase.from("player_passkeys").update({ admin_unlock: false }).eq("admin_unlock", true);
+      if (club) {
+        const { data: ids } = await supabase.from("players").select("id").eq("club_id", club);
+        keys = keys.in("player_id", (ids ?? []).map((r: { id: string }) => r.id));
+      }
+      await keys;
       return json({ ok: true });
     }
 
@@ -270,8 +306,10 @@ Deno.serve(async (req: Request) => {
         if (!check.ok) return json({ ...check, error: check.error ?? "admin_auth_failed" }, 403);
       }
 
-      const { error } = await supabase
-        .from("players").update({ pin: null, pin_length: null }).eq("id", playerId);
+      // Only a player in the admin's own club.
+      let upd = supabase.from("players").update({ pin: null, pin_length: null }).eq("id", playerId);
+      if (caller.kind === "player" && caller.clubId) upd = upd.eq("club_id", caller.clubId);
+      const { error } = await upd;
       if (error) return json({ ok: false, error: error.message }, 500);
       return json({ ok: true });
     }

@@ -31,6 +31,13 @@ PGOPTIONS='-c cc.phase=xclub_private' $P -f $T/07_club_isolation.sql
 $P -f $R/migrations/20261216000000_club_onboarding.sql -f $R/migrations/20261216000000_club_onboarding.sql   # re-runnable
 run_phase onboarding e_private
 $P -f $T/08_onboarding.sql
+$P -f $R/migrations/20261217000000_accounts.sql -f $R/migrations/20261217000000_accounts.sql   # re-runnable
+# Step 4b on purpose: anon reads names through login_names(club), not the table.
+$P -c "alter table public._cases add column if not exists e_accounts text" -c "update public._cases set e_accounts = case when n in (3, 55) then 'blocked' else e_private end"
+run_phase accounts e_accounts
+$P -f $T/09_accounts.sql
+$P -f $R/rls/accounts_undo.sql
+run_phase accounts_undo e_private
 $P -f $R/rls/onboarding_undo.sql
 run_phase onboarding_undo e_private
 $P -f $R/rls/private_undo.sql
