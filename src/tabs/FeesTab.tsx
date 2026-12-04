@@ -666,7 +666,7 @@ function RecordSpendingSection({ courtPayments, miscCharges, players, holderName
 // One plain list: each thing the club paid for, and how much has come back
 // from players so far. Courts come back as sessions are played; birdies are
 // split across players when they're recorded.
-interface RecoveryItem { key: string; title: string; date: string; paid: number; recovered: number; left: number; detail: string; current: boolean }
+interface RecoveryItem { key: string; title: string; date: string; paid: number; recovered: number; left: number; detail: string; current: boolean; hoursLeft?: number }
 
 function PaymentsRecoveredCard({ items, money }: { items: RecoveryItem[]; money: (n: number) => string }) {
   const [showAll, setShowAll] = useState(false);
@@ -688,6 +688,11 @@ function PaymentsRecoveredCard({ items, money }: { items: RecoveryItem[]; money:
             </div>
             <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-[11px]">
               <span className="text-slate-500">{fmtDateShort(it.date)} · {it.detail}</span>
+              {it.hoursLeft != null && (
+                <span className="tabular-nums font-semibold text-sky-300">
+                  {Math.max(0, Math.round(it.hoursLeft * 10) / 10)} hrs left
+                </span>
+              )}
               <span className="tabular-nums">
                 <span className="text-emerald-400">{money(it.recovered)} back</span>
                 <span className="text-slate-500"> · </span>
@@ -974,6 +979,8 @@ export default function FeesTab() {
       left: p.stillToRecover,
       detail: [`${p.sessions} ${p.sessions === 1 ? 'session' : 'sessions'} played`, payer(p.paid_by)].filter(Boolean).join(' · '),
       current: p.until === null,
+      // Court hours still to play on the current booking (same rule as the Court hours card).
+      hoursLeft: p.until === null ? courtHours.remaining : undefined,
     }));
     const supplies = purchaseRecovery(miscCharges, miscLinked).map(r => ({
       key: `m-${r.id}`,
@@ -987,7 +994,7 @@ export default function FeesTab() {
     }));
     return [...courts, ...supplies].sort((a, b) => b.date.slice(0, 10).localeCompare(a.date.slice(0, 10)));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [courtPayments, sessionCosts, miscCharges, miscLinked, holderId, playerBalances]);
+  }, [courtPayments, sessionCosts, miscCharges, miscLinked, holderId, playerBalances, courtHours.remaining]);
 
   if (loading) {
     return (
