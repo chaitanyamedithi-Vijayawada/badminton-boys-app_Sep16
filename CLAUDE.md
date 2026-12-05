@@ -86,7 +86,13 @@ npm test           # vitest, all tests must pass
 - **Extra-session charges have no `session_id`**; they're matched by note:
   `Extra Session — <title> · <date>`.
 - **Confirm/reject of payments and transfers** must only act on rows still
-  `pending` (prevents double credit).
+  `pending` (prevents double credit). A trigger also makes confirmed/rejected
+  rows final (`request_status_is_final`).
+- **RSVP window (server).** Trigger `zz_rsvps_enforce_window` on `rsvps` (per group): for
+  players, voting closes 24 h before the session, Going players can't drop out
+  after the Play days cancel-by, and `voting_locked_<day>` blocks changes.
+  Unlocked admins and service-role jobs are exempt. Keep it in step with
+  `src/lib/schedule.ts` / `cutoff.ts`.
 - **Notification links** must point to `https://badmintonboys.net`, never a
   `*.netlify.app` / `*.vercel.app` address (send-notification rewrites them).
   Combining several `player_name` tag filters with OR in one push did not

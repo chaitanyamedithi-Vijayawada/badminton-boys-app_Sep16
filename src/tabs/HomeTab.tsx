@@ -228,6 +228,12 @@ function SessionCard({ day }: { day: Day }) {
   const handleRsvp = useCallback(async (status: RsvpStatus) => {
     if (!myName) { showToast('Please select your name first'); return; }
     if (cutoffPassed && status === 'skip') { showToast('Cannot cancel after cutoff'); return; }
+    // The server enforces the same rules (rsvps_enforce_window); checking here
+    // gives a clear message on a screen that was left open.
+    if (!isAdmin && (isVotingClosed(day) || votingLocked)) {
+      showToast(votingLocked ? 'Voting is locked by an admin' : 'Voting closed: changes close 24 hours before the session');
+      return;
+    }
     if (status === 'going' && blockedFromGoing) {
       showToast(gateMsg);
       return;
@@ -238,7 +244,8 @@ function SessionCard({ day }: { day: Day }) {
       { onConflict: 'week,day,player_name' }
     );
     if (rsvpErr) {
-      showToast('Failed to save — please try again');
+      // A rule the server refused (voting closed, cancel-by passed) comes back as P0001.
+      showToast(rsvpErr.code === 'P0001' ? rsvpErr.message : 'Failed to save — please try again');
       return;
     }
     if (status === 'going') {
@@ -286,7 +293,7 @@ function SessionCard({ day }: { day: Day }) {
     const guestsCount = (guestData[day] ?? []).length;
     notifyRsvp(myName, day, status, nextGoingPlayers + guestsCount);
 
-  }, [myName, day, cutoffPassed, cutoffDeadline, sessionName, dateStr, timeStr, showToast, loadRSVPs, targetDayRsvps, guestData, blockedFromGoing, gateMsg]);
+  }, [myName, day, cutoffPassed, cutoffDeadline, sessionName, dateStr, timeStr, showToast, loadRSVPs, targetDayRsvps, guestData, blockedFromGoing, gateMsg, isAdmin, votingLocked]);
 
   // -------------------------------------------------------------------------
   // Guest management

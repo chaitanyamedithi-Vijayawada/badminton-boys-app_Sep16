@@ -11,7 +11,7 @@ insert into public._cases values
  (8,'read balances','alice','select * from public.transactions','blocked','ok','ok'),
  (9,'add money to self','alice',$$insert into public.transactions(player_id,type,amount) values ('10000000-0000-0000-0000-0000000000a1','top_up',500)$$,'blocked','blocked','blocked'),
  (10,'RSVP for self','alice',$$insert into public.rsvps(week,day,player_name,status) values ('w2','saturday','Alice','going')$$,'blocked','ok','ok'),
- (11,'change own RSVP','alice',$$update public.rsvps set status='skip' where player_name='Alice'$$,'blocked','ok','ok'),
+ (11,'change own RSVP','alice',$$update public.rsvps set status='skip' where player_name='Alice' and week='w1'$$,'blocked','ok','ok'),
  (12,'change someone else''s RSVP','alice',$$update public.rsvps set status='skip' where player_name='Bob'$$,'blocked','blocked','blocked'),
  (13,'delete someone else''s RSVP','alice',$$delete from public.rsvps where player_name='Bob'$$,'blocked','blocked','blocked'),
  (14,'file own pending payment','alice',$$insert into public.payments(player_name,amount) values ('Alice',20)$$,'blocked','ok','ok'),
