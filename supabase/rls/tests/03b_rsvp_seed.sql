@@ -3,10 +3,10 @@
 -- voting still open); "later" = 10 days out (all open); "past" = closed.
 insert into public.settings (key, value) values
   ('club_timezone', 'UTC'),
-  ('play_days', (select jsonb_agg(jsonb_build_object('id', d, 'day', d, 'start', '12:00', 'end', '14:00',
+  ('play_days', (select jsonb_agg(jsonb_build_object('id', d, 'day', split_part(d, '-', 1), 'start', '12:00', 'end', '14:00',
      'cutoffDaysBefore', 6, 'cutoffTime', '00:00'))::text
-     from unnest(array['sunday','monday','tuesday','wednesday','thursday','friday','saturday']) d)),
-  ('voting_locked_tuesday', 'true');
+     from unnest(array['sunday','monday','tuesday','wednesday','thursday','friday','saturday','sunday-2']) d)),
+  ('voting_locked_sunday-2', 'true');   -- a second Sunday session, never "soon"/"later"'s id
 create table public._d (k text primary key, week text, day text);
 insert into public._d
 select k, to_char(dt + (6 - extract(dow from dt))::int, 'YYYY-MM-DD'), trim(to_char(dt, 'day'))
