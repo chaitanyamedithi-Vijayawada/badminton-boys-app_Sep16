@@ -116,12 +116,12 @@ export default function PlayDaysConfig({ setup = false }: { setup?: boolean } = 
     if (!setup && !window.confirm(`Save these weekly sessions?\n\n${summary}\n\nTime zone: ${tz}${warn}`)) return;
 
     setSaving(true);
-    const rows: { key: string; value: string }[] = [
+    const entries: { key: string; value: string }[] = [
       { key: 'play_days', value: JSON.stringify(cleaned) },
       { key: 'club_timezone', value: tz },
     ];
-    if (setup) rows.push({ key: 'court_rate', value: String(Math.round(rateNum * 100) / 100) });
-    const { error } = await supabase.from('settings').upsert(rows, { onConflict: 'key' });
+    if (setup) entries.push({ key: 'court_rate', value: String(Math.round(rateNum * 100) / 100) });
+    const { error } = await supabase.from('settings').upsert(entries, { onConflict: 'key' });
     setSaving(false);
     if (error) { showToast(`Save failed: ${error.message}`); return; }
     await loadSettings();
