@@ -9,6 +9,7 @@ import ContentSkeleton from './components/ContentSkeleton';
 import PullToRefresh from './components/PullToRefresh';
 import SplashScreen from './components/SplashScreen';
 import { takeSkipSplash } from './lib/demo/mode';
+import { isNative } from './lib/native';
 import RegularSessionAutoFinalizer from './components/RegularSessionAutoFinalizer';
 import MascotOverlay from './components/mascot/MascotOverlay';
 import ConfirmSheet from './components/ConfirmSheet';
@@ -57,7 +58,9 @@ function TabContent() {
 function AppInner() {
   const { activeTab, showNamePicker, refreshTab, fontSize } = useApp();
   // Entering or leaving the demo reloads the app; skip the splash that time.
-  const [splashDone, setSplashDone] = useState(takeSkipSplash);
+  // The iOS/Android app already shows its own launch screen; a second web
+  // splash made the logo jump in size, so the app skips it.
+  const [splashDone, setSplashDone] = useState(() => takeSkipSplash() || isNative());
   const handleSplashDone = useCallback(() => setSplashDone(true), []);
 
   useEffect(() => {
