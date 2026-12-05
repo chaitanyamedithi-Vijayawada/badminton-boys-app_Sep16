@@ -8,7 +8,10 @@ import { DEMO_MODE } from '../../lib/supabase';
 // The club's invite link. Any member can share it; an unlocked admin can
 // replace a leaked code. Until the club has MIN_PLAYERS active players it
 // also says how many more are needed before RSVPs open.
-export default function InviteCard({ compact = false }: { compact?: boolean }) {
+// On Home (`compact`) it is the one "get your group going" card: it hides
+// once MIN_PLAYERS have joined, and `onAddPlayers` adds a button for admins to
+// add players by hand.
+export default function InviteCard({ compact = false, onAddPlayers }: { compact?: boolean; onAddPlayers?: () => void }) {
   const { players, settings, showToast, pinVerified } = useApp();
   const [code, setCode] = useState<string | null>(null);
   const active = players.filter(p => !p.archived).length;
@@ -52,6 +55,9 @@ export default function InviteCard({ compact = false }: { compact?: boolean }) {
         <button onClick={share} className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-orange-500 text-white font-bold py-2.5">
           <Share2 size={16} /> Share invite
         </button>
+        {onAddPlayers && (
+          <button onClick={onAddPlayers} className="flex items-center gap-2 rounded-xl bg-white/10 px-3 text-sm font-semibold"><UserPlus size={14} /> Add players</button>
+        )}
         {pinVerified && !compact && (
           <button onClick={renew} className="flex items-center gap-2 rounded-xl bg-white/10 px-3 text-sm"><RefreshCw size={14} /> New link</button>
         )}
