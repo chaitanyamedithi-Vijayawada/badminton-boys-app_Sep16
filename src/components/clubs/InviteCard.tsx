@@ -22,7 +22,8 @@ export default function InviteCard({ compact = false }: { compact?: boolean }) {
   const share = async () => {
     const text = `Join ${clubName} on CourtCrew: ${link}`;
     try {
-      if (navigator.share) await navigator.share({ title: clubName, text, url: link });
+      // Text only: passing url too makes WhatsApp and others paste the link twice.
+      if (navigator.share) await navigator.share({ title: clubName, text });
       else { await navigator.clipboard.writeText(text); showToast('Invite link copied'); }
     } catch { /* closed the share sheet */ }
   };
