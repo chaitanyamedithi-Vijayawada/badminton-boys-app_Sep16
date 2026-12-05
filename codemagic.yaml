@@ -57,7 +57,7 @@ workflows:
 
   android-play:
     name: Android → Google Play (closed testing)
-    instance_type: linux_x2
+    instance_type: mac_mini_m2   # the free plan only has Mac machines; Android builds fine on them
     max_build_duration: 40
     environment:
       node: 22
@@ -65,7 +65,8 @@ workflows:
       android_signing:
         - courtcrew-upload        # upload keystore added in Codemagic → Code signing
       groups:
-        - google_play             # GCLOUD_SERVICE_ACCOUNT_CREDENTIALS (Play Console API JSON)
+        # Add "- google_play" (GCLOUD_SERVICE_ACCOUNT_CREDENTIALS, Play Console API JSON)
+        # and the publishing block below once the first release is uploaded by hand.
         - firebase                # GOOGLE_SERVICES_JSON (base64 of google-services.json, for push)
       vars:
         PACKAGE_NAME: net.badmintonboys.courtcrew
@@ -87,16 +88,21 @@ workflows:
           fi
       - name: Version code
         script: |
-          LATEST=$(google-play get-latest-build-number --package-name "$PACKAGE_NAME" --tracks alpha,internal,production 2>/dev/null || echo 0)
-          echo "VERSION_CODE=$((LATEST + 1))" >> $CM_ENV
+          LATEST=0
+          if [ -n "$GCLOUD_SERVICE_ACCOUNT_CREDENTIALS" ]; then
+            LATEST=$(google-play get-latest-build-number --package-name "$PACKAGE_NAME" --tracks alpha,internal,production 2>/dev/null || echo 0)
+          fi
+          NEXT=$((LATEST + 1))
+          if [ "${BUILD_NUMBER:-0}" -gt "$NEXT" ]; then NEXT=$BUILD_NUMBER; fi
+          echo "VERSION_CODE=$NEXT" >> $CM_ENV
       - name: Build signed AAB
         script: |
           cd android
           ./gradlew bundleRelease -PversionCode=$VERSION_CODE
     artifacts:
       - android/app/build/outputs/bundle/release/*.aab
-    publishing:
-      google_play:
-        credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
-        track: alpha            # "Closed testing" in Play Console
-        submit_as_draft: true   # first upload must be finished by hand in Play Console
+    # publishing:
+    #   google_play:
+    #     credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+    #     track: alpha            # "Closed testing" in Play Console
+    #     submit_as_draft: true   # first upload must be finished by hand in Play Console
