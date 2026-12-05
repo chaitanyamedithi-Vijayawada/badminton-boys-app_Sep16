@@ -1,7 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
-import { readPlayDays, readTimeZone, wallClockNow, upcomingWeekKey, sessionLabel } from "../_shared/schedule.ts";
+import { hasSavedPlayDays, readPlayDays, readTimeZone, wallClockNow, upcomingWeekKey, sessionLabel } from "../_shared/schedule.ts";
 
 const service = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -85,7 +85,8 @@ async function runForClub(supabase: ClubClient, dryRun: boolean) {
     const results: Record<string, unknown>[] = [];
 
     // Every weekly session (Admin → Play days; default Sat + Wed).
-    const playDays = readPlayDays(settings);
+    // A new group with no saved play days has no weekly sessions yet.
+    const playDays = hasSavedPlayDays(settings) ? readPlayDays(settings) : [];
     const nowWall = wallClockNow(readTimeZone(settings));
 
     for (const pd of playDays) {
