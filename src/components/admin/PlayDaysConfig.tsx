@@ -33,10 +33,26 @@ type Row = PlayDay & { key: number };
 
 const inputCls = 'w-full bg-slate-800/60 border border-slate-700/60 rounded-lg px-2 py-1.5 text-sm text-slate-100';
 
-export default function PlayDaysConfig() {
+function deviceZone(): string {
+  try {
+    const z = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return z && isValidTimeZone(z) ? z : DEFAULT_TIME_ZONE;
+  } catch { return DEFAULT_TIME_ZONE; }
+}
+
+// A first suggestion for a new group; the admin changes it before saving.
+const SETUP_SUGGESTION: PlayDay = { id: '', day: 'saturday', start: '09:00', end: '11:00', cutoffDaysBefore: 1, cutoffTime: '18:00' };
+
+/**
+ * `setup`: the first-run version on Home for a new group. It starts from one
+ * suggested session (not the built-in Sat + Wed), also asks the court price
+ * per hour, and saves without a confirm step.
+ */
+export default function PlayDaysConfig({ setup = false }: { setup?: boolean } = {}) {
   const { settings, loadSettings, showToast, verifyAdminPin } = useApp();
-  const saved = useMemo(() => readPlayDays(settings), [settings]);
-  const savedTz = readTimeZone(settings);
+  const saved = useMemo(() => (setup ? [SETUP_SUGGESTION] : readPlayDays(settings)), [settings, setup]);
+  const savedTz = setup && !settings.club_timezone ? deviceZone() : readTimeZone(settings);
+  const [rate, setRate] = useState(settings.court_rate ?? '');
 
   const [rows, setRows] = useState<Row[]>([]);
   const [tz, setTz] = useState(savedTz);
@@ -83,6 +99,10 @@ export default function PlayDaysConfig() {
     else if (sessionHours(r) > 8) problems.push(`${dayLabel(r.day)}: a session can be at most 8 hours.`);
   });
   if (!isValidTimeZone(tz)) problems.push('Pick a valid time zone.');
+  const rateNum = Number(rate);
+  if (setup && !(rate.trim() !== '' && Number.isFinite(rateNum) && rateNum >= 0 && rateNum <= 1000)) {
+    problems.push('Enter the court price per hour (0 if it is free).');
+  }
 
   const handleSave = async () => {
     if (!verifyAdminPin()) return;
@@ -93,27 +113,30 @@ export default function PlayDaysConfig() {
     const warn = removed.length
       ? `\n\nNo longer played: ${removed.map(r => sessionLabel(r, saved)).join(', ')}. Past sessions stay in History; RSVPs already made for their next session will be hidden.`
       : '';
-    if (!window.confirm(`Save these weekly sessions?\n\n${summary}\n\nTime zone: ${tz}${warn}`)) return;
+    if (!setup && !window.confirm(`Save these weekly sessions?\n\n${summary}\n\nTime zone: ${tz}${warn}`)) return;
 
     setSaving(true);
-    const { error } = await supabase.from('settings').upsert([
+    const entries: { key: string; value: string }[] = [
       { key: 'play_days', value: JSON.stringify(cleaned) },
       { key: 'club_timezone', value: tz },
-    ], { onConflict: 'key' });
+    ];
+    if (setup) entries.push({ key: 'court_rate', value: String(Math.round(rateNum * 100) / 100) });
+    const { error } = await supabase.from('settings').upsert(entries, { onConflict: 'key' });
     setSaving(false);
     if (error) { showToast(`Save failed: ${error.message}`); return; }
     await loadSettings();
-    showToast('Play days saved');
+    showToast(setup ? 'Sessions set up. Players can now say if they are coming.' : 'Play days saved');
   };
 
   return (
     <div className="neon-card card-lime mb-4">
       <div className="text-sm font-semibold text-slate-200 mb-1 flex items-center gap-2">
-        <CalendarDays size={14} /> Play days
+        <CalendarDays size={14} /> {setup ? 'Set up your sessions' : 'Play days'}
       </div>
       <p className="text-[11px] text-slate-500 mb-3">
-        The club's weekly sessions. Players RSVP from 4 AM the day after a session until it starts,
-        and can withdraw until the cutoff. Up to {MAX_SESSIONS_PER_DAY} sessions on the same day.
+        {setup
+          ? 'When does your group play each week? Add each session, then the court price. You can change all of this later in Admin → Play days.'
+          : `The group's weekly sessions. Players RSVP from 4 AM the day after a session until it starts, and can withdraw until the cutoff. Up to ${MAX_SESSIONS_PER_DAY} sessions on the same day.`}
       </p>
 
       <div className="flex flex-col gap-2 mb-3">
@@ -181,12 +204,23 @@ export default function PlayDaysConfig() {
         All session times, cutoffs and reminders use this zone. Default {DEFAULT_TIME_ZONE.replace(/_/g, ' ')}.
       </p>
 
+      {setup && (
+        <>
+          <label className="text-[11px] text-slate-400 block mb-1">Court price per hour (one court)</label>
+          <input type="number" inputMode="decimal" min="0" step="0.01" placeholder="e.g. 22.70" value={rate}
+            onChange={e => setRate(e.target.value)} className={`${inputCls} mb-1`} />
+          <p className="text-[10px] text-slate-500 mb-3">Used to work out each player's share after a session.</p>
+        </>
+      )}
+
       {problems.length > 0 && <div className="text-[11px] text-amber-400 mb-2">{problems[0]}</div>}
       <button
         onClick={handleSave}
         disabled={saving || problems.length > 0}
-        className="w-full bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40 disabled:opacity-50"
-      >{saving ? 'Saving…' : 'Save play days'}</button>
+        className={setup
+          ? 'w-full btn-gradient text-white rounded-xl py-2.5 text-sm font-bold disabled:opacity-50'
+          : 'w-full bg-slate-800/60 hover:bg-slate-700/60 text-slate-100 rounded-xl py-2 text-sm font-semibold transition-colors border border-slate-700/40 disabled:opacity-50'}
+      >{saving ? 'Saving…' : setup ? 'Save and open sessions' : 'Save play days'}</button>
     </div>
   );
 }

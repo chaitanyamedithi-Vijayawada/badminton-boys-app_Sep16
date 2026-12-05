@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import {
-  readPlayDays, readTimeZone, wallClockNow, upcomingWeekKey, sessionDateForWeek,
+  hasSavedPlayDays, readPlayDays, readTimeZone, wallClockNow, upcomingWeekKey, sessionDateForWeek,
   cutoffAt, wallToInstantMs, sessionLabel, formatClock, formatTimeRange, ymd,
   sessionStartAt, dayLabel,
 } from "../_shared/schedule.ts";
@@ -105,7 +105,8 @@ async function runForClub(supabase: ClubClient, nowMs: number, dryRun: boolean) 
     // Each cancel-by alert goes out 2 h before that session's withdraw cutoff, in
     // the club's time zone.
     const tz = readTimeZone(settings);
-    const playDays = readPlayDays(settings);
+    // A new group with no saved play days has no weekly sessions yet.
+    const playDays = hasSavedPlayDays(settings) ? readPlayDays(settings) : [];
     const nowWall = wallClockNow(tz, nowMs);
 
     for (const pd of playDays) {
