@@ -97,6 +97,8 @@ export class DemoDatabase {
   }
 
   rows(table: string): Row[] {
+    // The real club_fund_ledger is a view over transactions.
+    if (table === 'club_fund_ledger') return this.rows('transactions');
     if (!this.tables[table]) this.tables[table] = [];
     return this.tables[table];
   }

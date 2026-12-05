@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Megaphone, X, ChevronDown, ChevronUp } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useLiveTables } from '../lib/realtime';
@@ -82,8 +83,10 @@ export default function BroadcastBanner() {
     if (rest.length === 0) setExpanded(false);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center px-5" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}>
+  // Drawn on <body> so the overlay covers the whole screen (header and bottom
+  // menu too); inside the tab it was trapped below the menu.
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center px-5" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)' }}>
       <div
         className="broadcast-flash w-full max-w-sm rounded-2xl overflow-hidden border border-purple-500/60"
         style={{ background: 'var(--card-bg)', border: '1px solid var(--card-border)', boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }}
@@ -166,6 +169,7 @@ export default function BroadcastBanner() {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -1,10 +1,10 @@
 import { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, UserPlus, X, CheckCircle, Clock, AlertCircle, Lock, Share2, Users } from 'lucide-react';
+import { ChevronRight, UserPlus, X, CheckCircle, Clock, AlertCircle, Lock, Share2, Users, CalendarDays } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { getCutoffInfo, isVotingClosed, isSessionEndPassed, fetchServerTimeOffset, isDayVotingOpen, getPlayDay, getSessionLabel, getClubTimeZone, defaultSessionHours } from '../lib/cutoff';
-import { formatTimeRange, votingOpensDayShort, dayLabel, WEEKDAYS, weekdayIndex, sessionDateStringForWeek } from '../lib/schedule';
+import { formatTimeRange, votingOpensDayShort, dayLabel, WEEKDAYS, weekdayIndex, sessionDateStringForWeek, hasSavedPlayDays } from '../lib/schedule';
 import SessionRecapSheet from '../components/history/SessionRecapSheet';
 import { buildSessionRecap, longDateLabel, recapHistoryFromCompleted, type SessionRecap } from '../lib/sessionRecap';
 import type { Day, RsvpStatus, GuestLevel } from '../types';
@@ -12,8 +12,10 @@ import { notifyRsvp } from '../lib/notifications';
 import ExtraSessionCard from '../components/ExtraSessionCard';
 import BroadcastBanner from '../components/BroadcastBanner';
 import PushNudge from '../components/PushNudge';
+import QuickSignInOffer from '../components/clubs/QuickSignInOffer';
 import PlayerAvatar from '../components/PlayerAvatar';
 import EmptyState from '../components/EmptyState';
+import PlayDaysConfig from '../components/admin/PlayDaysConfig';
 import NextUpCard from '../components/home/NextUpCard';
 import { getUpcomingSessionDate, sortPlayDaysByUpcoming, sortExtraSessionsByDate, formatDate, getUpcomingSessionWeekKey, makeInitials, parseCourtSplit, courtSplitCourtHours } from '../lib/constants';
 import { useWaitlist } from '../hooks/useWaitlist';
@@ -686,7 +688,7 @@ function SessionCard({ day }: { day: Day }) {
       {/* Cancelled notice */}
       {(isCancelled || autoCancel) && (
         <div className="bg-red-900/20 border border-red-700/30 rounded-lg px-3 py-2 mb-3 text-xs text-red-400">
-          {isCancelled ? 'Session cancelled by admin' : 'Session auto-cancelled (less than 3 players)'}
+          {isCancelled ? 'Session cancelled by admin' : 'Session auto-cancelled (fewer than 3 players said they were coming)'}
         </div>
       )}
 
@@ -911,9 +913,11 @@ function SessionCard({ day }: { day: Day }) {
       </div>
 
       {/* Estimated cost */}
-      {perPersonCost > 0 && !alreadyCompleted && (
+      {!alreadyCompleted && (perPersonCost > 0 || ratePerCourt > 0) && (
         <div className="text-xs text-slate-400 mb-3">
-          Est. cost: <span className="text-violet-400 font-semibold">${perPersonCost.toFixed(2)}/person</span>
+          {perPersonCost > 0 && <>Est. cost: <span className="text-violet-400 font-semibold">${perPersonCost.toFixed(2)}/person</span></>}
+          {perPersonCost > 0 && ratePerCourt > 0 && <span className="text-slate-600"> · </span>}
+          {ratePerCourt > 0 && <span>Court ${(ratePerCourt / 2).toFixed(2)}/hr</span>}
         </div>
       )}
 
@@ -1300,8 +1304,10 @@ function SessionCard({ day }: { day: Day }) {
 export default function HomeTab() {
   const {
     myName, players, setShowNamePicker, setActiveTab,
-    extraSessions, isLoggedIn, currentUser, playDays: savedPlayDays,
+    extraSessions, isLoggedIn, currentUser, playDays: savedPlayDays, settings,
   } = useApp();
+  // A new group shows a setup card until its admin saves the play days.
+  const scheduleReady = hasSavedPlayDays(settings);
   // Nearest session first, so the default tab is the next one coming up.
   const playDays = sortPlayDaysByUpcoming(savedPlayDays);
 
@@ -1336,6 +1342,7 @@ export default function HomeTab() {
 
 
       <BroadcastBanner />
+      <QuickSignInOffer />
       <PushNudge />
       {isLoggedIn && <InviteCard compact />}
 
@@ -1365,12 +1372,23 @@ export default function HomeTab() {
         </div>
       )}
 
-      {myName && isLoggedIn && nextDay && activePlayerCount > 0 && (
+      {!scheduleReady && (isAdmin ? <PlayDaysConfig setup /> : (
+        <div className="neon-card !rounded-2xl mb-3">
+          <EmptyState
+            icon={CalendarDays}
+            className="!py-6"
+            title="Sessions are being set up"
+            text="Your organiser is choosing the play days. Check back soon."
+          />
+        </div>
+      ))}
+
+      {scheduleReady && myName && isLoggedIn && nextDay && activePlayerCount > 0 && (
         <NextUpCard day={nextDay} onOpenSession={() => openSession(nextDay)} />
       )}
 
 {/* Row 1: Regular day tabs */}
-<div className={`flex gap-2 mb-2 ${playDays.length > 3 ? 'overflow-x-auto no-scrollbar' : ''}`}>
+<div className={`${scheduleReady ? 'flex' : 'hidden'} gap-2 mb-2 ${playDays.length > 3 ? 'overflow-x-auto no-scrollbar' : ''}`}>
         {playDays.map(p => p.id).map(d => (
           <button
             key={d}
@@ -1416,7 +1434,7 @@ export default function HomeTab() {
 
       {/* Show regular session or extra session */}
       {activeExtraSession === null ? (
-        <SessionCard day={activeDay} />
+        scheduleReady ? <SessionCard day={activeDay} /> : null
       ) : (
         <ExtraSessionCard
           session={activeExtraSessions.find(s => s.id === activeExtraSession)!}

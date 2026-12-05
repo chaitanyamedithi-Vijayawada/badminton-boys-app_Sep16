@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import {
-  readPlayDays, readTimeZone, wallClockNow, lastEndedSessionDate, weekKeyForDate,
+  hasSavedPlayDays, readPlayDays, readTimeZone, wallClockNow, lastEndedSessionDate, weekKeyForDate,
   sessionDateForWeek, sessionEndAt, sessionHours as playDayHours, ymd, wallToInstantMs,
   cleanPlayDays, type PlayDay,
 } from "../_shared/schedule.ts";
@@ -273,7 +273,8 @@ Deno.serve(async (req: Request) => {
     const { data: settingRows } = await supabase.from('settings').select('key, value');
     const settings: Record<string, string> = {};
     (settingRows ?? []).forEach((s: { key: string; value: string }) => { settings[s.key] = s.value; });
-    const playDays = readPlayDays(settings);
+    // A new group with no saved play days has no weekly sessions yet.
+    const playDays = hasSavedPlayDays(settings) ? readPlayDays(settings) : [];
 
     if (body?.dryRun) {
       const days = body.day ? playDays.filter(p => p.id === body.day) : playDays;

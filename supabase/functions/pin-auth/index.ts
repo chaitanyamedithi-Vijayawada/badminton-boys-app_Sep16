@@ -203,6 +203,23 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, ...issued });
     }
 
+    // ── FIRST PIN AFTER EMAIL SIGN-IN ─────────────────────────────────────────
+    // A player who signed in with an emailed code has already proved who they
+    // are, so they can set their first PIN for this group without another
+    // code. Never changes an existing PIN (that needs the current one: "set").
+    if (action === "set-own") {
+      const caller = await getCaller(req);
+      if (caller.kind !== "player") return json({ ok: false, error: "login_required" }, 401);
+      const newPin = String(body.newPin ?? "");
+      if (!PLAYER_PIN.test(newPin)) return json({ ok: false, error: "invalid_input" }, 400);
+      const { data: me } = await supabase.from("players").select("id, pin").eq("id", caller.playerId).maybeSingle();
+      if (!me) return json({ ok: false, error: "no_such_player" }, 404);
+      if (me.pin) return json({ ok: false, error: "has_pin" }, 409);
+      const { error } = await savePin(me.id, newPin);
+      if (error) return json({ ok: false, error: error.message }, 500);
+      return json({ ok: true });
+    }
+
     // ── FIRST PIN: does this player need an emailed code? ─────────────────────
     // Only answers for players with no PIN yet, so it can't be used to learn
     // who has an email on file among players who already log in.
@@ -267,9 +284,9 @@ Deno.serve(async (req: Request) => {
       const newPin = String(body.newPin ?? "");
       if (!/^\d{4,8}$/.test(newPin)) return json({ ok: false, error: "invalid_input" }, 400);
       if (caller.kind !== "player") return json({ ok: false, error: "login_required" }, 401);
-      // A new club has no admin PIN yet: its unlocked admin (the creator is
-      // unlocked when the club is made) sets the first one without a current PIN.
-      const firstPin = isTrustedAdmin(caller) && !(await hasAdminPin(caller.clubId));
+      // A new club has no admin PIN yet: any of its admins sets the first one
+      // without a current PIN (also after the creator's 12 h unlock ends).
+      const firstPin = (isTrustedAdmin(caller) || caller.isAdmin) && !(await hasAdminPin(caller.clubId));
       if (!firstPin) {
         const check = await checkAdminPin(caller, String(body.currentPin ?? ""));
         if (!check.ok) return json({ ...check, error: check.error ?? "admin_auth_failed" }, 403);

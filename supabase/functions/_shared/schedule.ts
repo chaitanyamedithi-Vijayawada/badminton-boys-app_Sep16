@@ -171,6 +171,15 @@ export function cleanPlayDays(list: unknown): PlayDay[] {
 }
 
 /** The club's play days from the settings map (falls back to the original schedule). */
+/**
+ * True once the group has saved its own play days. A new group has none yet:
+ * it sees a setup card instead of sessions, and scheduled jobs skip it.
+ */
+export function hasSavedPlayDays(settings: Record<string, string | undefined>): boolean {
+  if (!settings.play_days) return false;
+  try { return cleanPlayDays(JSON.parse(settings.play_days)).length > 0; } catch { return false; }
+}
+
 export function readPlayDays(settings: Record<string, string | undefined>): PlayDay[] {
   if (settings.play_days) {
     try {

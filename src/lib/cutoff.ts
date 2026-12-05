@@ -152,8 +152,18 @@ export function isCutoffPassed(day: Day): boolean {
   return now > cutoffAt(getCurrentSessionDate(day), getPlayDay(day));
 }
 
-/** "Vancouver time" from the club's IANA zone ("America/Vancouver"). */
+/**
+ * "Pacific Time" from the club's IANA zone ("America/Vancouver"). Uses the
+ * common zone name so odd city ids (America/Cambridge_Bay) never show; falls
+ * back to "<City> time" where the device has no name for the zone.
+ */
 export function timeZoneCityLabel(tz: string): string {
+  try {
+    const name = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longGeneric' })
+      .formatToParts(new Date()).find(p => p.type === 'timeZoneName')?.value
+      ?.replace(/\s*\(.*\)$/, '').trim();
+    if (name && !/^GMT/.test(name)) return name;
+  } catch { /* unknown zone or older browser */ }
   const city = (tz.split('/').pop() || tz).replace(/_/g, ' ');
   return /^(UTC|GMT|Zulu|Universal)$/i.test(city) ? 'UTC' : `${city} time`;
 }
