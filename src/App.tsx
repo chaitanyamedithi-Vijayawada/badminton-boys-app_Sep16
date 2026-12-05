@@ -30,7 +30,9 @@ import { getSavedTheme, applyTheme } from './lib/constants';
 import { isRetiredTab } from './lib/navGroups';
 
 function TabContent() {
-  const { activeTab, dataReady } = useApp();
+  const { activeTab, dataReady, currentUser } = useApp();
+  // A player who lands on Admin (an old saved tab) sees Home instead.
+  const playerOnAdmin = activeTab === 'admin' && !!currentUser && currentUser.role !== 'admin';
 
   if (!dataReady) return <ContentSkeleton />;
 
@@ -38,11 +40,11 @@ function TabContent() {
     <Suspense fallback={<ContentSkeleton />}>
       <SubTabBar />
       <div key={activeTab} className="fl-tab-in">
-      {activeTab === 'sessions' && <HomeTab />}
+      {(activeTab === 'sessions' || playerOnAdmin) && <HomeTab />}
       {activeTab === 'players' && <PlayersTab />}
       {activeTab === 'fees' && <FeesTab />}
       {activeTab === 'history' && <HistoryTab />}
-      {activeTab === 'admin' && <AdminTab />}
+      {activeTab === 'admin' && !playerOnAdmin && <AdminTab />}
       {activeTab === 'match' && !isRetiredTab('match') && <MatchTab />}
       {activeTab === 'tournament' && <TournamentTab />}
       {activeTab === 'exercises' && !isRetiredTab('exercises') && <ExercisesTab />}

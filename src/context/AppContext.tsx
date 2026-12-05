@@ -459,6 +459,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // storage) for this app session so admin-only server calls can send it.
   const submitPin = useCallback(async (pin: string): Promise<boolean> => {
     if (!pin) return false;
+    if (DEMO_MODE) { showToast('Admin tools are off in the demo.'); return false; }
     const { data, error } = await invokeFunction<{ ok?: boolean; locked?: boolean; retryAfterSeconds?: number }>('pin-auth', {
       action: 'verify-admin', pin,
     });
@@ -487,7 +488,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // background, and the admin taps the button again once it's unlocked.
   const verifyAdminPin = useCallback((): boolean => {
     if (pinVerified) return true;
-    if (DEMO_MODE) { showToast('Admin tools are switched off in the demo.'); return false; }
+    if (DEMO_MODE) { showToast('Admin tools are off in the demo.'); return false; }
     const pin = window.prompt('Enter admin PIN:');
     if (pin) {
       void submitPin(pin.trim()).then(ok => {

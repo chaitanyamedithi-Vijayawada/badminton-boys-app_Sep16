@@ -73,8 +73,8 @@ describe('demo client', () => {
     const ins = await client.from('broadcast_messages').insert({ content: 'hi', sent_by: DEMO_PLAYER }).select().single();
     expect((ins.data as { id: number }).id).toBeTypeOf('number');
 
-    await client.from('rsvps').update({ status: 'skip' }).eq('player_name', DEMO_PLAYER).eq('day', 'wednesday');
-    expect(db.rows('rsvps').find(r => r.player_name === DEMO_PLAYER && r.day === 'wednesday')?.status).toBe('skip');
+    await client.from('rsvps').update({ status: 'skip' }).eq('player_name', 'Priya Nair').eq('day', 'wednesday');
+    expect(db.rows('rsvps').find(r => r.player_name === 'Priya Nair' && r.day === 'wednesday')?.status).toBe('skip');
 
     await client.from('rsvps').delete().eq('player_name', DEMO_PLAYER);
     expect(db.rows('rsvps').some(r => r.player_name === DEMO_PLAYER)).toBe(false);
