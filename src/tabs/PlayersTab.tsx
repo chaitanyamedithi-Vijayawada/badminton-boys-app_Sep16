@@ -5,7 +5,6 @@ import EmptyState from '../components/EmptyState';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 
-import { COLORS, makeInitials } from '../lib/constants';
 import { uploadAvatarFor, removeAvatarFor } from '../lib/avatar';
 import PlayerAvatar from '../components/PlayerAvatar';
 
@@ -36,12 +35,16 @@ export default function PlayersTab() {
       showToast('Player already exists');
       return;
     }
-    const colorIndex = players.length % COLORS.length;
-    const color = COLORS[colorIndex];
-    const initials = makeInitials(name);
-    const newPlayer = { name, skill: null, balance: 0, color, initials };
-    await supabase.from('players').upsert({ name, skill: null }, { onConflict: 'name' });
-    setPlayers(prev => [...prev, newPlayer]);
+    // Plain insert (the name check above covers duplicates). Only show the
+    // player once the server has saved them, so a refused add never looks done.
+    const { error } = await supabase.from('players').insert({ name, skill: null });
+    if (error) {
+      showToast(/cap|limit|free plan/i.test(error.message)
+        ? `Could not add ${name}: the free plan allows up to 8 active players.`
+        : `Could not add ${name}: ${error.message}`);
+      return;
+    }
+    await loadPlayers();
     setNewName('');
     showToast(`${name} added!`);
   };

@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, UserPlus, X, CheckCircle, Clock, AlertCircle, Lock, Share2, Users, CalendarDays } from 'lucide-react';
+import { ChevronRight, UserPlus, X, CheckCircle, Clock, AlertCircle, Lock, Share2, CalendarDays } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { getCutoffInfo, isVotingClosed, isSessionEndPassed, fetchServerTimeOffset, isDayVotingOpen, getPlayDay, getSessionLabel, getClubTimeZone, defaultSessionHours } from '../lib/cutoff';
@@ -1344,7 +1344,7 @@ export default function HomeTab() {
       <BroadcastBanner />
       <QuickSignInOffer />
       <PushNudge />
-      {isLoggedIn && <InviteCard compact />}
+      {isLoggedIn && <InviteCard compact onAddPlayers={isAdmin ? () => setActiveTab('players') : undefined} />}
 
       {!myName && (
         <button
@@ -1355,21 +1355,6 @@ export default function HomeTab() {
           <span className="text-sm text-violet-400 font-medium">Get started -- who are you?</span>
           <ChevronRight size={16} className="text-violet-400" />
         </button>
-      )}
-
-      {activePlayerCount < 2 && (
-        <div className="neon-card !rounded-2xl mb-3">
-          <EmptyState
-            icon={Users}
-            className="!py-6"
-            title={activePlayerCount === 0 ? 'Your group is empty' : "It's just you so far"}
-            text={isAdmin
-              ? 'Add your players so they can say if they are coming. Sessions fill up from here.'
-              : 'Your organiser is still adding players. Check back soon.'}
-            actionLabel={isAdmin ? 'Add players' : undefined}
-            onAction={() => setActiveTab('players')}
-          />
-        </div>
       )}
 
       {!scheduleReady && (isAdmin ? <PlayDaysConfig setup /> : (
