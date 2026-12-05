@@ -895,6 +895,30 @@ function AdminFaceIdCard({ variant }: { variant: 'offer' | 'setting' }) {
   );
 }
 
+// The sessions an admin may need to finalize: each play day's most recent
+// ended session (the one completeSession() records), only within this Mon–Sun
+// week, 2 hours after it ended, and not finalized yet.
+function finalizeCandidatesFor(playDays: { id: Day }[], completedSessions: { day: string; week: string; is_extra?: boolean | null }[]) {
+  const weekRange = getCurrentWeekRange();
+  const inThisWeek = (date: string) => date >= weekRange.start && date <= weekRange.end;
+  const finalizeCandidates: { day: Day; week: string; label: string }[] = [];
+  playDays.forEach(pd => {
+    const d = pd.id;
+    const date = getLastEndedSessionDate(d);
+    if (!inThisWeek(ymd(date))) return;
+    const week = weekKeyForDate(date);
+    if (completedSessions.some(s => s.day === d && !s.is_extra && s.week === week)) return;
+    const end = sessionEndAt(date, getPlayDay(d));
+    if (getPacificNow().getTime() >= end.getTime() + 2 * 60 * 60 * 1000) {
+      finalizeCandidates.push({ day: d, week, label: getSessionLabel(d) });
+    }
+  });
+  return finalizeCandidates;
+}
+
+// Matches the `under_3` guard in supabase/functions/finalize-regular-sessions.
+const MIN_PLAYERS_TO_FINALIZE = 3;
+
 export default function AdminTab() {
   const { myName, settings, adminNames, showToast, loadSettings, loadPlayers, loadPendingPayments, loadPlayerTransfers, pendingPayments, playerTransfers, pinVerified, changeAdminPin, completedSessions, completeSession, completeExtraSession, extraSessions, players, logout, handleSendSessionEmails, handleSendExtraSessionEmails, playDays } = useApp();
   const CLUB_FIELDS = ['club_name', 'club_location', 'app_url', 'email_from', 'preview_host_suffix'] as const;
@@ -916,6 +940,26 @@ export default function AdminTab() {
     if (pinVerified) { loadPendingPayments(); loadPlayerTransfers(); }
     setClub(clubFromSettings());
   }, [settings, pinVerified]);
+
+  const finalizeCandidates = finalizeCandidatesFor(playDays, completedSessions);
+  const candidateKey = finalizeCandidates.map(c => `${c.week}|${c.day}`).join(',');
+  const [goingCounts, setGoingCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!candidateKey) return;
+    let cancelled = false;
+    (async () => {
+      const counts: Record<string, number> = {};
+      for (const key of candidateKey.split(',')) {
+        const [week, day] = key.split('|');
+        const { count } = await supabase.from('rsvps')
+          .select('player_name', { count: 'exact', head: true })
+          .eq('week', week).eq('day', day).eq('status', 'going');
+        counts[key] = count ?? 0;
+      }
+      if (!cancelled) setGoingCounts(counts);
+    })();
+    return () => { cancelled = true; };
+  }, [candidateKey]);
 
   if (!pinVerified) return <PinLockScreen />;
 
@@ -1039,20 +1083,11 @@ export default function AdminTab() {
 
   // ── Things that need an admin now ─────────────────────────────────
   // Shown above the sections so they are never hidden behind a tap.
-  const readyToFinalize: { day: Day; label: string }[] = [];
-  playDays.forEach(pd => {
-    // Each play day's most recent ended session (the one completeSession()
-    // records), only within this Mon–Sun week, 2 hours after it ended.
-    const d = pd.id;
-    const date = getLastEndedSessionDate(d);
-    if (!inThisWeek(ymd(date))) return;
-    const week = weekKeyForDate(date);
-    if (completedSessions.some(s => s.day === d && !s.is_extra && s.week === week)) return;
-    const end = sessionEndAt(date, getPlayDay(d));
-    if (getPacificNow().getTime() >= end.getTime() + 2 * 60 * 60 * 1000) {
-      readyToFinalize.push({ day: d, label: getSessionLabel(d) });
-    }
-  });
+  // Same rule as the finalize-regular-sessions job: a session with fewer than
+  // 3 players going is not played or charged, so it is never offered here.
+  // That also keeps a new group from being asked about sessions from before
+  // it existed or before its play days were saved.
+  const readyToFinalize = finalizeCandidates.filter(c => (goingCounts[`${c.week}|${c.day}`] ?? 0) >= MIN_PLAYERS_TO_FINALIZE);
   const lowRuleForSummary = lowBalanceRule(settings);
   const lowPlayersCount = players.filter(p => !p.archived && isLowBalance(p, lowRuleForSummary)).length;
   const balanceSummary = lowPlayersCount === 0 ? 'Nobody is running low' : `${lowPlayersCount} running low`;
