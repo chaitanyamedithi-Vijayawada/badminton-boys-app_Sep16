@@ -8,6 +8,7 @@ import DemoBanner from './components/DemoBanner';
 import ContentSkeleton from './components/ContentSkeleton';
 import PullToRefresh from './components/PullToRefresh';
 import SplashScreen from './components/SplashScreen';
+import { takeSkipSplash } from './lib/demo/mode';
 import RegularSessionAutoFinalizer from './components/RegularSessionAutoFinalizer';
 import MascotOverlay from './components/mascot/MascotOverlay';
 import ConfirmSheet from './components/ConfirmSheet';
@@ -55,7 +56,8 @@ function TabContent() {
 
 function AppInner() {
   const { activeTab, showNamePicker, refreshTab, fontSize } = useApp();
-  const [splashDone, setSplashDone] = useState(false);
+  // Entering or leaving the demo reloads the app; skip the splash that time.
+  const [splashDone, setSplashDone] = useState(takeSkipSplash);
   const handleSplashDone = useCallback(() => setSplashDone(true), []);
 
   useEffect(() => {
