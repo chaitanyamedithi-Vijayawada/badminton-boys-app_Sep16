@@ -212,7 +212,7 @@ export default function NamePicker() {
       ? `Too many codes asked for. Try again in ${minutes(res.retryAfterSeconds)} min, or use the last code you got.`
       : 'Could not send a code. Check your connection and try again.');
     setCodeNote(mode === 'setup'
-      ? 'We emailed a 6-digit code to the address the group has for you. Enter it to set your PIN.'
+      ? 'We emailed a 6-digit code to the address the group has for you. Enter it to set your PIN. Not there? Check your Spam folder.'
       : "If the group has an email for you, we've sent a 6-digit code to it. It can take a minute, so check spam too.");
     setStep('code');
   };

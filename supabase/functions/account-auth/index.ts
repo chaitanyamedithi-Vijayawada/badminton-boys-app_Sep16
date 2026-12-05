@@ -68,6 +68,8 @@ async function start(email: string): Promise<Response> {
     `<p style="margin:0 0 16px;">Use this code to sign in to CourtCrew:</p>
   <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#f8fafc;background:#1e293b;border-radius:12px;padding:16px;text-align:center;">${code}</div>
   <p style="margin:16px 0 0;color:#94a3b8;font-size:13px;">It works for ${CODE.minutes} minutes. If you didn't ask for it, you can ignore this email.</p>`,
+    null,
+    "CourtCrew",
   ));
   return json({ ok: true });
 }
