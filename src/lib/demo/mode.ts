@@ -15,7 +15,19 @@ export function isDemoMode(): boolean {
   try { return localStorage.getItem(FLAG) === '1'; } catch { return false; }
 }
 
+const SKIP_SPLASH = 'cc-skip-splash';
+
+/** True once after entering/leaving the demo: that reload skips the splash. */
+export function takeSkipSplash(): boolean {
+  try {
+    const skip = sessionStorage.getItem(SKIP_SPLASH) === '1';
+    sessionStorage.removeItem(SKIP_SPLASH);
+    return skip;
+  } catch { return false; }
+}
+
 function reload() {
+  try { sessionStorage.setItem(SKIP_SPLASH, '1'); } catch { /* storage blocked */ }
   try { window.location.reload(); } catch { /* not in a browser */ }
 }
 

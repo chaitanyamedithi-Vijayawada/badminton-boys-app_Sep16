@@ -666,7 +666,9 @@ function RecordSpendingSection({ courtPayments, miscCharges, players, holderName
 // One plain list: each thing the club paid for, and how much has come back
 // from players so far. Courts come back as sessions are played; birdies are
 // split across players when they're recorded.
-interface RecoveryItem { key: string; title: string; date: string; paid: number; recovered: number; left: number; detail: string; current: boolean }
+const fmtHours = (h: number) => String(Math.round(h * 10) / 10);
+
+interface RecoveryItem { key: string; title: string; date: string; paid: number; recovered: number; left: number; detail: string; current: boolean; hoursLeft?: string }
 
 function PaymentsRecoveredCard({ items, money }: { items: RecoveryItem[]; money: (n: number) => string }) {
   const [showAll, setShowAll] = useState(false);
@@ -694,6 +696,7 @@ function PaymentsRecoveredCard({ items, money }: { items: RecoveryItem[]; money:
                 <span className={it.left > 0.005 ? 'text-amber-300' : 'text-slate-400'}>{money(it.left)} left</span>
               </span>
             </div>
+            {it.hoursLeft && <div className="text-[11px] text-sky-300 mt-0.5">{it.hoursLeft}</div>}
           </div>
         );
       })}
@@ -782,12 +785,29 @@ function ClubFundView({ s, topUps, spend, holderId, holderName, start, hoursLeft
         {m.membersSpent > 0.005 && (
           <p className="text-[11px] text-slate-500 mt-1">Members paid {money(m.membersSpent)} of this themselves and got it back as wallet credit.</p>
         )}
-        <div className="border-t border-white/5 mt-3 pt-3 flex items-baseline justify-between gap-3">
-          <span className="text-sm text-slate-200">{owed ? `${holder} is owed` : `${holder} is holding`}{isLatest ? '' : ` at end of ${monthLabelOf(month)}`}</span>
+        {/* How the fund holder's figure is worked out, so it adds up on screen. */}
+        <div className="border-t border-white/5 mt-3 pt-3 flex flex-col gap-1 text-xs">
+          <div className="flex justify-between gap-3 text-slate-400">
+            <span>Start of {monthLabelOf(month)}</span>
+            <span className="tabular-nums">{position(m.carriedIn)}</span>
+          </div>
+          <div className="flex justify-between gap-3 text-slate-400">
+            <span>+ Members paid in</span>
+            <span className="tabular-nums text-emerald-400">{money(m.moneyIn)}</span>
+          </div>
+          <div className="flex justify-between gap-3 text-slate-400">
+            <span>− Spent by {holder}</span>
+            <span className="tabular-nums text-red-300">{money(m.totalSpent - m.membersSpent)}</span>
+          </div>
+        </div>
+        <div className="border-t border-white/5 mt-2 pt-2 flex items-baseline justify-between gap-3">
+          <span className="text-sm text-slate-200">{owed ? `${holder} is owed` : `${holder} is holding`}{isLatest ? ' now' : ` at end of ${monthLabelOf(month)}`}</span>
           <span className={`text-xl font-bold tabular-nums ${owed ? 'text-amber-300' : 'text-emerald-400'}`}>{money(Math.abs(m.carriedOut))}</span>
         </div>
         <p className="text-[11px] text-slate-500 mt-1">
-          Running total, carried from month to month. At the start of {monthLabelOf(month)}: {position(m.carriedIn)}.
+          {owed
+            ? `More was spent than members have paid in so far, so the group owes ${holder} this.`
+            : `Money members paid in that ${holder} still holds for the group.`}
         </p>
       </Card>
 
@@ -974,6 +994,12 @@ export default function FeesTab() {
       left: p.stillToRecover,
       detail: [`${p.sessions} ${p.sessions === 1 ? 'session' : 'sessions'} played`, payer(p.paid_by)].filter(Boolean).join(' · '),
       current: p.until === null,
+      // Current block: hours still to play. Older blocks: hours played before the next payment.
+      hoursLeft: p.hours > 0
+        ? (p.until === null
+          ? `${fmtHours(Math.max(0, p.hours - p.courtHoursUsed))} of ${fmtHours(p.hours)} court hrs left`
+          : `${fmtHours(p.courtHoursUsed)} of ${fmtHours(p.hours)} court hrs played`)
+        : undefined,
     }));
     const supplies = purchaseRecovery(miscCharges, miscLinked).map(r => ({
       key: `m-${r.id}`,

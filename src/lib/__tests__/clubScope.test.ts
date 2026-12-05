@@ -63,3 +63,20 @@ describe('server copy', () => {
       .toBe(readFileSync(resolve(root, 'src/lib/clubScope.ts'), 'utf8'));
   });
 });
+
+describe('installClubScope functions header', () => {
+  it('sends X-Club-Id even when functions is a getter returning a new client each time', async () => {
+    const { installClubScope, setClubId } = await import('../clubScope');
+    const seen: Record<string, string>[] = [];
+    class Fake {
+      from() { return {}; }
+      get functions() {
+        return { invoke: (_n: string, o: { headers?: Record<string, string> } = {}) => { seen.push(o.headers ?? {}); return Promise.resolve({}); } };
+      }
+    }
+    const c = installClubScope(new Fake() as unknown as { from: (t: string) => unknown; functions: { invoke: (n: string, o?: { headers?: Record<string, string> }) => unknown } });
+    setClubId('11111111-1111-1111-1111-111111111111');
+    await c.functions.invoke('pin-auth', { body: {} } as never);
+    expect(seen[0]['X-Club-Id']).toBe('11111111-1111-1111-1111-111111111111');
+  });
+});

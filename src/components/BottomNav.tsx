@@ -16,7 +16,9 @@ const ICONS: Record<NavGroupId, LucideIcon> = {
 };
 
 export default function BottomNav() {
-  const { activeTab, setActiveTab, hiddenTabs } = useApp();
+  const { activeTab, setActiveTab, hiddenTabs: clubHidden, currentUser } = useApp();
+  // The Admin tab is only for admins; players never see it.
+  const hiddenTabs: TabId[] = currentUser?.role === 'admin' ? clubHidden : [...clubHidden, 'admin'];
   // Remember the last screen opened in each group so tapping the group
   // again returns there (e.g. Play → Cup stays on Cup).
   const lastOpen = useRef<Partial<Record<NavGroupId, TabId>>>({});

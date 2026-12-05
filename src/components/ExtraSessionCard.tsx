@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { X, Clock, AlertCircle, UserPlus, Lock, Unlock } from 'lucide-react';
+import { X, Clock, AlertCircle, UserPlus, Lock, Unlock, CheckCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { makeInitials } from '../lib/constants';
@@ -8,6 +8,14 @@ import type { ExtraSession, GuestLevel } from '../types';
 import AddToCalendar from './AddToCalendar';
 import { showConfirmation } from '../lib/confirm';
 import { playMascot } from '../lib/mascot';
+
+/** "19:00" -> "7:00 PM" (the rest of the app shows 12-hour times). */
+function to12h(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  if (!Number.isFinite(h)) return hhmm;
+  const ap = h >= 12 ? 'PM' : 'AM';
+  return `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${ap}`;
+}
 
 const LEVEL_COLORS: Record<GuestLevel, string> = {
   E: 'bg-emerald-900/50 text-emerald-400 border-emerald-700/40',
@@ -79,7 +87,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
     );
     await loadExtraSessionRsvps();
     showConfirmation(status === 'going'
-      ? { tone: 'success', title: "You're in!", lines: [`${session.title} · ${session.start_time} – ${session.end_time}`] }
+      ? { tone: 'success', title: "You're in!", lines: [`${session.title} · ${to12h(session.start_time)} – ${to12h(session.end_time)}`] }
       : { tone: 'neutral', title: 'Got it, you can’t make it', lines: [session.title] });
     playMascot(status === 'going' ? 'cheer' : 'sad');
   }, [myName, session.id, session.title, session.start_time, session.end_time, cutoffPassed, showToast, loadExtraSessionRsvps]);
@@ -206,7 +214,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
           </span>
           <div className="text-xl font-bold text-white leading-tight">{session.title}</div>
           <div className="text-sm font-medium text-cyan-100 mt-1">{sessionDate}</div>
-          <div className="text-base font-bold text-cyan-300">{session.start_time} – {session.end_time}</div>
+          <div className="text-base font-bold text-cyan-300">{to12h(session.start_time)} – {to12h(session.end_time)}</div>
           {!session.cancelled && (
             <AddToCalendar event={{
               uid: `extra-${session.id}`,
@@ -239,8 +247,8 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
         </div>
       )}
 
-      {/* Admin lock/unlock button */}
-      {!session.cancelled && !session.auto_deducted && (
+      {/* Admin lock/unlock button (admins only) */}
+      {isAdmin && !session.cancelled && !session.auto_deducted && (
         <button
           onClick={async () => {
             if (!verifyAdminPin()) return;
@@ -335,7 +343,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
           <span>
             {cutoffPassed
               ? 'Cutoff passed — you can still join!'
-              : `Cutoff: ${new Date(session.cutoff_time).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${new Date(session.cutoff_time).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`
+              : `Cutoff: ${new Date(session.cutoff_time).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${new Date(session.cutoff_time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
             }
           </span>
         </div>
@@ -353,8 +361,18 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
         <div className="flex justify-between text-xs text-slate-400 mb-1">
           <span>{totalGoing} going</span>
         </div>
-        <div className="progress-bar-wrap">
-          <div className="progress-fill" style={{ width: `${Math.min(100, totalGoing * 10)}%` }} />
+        <div className="progress-bar-wrap" style={{ position: 'relative', overflow: 'visible' }}>
+          <div className="progress-fill" style={{
+            width: `${Math.min(100, totalGoing * 10)}%`,
+            transition: 'width 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)',
+            position: 'relative',
+          }} />
+          {totalGoing > 0 && (
+            <span className="rally-shuttle" aria-hidden="true" style={{
+              position: 'absolute', left: `${Math.min(93, totalGoing * 10)}%`, top: '-10px',
+              fontSize: '15px', pointerEvents: 'none', lineHeight: 1, zIndex: 10,
+            }}>🏸</span>
+          )}
         </div>
       </div>
 
@@ -367,31 +385,47 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
       {/* RSVP buttons */}
       {!session.cancelled && (
         <>
-          <div className="flex gap-2 mb-2">
-            <button
-              onClick={() => handleRsvp('going')}
-              className={`flex-1 py-2.5 rounded-xl text-sm font-semibold border transition-all ${
-                myStatus === 'going'
-                  ? 'bg-amber-500 border-amber-500 text-white shadow-[0_0_12px_rgba(245,158,11,0.3)]'
-                  : 'bg-transparent border-slate-700 text-slate-300 hover:border-amber-500/50'
-              }`}
-            >
-              Going
-            </button>
-            {!cutoffPassed && (
+          {/* Same wording and layout as the regular session cards. */}
+          {myStatus === 'going' ? (
+            <div className="mb-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-emerald-300 bg-emerald-400/10 border border-emerald-400/30 rounded-xl px-4 py-3">
+                <CheckCircle size={16} className="flex-shrink-0" />
+                <span>You're in for this session</span>
+              </div>
+              {!cutoffPassed && (
+                <button
+                  onClick={() => handleRsvp('skip')}
+                  className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-red-500/60 text-red-400 bg-red-500/5 hover:bg-red-500/15 transition-colors"
+                >
+                  Can't make it anymore
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="mb-3">
+              {myStatus === 'skip' && (
+                <div className="flex items-center gap-2 text-xs text-slate-400 mb-2">
+                  <X size={13} className="flex-shrink-0" />
+                  <span>You said you can't make it.</span>
+                </div>
+              )}
               <button
-                onClick={() => handleRsvp('skip')}
-                className={`flex-1 py-2.5 rounded-xl text-sm font-semibold border transition-all ${
-                  myStatus === 'skip'
-                    ? 'bg-red-500/80 border-red-500 text-white'
-                    : 'bg-transparent border-slate-700 text-slate-300 hover:border-red-500/50'
-                }`}
+                onClick={() => handleRsvp('going')}
+                className="w-full py-3.5 rounded-xl btn-gradient text-white text-base font-bold active:scale-[0.98] transition-transform"
               >
-                Not coming
+                {myStatus === 'skip' ? "Actually, I'm coming" : "I'm coming"}
               </button>
-            )}
-          </div>
-          {cutoffPassed && (
+              {!cutoffPassed && myStatus !== 'skip' && (
+                <button
+                  onClick={() => handleRsvp('skip')}
+                  className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-slate-700 text-slate-300 hover:border-slate-500 transition-colors"
+                >
+                  Can't make it
+                </button>
+              )}
+            </div>
+          )}
+          {cutoffPassed && myStatus !== 'going' && (
             <div className="flex items-start gap-1.5 mb-3 text-xs text-amber-400/80">
               <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />
               <span>You can still join, but cannot cancel after cutoff.</span>

@@ -47,6 +47,7 @@ export default function EmailSignIn({ onBack }: { onBack: () => void }) {
       ) : (
         <>
           <p className="text-sm text-slate-400 mt-2">Enter the code we sent to <span className="text-slate-200">{email.trim()}</span>.</p>
+          <p className="text-xs text-amber-300/90 mt-1">Not there after a minute? Check your Spam or Junk folder.</p>
           <input className={`${input} mt-4 tracking-[0.5em] text-center text-2xl`} inputMode="numeric" autoComplete="one-time-code"
             maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} />
           <button onClick={confirm} disabled={code.length !== 6 || busy}

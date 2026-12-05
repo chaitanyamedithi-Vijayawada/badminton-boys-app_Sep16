@@ -8,6 +8,8 @@ import DemoBanner from './components/DemoBanner';
 import ContentSkeleton from './components/ContentSkeleton';
 import PullToRefresh from './components/PullToRefresh';
 import SplashScreen from './components/SplashScreen';
+import { takeSkipSplash } from './lib/demo/mode';
+import { isNative } from './lib/native';
 import RegularSessionAutoFinalizer from './components/RegularSessionAutoFinalizer';
 import MascotOverlay from './components/mascot/MascotOverlay';
 import ConfirmSheet from './components/ConfirmSheet';
@@ -30,7 +32,9 @@ import { getSavedTheme, applyTheme } from './lib/constants';
 import { isRetiredTab } from './lib/navGroups';
 
 function TabContent() {
-  const { activeTab, dataReady } = useApp();
+  const { activeTab, dataReady, currentUser } = useApp();
+  // A player who lands on Admin (an old saved tab) sees Home instead.
+  const playerOnAdmin = activeTab === 'admin' && !!currentUser && currentUser.role !== 'admin';
 
   if (!dataReady) return <ContentSkeleton />;
 
@@ -38,11 +42,11 @@ function TabContent() {
     <Suspense fallback={<ContentSkeleton />}>
       <SubTabBar />
       <div key={activeTab} className="fl-tab-in">
-      {activeTab === 'sessions' && <HomeTab />}
+      {(activeTab === 'sessions' || playerOnAdmin) && <HomeTab />}
       {activeTab === 'players' && <PlayersTab />}
       {activeTab === 'fees' && <FeesTab />}
       {activeTab === 'history' && <HistoryTab />}
-      {activeTab === 'admin' && <AdminTab />}
+      {activeTab === 'admin' && !playerOnAdmin && <AdminTab />}
       {activeTab === 'match' && !isRetiredTab('match') && <MatchTab />}
       {activeTab === 'tournament' && <TournamentTab />}
       {activeTab === 'exercises' && !isRetiredTab('exercises') && <ExercisesTab />}
@@ -53,7 +57,10 @@ function TabContent() {
 
 function AppInner() {
   const { activeTab, showNamePicker, refreshTab, fontSize } = useApp();
-  const [splashDone, setSplashDone] = useState(false);
+  // Entering or leaving the demo reloads the app; skip the splash that time.
+  // The iOS/Android app already shows its own launch screen; a second web
+  // splash made the logo jump in size, so the app skips it.
+  const [splashDone, setSplashDone] = useState(() => takeSkipSplash() || isNative());
   const handleSplashDone = useCallback(() => setSplashDone(true), []);
 
   useEffect(() => {

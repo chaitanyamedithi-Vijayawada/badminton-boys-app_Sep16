@@ -190,6 +190,7 @@ export default function PlayersTab() {
         />
       )}
 
+      {isAdmin && (
       <div className="flex gap-2 mb-5">
         <input
           type="text"
@@ -206,6 +207,7 @@ export default function PlayersTab() {
           <Plus size={16} className="stroke-[2.5]" /> Add
         </button>
       </div>
+      )}
 
       {/* Legend for the E / I / B badge on each row. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3 px-1 text-[11px] text-slate-400" aria-hidden="true">

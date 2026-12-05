@@ -94,8 +94,9 @@ export function buildDemoTables(nowMs: number = Date.now()): Tables {
     // Sam hasn't answered Saturday yet, so a guest can try "I'm in".
     saturday: { going: names.filter(n => n !== DEMO_PLAYER).slice(0, 10), skip: ['Leo Rossi'] },
     // Two courts (8 spots) and 10 going: the last two are on the waitlist.
+    // Sam hasn't answered either, so a guest always has a vote to try.
     wednesday: {
-      going: [DEMO_PLAYER, 'Priya Nair', 'Ben Okafor', 'Noah Kim', 'Hana Sato', 'Dev Patel', 'Aisha Khan', 'Maya Cohen', 'Zara Ahmed', 'Liam Walsh'],
+      going: ['Jordan Lee', 'Priya Nair', 'Ben Okafor', 'Noah Kim', 'Hana Sato', 'Dev Patel', 'Aisha Khan', 'Maya Cohen', 'Zara Ahmed', 'Liam Walsh'],
       skip: ['Chloe Tremblay'],
     },
   };
@@ -245,7 +246,7 @@ export function buildDemoTables(nowMs: number = Date.now()): Tables {
 
   const broadcasts: Row[] = [{
     id: 1,
-    content: `👋 Welcome to ${DEMO_CLUB}! You're Sam, a sample member. Tap Going on Saturday's session, check your balance in Wallet, and see past winners under Play.`,
+    content: `👋 Welcome to ${DEMO_CLUB}! You're Sam, a sample member. Tap "I'm coming" on an open session, check your balance in Wallet, and see past winners under Play.`,
     sent_by: 'Priya Nair',
     created_at: new Date(nowMs - 60 * 1000).toISOString(),
   }];

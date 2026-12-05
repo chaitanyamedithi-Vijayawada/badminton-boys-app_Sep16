@@ -459,6 +459,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // storage) for this app session so admin-only server calls can send it.
   const submitPin = useCallback(async (pin: string): Promise<boolean> => {
     if (!pin) return false;
+    if (DEMO_MODE) { showToast('Admin tools are off in the demo.'); return false; }
     const { data, error } = await invokeFunction<{ ok?: boolean; locked?: boolean; retryAfterSeconds?: number }>('pin-auth', {
       action: 'verify-admin', pin,
     });
@@ -479,15 +480,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setPinVerified(true);
       return true;
     }
+    // A new group has no admin PIN yet: let its admin choose one now.
+    if ((data as { error?: string } | null)?.error === 'no_admin_pin') {
+      const chosen = (window.prompt('This group has no admin PIN yet. Choose one (4 to 8 digits):') ?? '').trim();
+      if (!/^\d{4,8}$/.test(chosen)) { showToast('Admin PIN not set. It needs 4 to 8 digits.'); return false; }
+      const set = await invokeFunction<{ ok?: boolean }>('pin-auth', { action: 'set-admin', newPin: chosen });
+      if (set.error || !set.data?.ok) { showToast('Could not save the admin PIN. Please try again.'); return false; }
+      return submitPinRef.current(chosen);
+    }
     return false;
   }, [showToast]);
+  const submitPinRef = useRef(submitPin);
+  submitPinRef.current = submitPin;
 
   // Synchronous gate used by admin buttons across the app. When admin mode
   // isn't unlocked yet it asks for the PIN, checks it with the server in the
   // background, and the admin taps the button again once it's unlocked.
   const verifyAdminPin = useCallback((): boolean => {
     if (pinVerified) return true;
-    if (DEMO_MODE) { showToast('Admin tools are switched off in the demo.'); return false; }
+    if (DEMO_MODE) { showToast('Admin tools are off in the demo.'); return false; }
     const pin = window.prompt('Enter admin PIN:');
     if (pin) {
       void submitPin(pin.trim()).then(ok => {
@@ -499,18 +510,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const changeAdminPin = useCallback(async (newPin: string): Promise<boolean> => {
     // Unlocked with Face ID: the current PIN is still needed to change it.
-    const currentPin = adminPinRef.current || (window.prompt('Enter the current admin PIN:') ?? '').trim();
-    if (!currentPin) return false;
-    const { data, error } = await invokeFunction<{ ok?: boolean; locked?: boolean }>('pin-auth', {
+    // A new group's first admin PIN needs no current PIN, so try without
+    // asking first when admin mode is already unlocked.
+    let currentPin = adminPinRef.current;
+    if (!currentPin && !pinVerified) currentPin = (window.prompt('Enter the current admin PIN:') ?? '').trim();
+    if (!currentPin && !pinVerified) return false;
+    let { data, error } = await invokeFunction<{ ok?: boolean; locked?: boolean }>('pin-auth', {
       action: 'set-admin', currentPin, newPin,
     });
+    if (!currentPin && (error || !data?.ok)) {
+      currentPin = (window.prompt('Enter the current admin PIN:') ?? '').trim();
+      if (!currentPin) return false;
+      ({ data, error } = await invokeFunction<{ ok?: boolean; locked?: boolean }>('pin-auth', {
+        action: 'set-admin', currentPin, newPin,
+      }));
+    }
     if (error || !data?.ok) {
       showToast(data?.locked ? 'Too many wrong PINs. Try again later.' : 'Could not change the admin PIN.');
       return false;
     }
     adminPinRef.current = newPin;
     return true;
-  }, [showToast]);
+  }, [showToast, pinVerified]);
 
   const unlockAdminWithFaceId = useCallback(async (prep: PreparedPasskey) => {
     const res = await unlockAdminWithPasskey(prep);
@@ -1461,6 +1482,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setMemberships(ms);
       const mine = ms?.find(m => m.club_id === getClubId());
       if (mine) setMyName(mine.player_name);
+      // Already unlocked on the server (a new group's creator is, for 12 h, and
+      // so is an admin who unlocked earlier): no need to ask for the PIN again.
+      if (!DEMO_MODE && mine && getClubId()) {
+        const { data: unlocked } = await supabase.rpc('is_unlocked_admin', { p_club: getClubId() });
+        if (unlocked === true) setPinVerified(true);
+      }
       await Promise.all([
         loadPlayers(),
         loadSettings(),

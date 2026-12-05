@@ -911,7 +911,7 @@ function AdminPills({ names }: { names: string[] }) {
             <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-black tracking-wider border flex-shrink-0 ${tone.chip}`}>{initials}</div>
             <div>
               <div className="text-xs font-bold text-slate-200 tracking-wide">{name}</div>
-              <div className={`text-[9px] font-extrabold tracking-[0.15em] uppercase mt-0.5 ${tone.label}`}>Admin</div>
+              <div className={`text-[9px] font-extrabold tracking-[0.15em] uppercase mt-0.5 ${tone.label}`}>Group admin</div>
             </div>
           </div>
         );

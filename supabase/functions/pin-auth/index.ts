@@ -284,9 +284,9 @@ Deno.serve(async (req: Request) => {
       const newPin = String(body.newPin ?? "");
       if (!/^\d{4,8}$/.test(newPin)) return json({ ok: false, error: "invalid_input" }, 400);
       if (caller.kind !== "player") return json({ ok: false, error: "login_required" }, 401);
-      // A new club has no admin PIN yet: its unlocked admin (the creator is
-      // unlocked when the club is made) sets the first one without a current PIN.
-      const firstPin = isTrustedAdmin(caller) && !(await hasAdminPin(caller.clubId));
+      // A new club has no admin PIN yet: any of its admins sets the first one
+      // without a current PIN (also after the creator's 12 h unlock ends).
+      const firstPin = (isTrustedAdmin(caller) || caller.isAdmin) && !(await hasAdminPin(caller.clubId));
       if (!firstPin) {
         const check = await checkAdminPin(caller, String(body.currentPin ?? ""));
         if (!check.ok) return json({ ...check, error: check.error ?? "admin_auth_failed" }, 403);

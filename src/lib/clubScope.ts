@@ -113,11 +113,23 @@ type Invoke = (name: string, opts?: { headers?: Record<string, string>; [k: stri
 export function installClubScope<C extends { from: (table: string) => any; functions?: { invoke: Invoke } }>(client: C): C {
   const original = client.from.bind(client);
   client.from = ((table: string) => scopeBuilder(original(table), table)) as C['from'];
-  const fns = client.functions;
-  if (fns) {
+  // supabase-js builds a new FunctionsClient on every `client.functions` read,
+  // so patching one instance did nothing: wrap the getter instead, so every
+  // call really carries X-Club-Id.
+  const wrap = (fns: { invoke: Invoke }) => {
     const invoke = fns.invoke.bind(fns);
     fns.invoke = ((name: string, opts: { headers?: Record<string, string> } = {}) =>
       invoke(name, { ...opts, headers: { ...clubHeaders(), ...opts.headers } })) as Invoke;
+    return fns;
+  };
+  let proto: object | null = client;
+  let desc: PropertyDescriptor | undefined;
+  while (proto && !(desc = Object.getOwnPropertyDescriptor(proto, 'functions'))) proto = Object.getPrototypeOf(proto);
+  if (desc?.get) {
+    const get = desc.get;
+    Object.defineProperty(client, 'functions', { configurable: true, get: () => wrap(get.call(client)) });
+  } else if (client.functions) {
+    wrap(client.functions);
   }
   return client;
 }
