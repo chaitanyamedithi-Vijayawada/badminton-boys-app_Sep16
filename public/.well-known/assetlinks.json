@@ -1,10 +1,16 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "net.badmintonboys.courtcrew",
-      "sha256_cert_fingerprints": ["REPLACE_WITH_PLAY_APP_SIGNING_SHA256"]
+      "sha256_cert_fingerprints": [
+        "F2:53:D9:A4:60:7B:4C:C2:58:7B:9B:3C:86:27:A8:EA:07:F0:07:93:DD:98:8D:27:29:AC:5D:79:18:82:EE:0C",
+        "89:24:F7:48:98:C0:8D:FD:27:06:F9:23:4B:57:62:8A:F3:F2:FF:B2:66:59:02:33:43:3B:A0:7F:8E:5A:CD:06"
+      ]
     }
   }
 ]
