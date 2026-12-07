@@ -934,6 +934,11 @@ export default function AdminTab() {
   const CLUB_FIELDS = ['club_name', 'club_location', 'app_url', 'email_from', 'preview_host_suffix'] as const;
   const clubFromSettings = () => Object.fromEntries(CLUB_FIELDS.map(k => [k, settings[k] || ''])) as Record<typeof CLUB_FIELDS[number], string>;
   const [club, setClub] = useState(clubFromSettings);
+  // Web address, email sender and test-link ending are app-wide: a group with
+  // none saved uses the app's own (see supabase/functions/_shared/club.ts).
+  // Only a group that already has its own (the app's home group) sees them.
+  const hasOwnAppSettings = !!(settings.app_url || settings.email_from || settings.preview_host_suffix);
+  const editableClubFields = CLUB_FIELDS.filter(k => hasOwnAppSettings || k === 'club_name' || k === 'club_location');
   const [newAdmin, setNewAdmin] = useState('');
   const [savingAdmin, setSavingAdmin] = useState(false);
   const [broadcastMsg, setBroadcastMsg] = useState('');
@@ -1017,7 +1022,7 @@ export default function AdminTab() {
     if (club.app_url.trim().replace(/\/+$/, '') !== (settings.app_url || '') && settings.app_url) {
       if (!window.confirm('Changing the web address turns off everyone\'s Face ID login until they set it up again. Continue?')) return;
     }
-    const rows = CLUB_FIELDS.map(k => ({ key: k, value: k === 'app_url' ? club[k].trim().replace(/\/+$/, '') : club[k].trim() }));
+    const rows = editableClubFields.map(k => ({ key: k, value: k === 'app_url' ? club[k].trim().replace(/\/+$/, '') : club[k].trim() }));
     const { error } = await supabase.from('settings').upsert(rows, { onConflict: 'key' });
     if (error) { showToast(`Save failed: ${error.message}`); return; }
     await loadSettings();
@@ -1351,7 +1356,7 @@ export default function AdminTab() {
 
       {section === 'club' && (
         <div className="fl-tab-in">
-          <Fold title="Group details" summary={settings.club_name || 'Name, town, web address, email sender'}>
+          <Fold title="Group details" summary={settings.club_name || 'Name and town'}>
       <div className="neon-card card-cyan mb-4">
         <div className="text-sm font-semibold text-slate-200 mb-1">Group details</div>
         <p className="text-[11px] text-slate-500 mb-3">Shown in emails, push alerts, calendar invites and PDFs.</p>
@@ -1361,7 +1366,7 @@ export default function AdminTab() {
           ['app_url', 'Web address', 'https://yourclub.com'],
           ['email_from', 'Email sender', 'Group name <notifications@yourgroup.com>'],
           ['preview_host_suffix', 'Test-link ending (optional)', 'e.g. -yourteam.vercel.app'],
-        ] as const).map(([k, label, ph]) => (
+        ] as const).filter(([k]) => (editableClubFields as readonly string[]).includes(k)).map(([k, label, ph]) => (
           <div key={k}>
             <label className="text-[11px] text-slate-400 block mb-1">{label}</label>
             <input
