@@ -5,15 +5,21 @@
 import { isNative, nativePlatform } from './native';
 import { invokeFunction } from './auth';
 import { getClubId } from './clubScope';
+import { hasRsvped } from './firstRun';
 
 let lastRegistered = '';
 
-export async function registerNativePush(playerName: string): Promise<void> {
+/**
+ * `ask`: show the permission prompt if it hasn't been answered. By default
+ * only after this player's first RSVP, when alerts make sense to them.
+ */
+export async function registerNativePush(playerName: string, ask = hasRsvped()): Promise<void> {
   if (!isNative() || !playerName) return;
   try {
     const { PushNotifications } = await import('@capacitor/push-notifications');
     let perm = await PushNotifications.checkPermissions();
     if (perm.receive === 'prompt' || perm.receive === 'prompt-with-rationale') {
+      if (!ask) return;
       perm = await PushNotifications.requestPermissions();
     }
     if (perm.receive !== 'granted') return;
