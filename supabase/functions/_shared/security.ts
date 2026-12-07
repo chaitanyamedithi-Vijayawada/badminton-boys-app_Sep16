@@ -184,10 +184,18 @@ async function ensureAuthUser(playerId: string): Promise<string> {
     const { data: acct, error } = await admin.from("account_emails").select("user_id").eq("email", email).maybeSingle();
     if (!error && acct) userId = acct.user_id;
   }
-  if (!userId) userId = await createAccountUser(`player-${playerId}`);
-  const row: Record<string, unknown> = { player_id: playerId, user_id: userId };
-  if (p?.club_id) row.club_id = p.club_id;
-  const { error: linkErr } = await admin.from("player_auth").insert(row);
+  const link = async (uid: string) => {
+    const row: Record<string, unknown> = { player_id: playerId, user_id: uid };
+    if (p?.club_id) row.club_id = p.club_id;
+    return (await admin.from("player_auth").insert(row)).error;
+  };
+  if (userId) {
+    // The email's account already has a player in this club (two rows with
+    // one email in one group): fall back to an account of this row's own.
+    if (!(await link(userId))) return userId;
+  }
+  userId = await createAccountUser(`player-${playerId}`);
+  const linkErr = await link(userId);
   if (linkErr) throw new Error(`link user failed: ${linkErr.message}`);
   return userId;
 }
