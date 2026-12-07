@@ -840,3 +840,20 @@ body.theme-floodlight .fl-tab-in { animation: flTabIn 0.22s ease both; }
 @media (prefers-reduced-motion: reduce) {
   .setup-guide-in, .setup-pulse, .setup-tick { animation: none; }
 }
+
+/* New-group walkthrough: the mascot walks in, a speech bubble per step. */
+.gw-mascot { width: 150px; height: 150px; animation: gw-enter .9s cubic-bezier(.3,1.3,.5,1) both; }
+.gw-mascot svg { width: 100%; height: 100%; }
+.gw-bubble {
+  position: relative; max-width: 300px; margin-bottom: 6px; padding: 10px 14px; border-radius: 16px;
+  background: #fff; color: #1b1e23; font-size: 15px; font-weight: 600; line-height: 1.35; text-align: center;
+  animation: gw-pop .35s cubic-bezier(.3,1.5,.5,1) both .15s;
+}
+.gw-bubble::after {
+  content: ''; position: absolute; left: 50%; bottom: -7px; margin-left: -8px;
+  border: 8px solid transparent; border-bottom: 0; border-top-color: #fff;
+}
+@keyframes gw-enter { 0% { transform: translateX(120%) rotate(12deg); opacity: 0; } 60% { transform: translateX(-6%) rotate(-4deg); opacity: 1; } 100% { transform: none; } }
+@keyframes gw-pop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .gw-mascot, .gw-bubble { animation: none; } }
+.gw-mascot.gw-small { width: 100px; height: 100px; }

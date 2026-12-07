@@ -5,6 +5,7 @@ import { DEMO_MODE } from '../lib/supabase';
 import { getPushStatus, enablePush, onPushStatusChange, type PushStatus } from '../lib/notifications';
 import { nudgeFor } from '../lib/pushNudge';
 import { isNative } from '../lib/native';
+import { FIRST_RSVP_EVENT, hasRsvped } from '../lib/firstRun';
 
 const DISMISS_KEY = 'cc-push-nudge-dismissed';
 
@@ -33,6 +34,13 @@ export default function PushNudge() {
   const [status, setStatus] = useState<PushStatus | 'loading'>('loading');
   const [dismissedAt, setDismissedAt] = useState<number | null>(readDismissed);
   const [busy, setBusy] = useState(false);
+  // Only ask after the first RSVP: alerts mean something by then.
+  const [rsvped, setRsvped] = useState(hasRsvped);
+  useEffect(() => {
+    const on = () => setRsvped(true);
+    window.addEventListener(FIRST_RSVP_EVENT, on);
+    return () => window.removeEventListener(FIRST_RSVP_EVENT, on);
+  }, []);
 
   useEffect(() => {
     if (DEMO_MODE || !myName || !isLoggedIn) return;
@@ -44,7 +52,7 @@ export default function PushNudge() {
   }, [myName, isLoggedIn]);
 
   // The native app asks for push permission itself at login (nativePush.ts).
-  if (DEMO_MODE || isNative() || !myName || !isLoggedIn) return null;
+  if (DEMO_MODE || isNative() || !myName || !isLoggedIn || !rsvped) return null;
   const kind = nudgeFor({ status, isIos: isIosDevice(), standalone: isStandalone(), dismissedAt, now: Date.now() });
   if (!kind) return null;
 

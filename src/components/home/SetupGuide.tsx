@@ -6,6 +6,8 @@ import { getClubId } from '../../lib/clubScope';
 import { MIN_PLAYERS } from '../../lib/invite';
 import { hasSavedPlayDays } from '../../lib/schedule';
 import { DEMO_MODE } from '../../lib/supabase';
+import { readPaymentConfig } from '../../lib/payments';
+import { saveAdminSection } from '../../lib/adminSections';
 
 const doneKey = () => `cc-setup-done-${getClubId() ?? 'default'}`;
 
@@ -15,6 +17,10 @@ const doneKey = () => `cc-setup-done-${getClubId() ?? 'default'}`;
 export default function SetupGuide({ onOpenAdmin }: { onOpenAdmin: () => void }) {
   const { players, settings, pinVerified } = useApp();
   const [pinSet, setPinSet] = useState<boolean | null>(null);
+  const payKey = `cc-setup-pay-skip-${getClubId() ?? 'default'}`;
+  const [paySkipped, setPaySkipped] = useState(() => {
+    try { return localStorage.getItem(payKey) === '1'; } catch { return false; }
+  });
   const [hidden] = useState(() => {
     try { return localStorage.getItem(doneKey()) === '1'; } catch { return false; }
   });
@@ -28,12 +34,16 @@ export default function SetupGuide({ onOpenAdmin }: { onOpenAdmin: () => void })
 
   const active = players.filter(p => !p.archived).length;
   const needed = Math.max(0, MIN_PLAYERS - active);
-  const steps = [
+  const steps: { done: boolean; title: string; text: string; go: () => void; skip?: () => void }[] = [
     { done: pinSet === true, title: 'Set your admin PIN', text: 'Only admins can open the Admin tab with it.', go: onOpenAdmin },
     { done: hasSavedPlayDays(settings) && !!settings.court_rate, title: 'Choose play days and court price',
       text: 'When you play and what one court costs per hour.', go: () => { if (!scrollTo('setup-playdays')) onOpenAdmin(); } },
     { done: needed === 0, title: needed > 0 ? `Invite ${needed} more player${needed === 1 ? '' : 's'}` : 'Invite players',
       text: `Sessions open once ${MIN_PLAYERS} players have joined.`, go: () => { scrollTo('invite-card'); } },
+    { done: paySkipped || readPaymentConfig(settings).methods.length > 0 || settings.payment_mode === 'off',
+      title: 'How players pay (optional)', text: 'e-Transfer, UPI, cash… so players know where to send money.',
+      go: () => { saveAdminSection('money'); onOpenAdmin(); },
+      skip: () => { try { localStorage.setItem(payKey, '1'); } catch { /* storage blocked */ } setPaySkipped(true); } },
   ];
   const doneCount = steps.filter(s => s.done).length;
   const allDone = doneCount === steps.length;
@@ -78,6 +88,9 @@ export default function SetupGuide({ onOpenAdmin }: { onOpenAdmin: () => void })
               </span>
               {!s.done && <ChevronRight size={16} className="text-slate-500 flex-shrink-0" aria-hidden="true" />}
             </button>
+            {!s.done && s.skip && (
+              <button type="button" onClick={s.skip} className="ml-12 text-xs text-slate-500 underline-offset-2 hover:underline">Skip</button>
+            )}
           </li>
         ))}
       </ol>

@@ -1,3 +1,6 @@
+import GroupSetupWizard, { useEnsureEmailSaved } from '../components/onboarding/GroupSetupWizard';
+import { markRsvped } from '../lib/firstRun';
+import { registerNativePush } from '../lib/nativePush';
 import { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, UserPlus, X, CheckCircle, Clock, AlertCircle, Lock, Share2, CalendarDays, ShieldCheck, XCircle } from 'lucide-react';
@@ -252,6 +255,7 @@ function SessionCard({ day }: { day: Day }) {
       showToast(rsvpErr.code === 'P0001' ? rsvpErr.message : 'Failed to save — please try again');
       return;
     }
+    if (status === 'going' && markRsvped()) void registerNativePush(myName, true);
     if (status === 'going') {
       const { error: attErr } = await supabase.from('attendance').upsert(
         { week, day, player_name: myName },
@@ -1332,8 +1336,10 @@ export default function HomeTab() {
   useEffect(() => { fetchServerTimeOffset(); }, []);
 
   const isAdmin = currentUser?.role === 'admin';
+  useEnsureEmailSaved();
   return (
     <div className="px-4 pt-4">
+      <GroupSetupWizard />
 
 
       <BroadcastBanner />

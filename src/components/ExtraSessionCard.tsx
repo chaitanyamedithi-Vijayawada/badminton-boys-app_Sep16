@@ -1,3 +1,5 @@
+import { markRsvped } from '../lib/firstRun';
+import { registerNativePush } from '../lib/nativePush';
 import { useState, useCallback } from 'react';
 import { X, Clock, AlertCircle, UserPlus, Lock, Unlock, CheckCircle, XCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -85,6 +87,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
       { session_id: session.id, player_name: myName, status },
       { onConflict: 'session_id,player_name' }
     );
+    if (status === 'going' && markRsvped()) void registerNativePush(myName, true);
     await loadExtraSessionRsvps();
     showConfirmation(status === 'going'
       ? { tone: 'success', title: "You're in!", lines: [`${session.title} · ${to12h(session.start_time)} – ${to12h(session.end_time)}`] }

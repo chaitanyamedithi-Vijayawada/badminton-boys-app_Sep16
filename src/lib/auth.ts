@@ -1,3 +1,4 @@
+import { rememberAccountEmail } from './firstRun';
 // The player's real login session (Supabase Auth), issued by the pin-auth and
 // passkey-auth functions after a correct PIN or Face ID. It lives in the main
 // client (./supabase), so database calls and function calls both carry it.
@@ -78,5 +79,6 @@ export async function confirmEmailSignIn(email: string, code: string): Promise<'
   const { data, error } = await supabase.functions.invoke('account-auth', { body: { action: 'confirm', email, code } });
   if (error) return 'error';
   if (data?.error === 'bad_code') return 'bad_code';
-  return data?.ok && await adoptSession(data.session) ? 'ok' : 'error';
+  if (data?.ok && await adoptSession(data.session)) { rememberAccountEmail(email); return 'ok'; }
+  return 'error';
 }
