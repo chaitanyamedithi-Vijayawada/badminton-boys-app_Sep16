@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, UserPlus, X, CheckCircle, Clock, AlertCircle, Lock, Share2, CalendarDays, ShieldCheck } from 'lucide-react';
+import { ChevronRight, UserPlus, X, CheckCircle, Clock, AlertCircle, Lock, Share2, CalendarDays, ShieldCheck, XCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { getCutoffInfo, isVotingClosed, isSessionEndPassed, fetchServerTimeOffset, isDayVotingOpen, getPlayDay, getSessionLabel, getClubTimeZone, defaultSessionHours } from '../lib/cutoff';
@@ -724,26 +724,12 @@ function SessionCard({ day }: { day: Day }) {
               />
               <div>
                 <div className={`text-sm font-semibold ${votingClosed ? 'text-red-400' : 'text-amber-400'}`}>
-                  {votingClosed ? 'Voting closed — 24h before session' : 'Voting locked by admin'}
-                </div>
-                <div className="text-xs text-slate-500 mt-0.5">
-                  {votingClosed
-                    ? 'RSVP is no longer available for this session'
-                    : 'Admin has disabled voting for this session'}
+                  {votingClosed ? 'Voting closed' : 'Voting locked'}
                 </div>
               </div>
             </div>
           ) : (
             <>
-              {/* Admin-only override banner shown when admin is bypassing a lock/close */}
-              {(votingLocked || votingClosed) && isAdmin && (
-                <div className="rounded-xl px-3 py-2 mb-2 flex items-center gap-2 bg-amber-400/8 border border-amber-400/30">
-                  <AlertCircle size={14} className="flex-shrink-0 text-amber-400" />
-                  <span className="text-xs text-amber-300">
-                    {votingClosed ? 'Voting closed' : 'Voting locked'} · admin override
-                  </span>
-                </div>
-              )}
               {/* One clear answer per state: a big primary button for the
                   thing you most likely want, the other choice as a quieter
                   secondary button underneath. */}
@@ -774,27 +760,28 @@ function SessionCard({ day }: { day: Day }) {
                     <div className="flex items-start gap-2 text-sm text-amber-300 bg-amber-400/10 border border-amber-400/30 rounded-xl px-4 py-3">
                       <Clock size={16} className="flex-shrink-0 mt-0.5" />
                       <div>
-                        <div className="font-bold">You're on the waitlist #{waitlist.waitlisted.findIndex(a => !a.isGuest && a.name === myName) + 1}</div>
-                        <div className="text-xs text-amber-300/80 mt-0.5">If someone drops or a new court opens, you'll be moved in automatically.</div>
+                        <span className="font-bold">Waitlist #{waitlist.waitlisted.findIndex(a => !a.isGuest && a.name === myName) + 1}</span>
+                        <span className="text-amber-300/80"> · you'll move in automatically</span>
                       </div>
                     </div>
                   ) : (
                     <div className="flex items-center gap-2 text-sm font-bold text-emerald-300 bg-emerald-400/10 border border-emerald-400/30 rounded-xl px-4 py-3">
                       <CheckCircle size={16} className="flex-shrink-0" />
-                      <span>You're in for this session</span>
+                      <span>You're in</span>
                     </div>
                   )}
                   {!cutoffPassed ? (
                     <button
                       onClick={() => handleRsvp('skip')}
-                      className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-red-500/60 text-red-400 bg-red-500/5 hover:bg-red-500/15 transition-colors"
+                      className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-slate-500/60 text-slate-100 bg-slate-700/40 hover:bg-slate-700/70 active:scale-[0.98] transition flex items-center justify-center gap-2 shadow-sm"
                     >
-                      Can't make it anymore
+                      <XCircle size={15} className="text-red-400" />
+                      {myWaitState === 'waitlisted' ? 'Leave the waitlist' : "Can't make it anymore"}
                     </button>
                   ) : (
                     <div className="flex items-start gap-1.5 mt-2 text-xs text-amber-400/80">
                       <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />
-                      <span>The cancel-by time ({cutoffDeadline}) has passed, so you can't drop out in the app. Message an admin if you really can't come.</span>
+                      <span>Cancel-by passed · message an admin if you can't come</span>
                     </div>
                   )}
                 </div>
@@ -803,7 +790,7 @@ function SessionCard({ day }: { day: Day }) {
                   {myStatus === 'skip' && (
                     <div className="flex items-center gap-2 text-xs text-slate-400 mb-2">
                       <X size={13} className="flex-shrink-0" />
-                      <span>You said you can't make it.</span>
+                      <span>You're out</span>
                     </div>
                   )}
                   <button
@@ -969,10 +956,7 @@ function SessionCard({ day }: { day: Day }) {
               <span className="text-xs text-slate-400">
                 Guests ({myGuestCount}/2)
                 {myStatus === 'skip' && (
-                  <span className="text-amber-400 ml-1">— you'll be charged for your guests</span>
-                )}
-                {(votingLocked || votingClosed) && isAdmin && (
-                  <span className="text-amber-400 ml-1">· admin override</span>
+                  <span className="text-amber-400 ml-1">· charged to you</span>
                 )}
               </span>
             </div>
