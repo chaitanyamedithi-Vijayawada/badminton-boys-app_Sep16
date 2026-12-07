@@ -16,7 +16,7 @@ import QuickSignInOffer from '../components/clubs/QuickSignInOffer';
 import PlayerAvatar from '../components/PlayerAvatar';
 import EmptyState from '../components/EmptyState';
 import PlayDaysConfig from '../components/admin/PlayDaysConfig';
-import NextUpCard from '../components/home/NextUpCard';
+import BalanceCard from '../components/home/BalanceCard';
 import { getUpcomingSessionDate, sortPlayDaysByUpcoming, sortExtraSessionsByDate, formatDate, getUpcomingSessionWeekKey, makeInitials, parseCourtSplit, courtSplitCourtHours } from '../lib/constants';
 import { useWaitlist } from '../hooks/useWaitlist';
 import { usePlayerLedger } from '../hooks/usePlayerLedger';
@@ -77,6 +77,7 @@ function SessionCard({ day }: { day: Day }) {
   const isAdmin = currentUser?.role === 'admin';
   const [costOverride, setCostOverride] = useState<string>('');
   const [recap, setRecap] = useState<SessionRecap | null>(null);
+  const [showAdminTools, setShowAdminTools] = useState(false);
 
   const goingPlayers = Object.entries(rsvps).filter(([, s]) => s === 'going').map(([n]) => n);
   const notComingPlayers = Object.entries(rsvps).filter(([, s]) => s === 'skip').map(([n]) => n);
@@ -677,14 +678,6 @@ function SessionCard({ day }: { day: Day }) {
         );
       })()}
 
-      {/* Cutoff label — only before the cutoff passes; hidden afterwards. */}
-      {!isCancelled && !autoCancel && !alreadyCompleted && !cutoffPassed && (
-        <div className="rounded-lg px-3 py-2 mb-3 text-xs flex items-center gap-1.5 bg-violet-900/20 border border-violet-700/30 text-violet-400">
-          <Clock size={12} className="flex-shrink-0" />
-          <span>{cutoffLabel}</span>
-        </div>
-      )}
-
       {/* Cancelled notice */}
       {(isCancelled || autoCancel) && (
         <div className="bg-red-900/20 border border-red-700/30 rounded-lg px-3 py-2 mb-3 text-xs text-red-400">
@@ -693,7 +686,7 @@ function SessionCard({ day }: { day: Day }) {
       )}
 
       {/* RSVP controls — kept near the top so the answer button is on the
-          first screen. NextUpCard scrolls here. */}
+          first screen. */}
       <div id={`rsvp-${day}`} className="scroll-mt-24">
       {!isCancelled && !autoCancel && !alreadyCompleted && (
         <>
@@ -836,6 +829,10 @@ function SessionCard({ day }: { day: Day }) {
           )}
         </>
       )}
+      {/* Cancel-by: one quiet line under the answer buttons. */}
+      {!isCancelled && !autoCancel && !alreadyCompleted && !cutoffPassed && dayVotingOpen && (
+        <div className="text-xs text-slate-400 text-center -mt-1 mb-3">{cutoffLabel}</div>
+      )}
       </div>
 
       {/* Courts — auto-opened by voter count under the waitlist system.
@@ -847,33 +844,6 @@ function SessionCard({ day }: { day: Day }) {
               Court {c}
             </span>
           ))}
-        </div>
-      )}
-
-      {/* Admin: session length (hours per court). Default 2. Applies to this
-          session only and is read when the session is finalized. */}
-      {isAdmin && !isCancelled && !alreadyCompleted && (
-        <div className="flex items-center gap-2 mb-3 text-xs">
-          <span className="text-slate-400">Session length:</span>
-          <input
-            type="number"
-            min="0.5"
-            max="6"
-            step="0.5"
-            defaultValue={sessionHours}
-            onBlur={async (e) => {
-              const v = Math.max(0.5, Math.min(6, Number(e.target.value) || 2));
-              e.target.value = String(v);
-              await supabase.from('settings').upsert(
-                { key: `session_hours_${week}_${day}`, value: String(v) },
-                { onConflict: 'key' }
-              );
-              await loadSettings();
-              showToast(`Session length set to ${v} hr${v === 1 ? '' : 's'}`);
-            }}
-            className="w-16 bg-slate-800 border border-slate-600 rounded px-2 py-1 text-violet-300 text-center"
-          />
-          <span className="text-slate-500">hrs/court (default 2)</span>
         </div>
       )}
 
@@ -921,9 +891,47 @@ function SessionCard({ day }: { day: Day }) {
         </div>
       )}
 
-      {/* Admin-only: Add guest on behalf of another player. Independent of the
-          admin's own RSVP status, so admins can add walk-ins for anyone. */}
-      {isAdmin && !isCancelled && !autoCancel && !alreadyCompleted && dayVotingOpen && (
+      {/* Admin tools (session length, add a guest for someone), folded into
+          one row so Home stays clean for admins too. */}
+      {isAdmin && !isCancelled && !alreadyCompleted && (
+        <div className="mb-3">
+          <button
+            type="button"
+            onClick={() => setShowAdminTools(v => !v)}
+            aria-expanded={showAdminTools}
+            className="w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-slate-400 bg-white/[0.03] border border-white/10"
+          >
+            Admin tools
+            <ChevronRight size={14} className={`transition-transform ${showAdminTools ? 'rotate-90' : ''}`} aria-hidden="true" />
+          </button>
+          {showAdminTools && (
+            <div className="mt-2">
+              {/* Session length (hours per court). Default 2. Applies to this
+                  session only and is read when the session is finalized. */}
+        <div className="flex items-center gap-2 mb-3 text-xs">
+          <span className="text-slate-400">Session length:</span>
+          <input
+            type="number"
+            min="0.5"
+            max="6"
+            step="0.5"
+            defaultValue={sessionHours}
+            onBlur={async (e) => {
+              const v = Math.max(0.5, Math.min(6, Number(e.target.value) || 2));
+              e.target.value = String(v);
+              await supabase.from('settings').upsert(
+                { key: `session_hours_${week}_${day}`, value: String(v) },
+                { onConflict: 'key' }
+              );
+              await loadSettings();
+              showToast(`Session length set to ${v} hr${v === 1 ? '' : 's'}`);
+            }}
+            className="w-16 bg-slate-800 border border-slate-600 rounded px-2 py-1 text-violet-300 text-center"
+          />
+          <span className="text-slate-500">hrs/court (default 2)</span>
+        </div>
+              {/* Add a guest on behalf of another player, for walk-ins. */}
+              {!autoCancel && dayVotingOpen && (
         <div className="bg-amber-900/15 border border-amber-700/30 rounded-xl px-4 py-3 mb-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -937,6 +945,10 @@ function SessionCard({ day }: { day: Day }) {
               <UserPlus size={12} /> Add for player
             </button>
           </div>
+        </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1303,7 +1315,7 @@ function SessionCard({ day }: { day: Day }) {
 // ---------------------------------------------------------------------------
 export default function HomeTab() {
   const {
-    myName, players, setShowNamePicker, setActiveTab,
+    myName, setShowNamePicker, setActiveTab,
     extraSessions, isLoggedIn, currentUser, playDays: savedPlayDays, settings,
   } = useApp();
   // A new group shows a setup card until its admin saves the play days.
@@ -1326,17 +1338,6 @@ export default function HomeTab() {
   useEffect(() => { fetchServerTimeOffset(); }, []);
 
   const isAdmin = currentUser?.role === 'admin';
-  // A brand-new club: nobody (or only the organiser) on the roster yet.
-  const activePlayerCount = players.filter(p => !p.archived).length;
-  const nextDay: Day | undefined = playDays[0]?.id;
-  const openSession = (d: Day) => {
-    setActiveDay(d);
-    setActiveExtraSession(null);
-    window.setTimeout(() => {
-      document.getElementById(`rsvp-${d}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 50);
-  };
-
   return (
     <div className="px-4 pt-4">
 
@@ -1368,9 +1369,7 @@ export default function HomeTab() {
         </div>
       ))}
 
-      {scheduleReady && myName && isLoggedIn && nextDay && activePlayerCount > 0 && (
-        <NextUpCard day={nextDay} onOpenSession={() => openSession(nextDay)} />
-      )}
+      <BalanceCard />
 
 {/* Row 1: Regular day tabs */}
 <div className={`${scheduleReady ? 'flex' : 'hidden'} gap-2 mb-2 ${playDays.length > 3 ? 'overflow-x-auto no-scrollbar' : ''}`}>
