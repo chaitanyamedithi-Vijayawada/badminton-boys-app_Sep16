@@ -76,14 +76,20 @@ async function start(email: string): Promise<Response> {
 
 /** The account for a confirmed address: existing, adopted from a player row, or new. */
 async function accountFor(email: string): Promise<string> {
-  const { data: acct } = await supabase.from("account_emails").select("user_id").eq("email", email).maybeSingle();
-  if (acct) return acct.user_id;
-
   // Player rows (any club) that already carry this email.
   const { data: rows } = await supabase.from("players").select("id, email").ilike("email", email);
   const playerIds = (rows ?? [])
     .filter((r: { email: string | null }) => (r.email ?? "").trim().toLowerCase() === email)
     .map((r: { id: string }) => r.id);
+
+  // Existing account: still link rows added since (e.g. an admin added this
+  // person to another group by hand), so every group shows in the switcher.
+  const { data: acct } = await supabase.from("account_emails").select("user_id").eq("email", email).maybeSingle();
+  if (acct) {
+    await linkPlayers(acct.user_id, playerIds);
+    return acct.user_id;
+  }
+
   let userId: string | null = null;
   if (playerIds.length) {
     const { data: links } = await supabase.from("player_auth").select("user_id, created_at")
