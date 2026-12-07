@@ -72,6 +72,9 @@ export function buildDemoTables(nowMs: number = Date.now()): Tables {
     club_name: DEMO_CLUB,
     club_location: 'Your city',
     club_timezone: tz,
+    // Saved play days, so the demo shows sessions (a group without them shows
+    // the "being set up" card).
+    play_days: JSON.stringify(DEFAULT_PLAY_DAYS),
     court_rate: String(COURT_RATE_PER_HOUR),
     courts_saturday: JSON.stringify(courtsFor.saturday),
     courts_wednesday: JSON.stringify(courtsFor.wednesday),
