@@ -776,7 +776,7 @@ function SessionCard({ day }: { day: Day }) {
                       className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-slate-500/60 text-slate-100 bg-slate-700/40 hover:bg-slate-700/70 active:scale-[0.98] transition flex items-center justify-center gap-2 shadow-sm"
                     >
                       <XCircle size={15} className="text-red-400" />
-                      {myWaitState === 'waitlisted' ? 'Leave the waitlist' : "Can't make it anymore"}
+                      Not joining
                     </button>
                   ) : (
                     <div className="flex items-start gap-1.5 mt-2 text-xs text-amber-400/80">
