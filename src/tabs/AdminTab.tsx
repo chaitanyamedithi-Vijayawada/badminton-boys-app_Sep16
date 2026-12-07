@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { DollarSign, Send, AlertCircle, Lock, Unlock, CalendarPlus, ShieldCheck, X, CheckCircle, Delete, Pencil, ChevronDown, ChevronRight, ScanFace } from 'lucide-react';
 import { BASE_PER_COURT } from '../lib/waitlist';
+import ForgotAdminPin from '../components/admin/ForgotAdminPin';
 import { hiddenAdmins, HIDDEN_ADMINS_KEY } from '../lib/homeAdmins';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
@@ -698,6 +699,7 @@ function PinLockScreen() {
   const handleDelete = () => setPin(p => p.slice(0, -1));
 
   const [checking, setChecking] = useState(false);
+  const [forgot, setForgot] = useState(false);
 
   const handleSubmit = async () => {
     if (!pin || checking) return;
@@ -714,6 +716,7 @@ function PinLockScreen() {
   // Typing on a keyboard works too (desktop / tablets with a keyboard).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (forgot) return; // typing goes to the reset form's own fields
       if (/^[0-9]$/.test(e.key)) handleDigit(e.key);
       else if (e.key === 'Backspace') handleDelete();
       else if (e.key === 'Enter') void handleSubmit();
@@ -739,6 +742,7 @@ function PinLockScreen() {
         <h2 className="text-lg font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Admin access</h2>
         <p className="text-xs text-slate-500 mb-6 text-center">Enter the admin PIN to manage sessions, money and players.</p>
 
+        {forgot ? <ForgotAdminPin onDone={() => setForgot(false)} onCancel={() => setForgot(false)} /> : <>
         {faceIdPrep && (
           <>
             <button
@@ -800,6 +804,10 @@ function PinLockScreen() {
         >
           <Unlock size={17} />{checking ? 'Checking…' : 'Unlock'}
         </button>
+        <button onClick={() => setForgot(true)} className="mt-4 text-xs text-slate-400 underline underline-offset-2">
+          Forgot admin PIN?
+        </button>
+        </>}
       </div>
     </div>
   );

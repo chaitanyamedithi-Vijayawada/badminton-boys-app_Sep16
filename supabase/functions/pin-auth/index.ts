@@ -57,7 +57,10 @@ function randomCode(): string {
 }
 
 /** Emails a fresh code if the player has an email. Rate-limited per player. */
-async function issueResetCode(player: PlayerRow | null): Promise<{ ok: true } | { ok: false; retryAfterSeconds: number }> {
+async function issueResetCode(
+  player: PlayerRow | null,
+  purpose: "pin" | "admin" = "pin",
+): Promise<{ ok: true } | { ok: false; retryAfterSeconds: number }> {
   const code = randomCode();
   const codeHash = await hashPin(code); // always hash, so timing is the same with or without an email
   if (!player) return { ok: true };
@@ -87,9 +90,9 @@ async function issueResetCode(player: PlayerRow | null): Promise<{ ok: true } | 
       const club = await getClub(player.club_id ?? null);
       await sendAccountEmail(
         email,
-        `${code} is your ${club.name} PIN code`,
+        purpose === "admin" ? `${code} is your ${club.name} admin PIN code` : `${code} is your ${club.name} PIN code`,
         `<p style="margin:0 0 12px;">Hi ${escapeHtml(player.name)},</p>
-  <p style="margin:0 0 16px;">Use this code in the app to set a new PIN:</p>
+  <p style="margin:0 0 16px;">Use this code in the app to set a new ${purpose === "admin" ? "admin PIN for the group" : "PIN"}:</p>
   <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#f8fafc;background:#1e293b;border-radius:12px;padding:16px;text-align:center;">${code}</div>
   <p style="margin:16px 0 0;color:#94a3b8;font-size:13px;">It works for ${RESET.codeMinutes} minutes. If you didn't ask for this, you can ignore this email. Your PIN hasn't changed.</p>`,
       );
@@ -120,6 +123,44 @@ function notifyPinChanged(player: PlayerRow) {
   <p style="margin:0;color:#94a3b8;font-size:13px;">If this wasn't you, tell a club admin straight away.</p>`,
     );
   })());
+}
+
+/** The caller's player row, with their sign-in email if the row has none. */
+async function adminWithEmail(playerId: string, userId: string): Promise<PlayerRow | null> {
+  const { data } = await supabase.from("players").select("*").eq("id", playerId).maybeSingle();
+  const player = data as PlayerRow | null;
+  if (!player) return null;
+  if (!looksLikeEmail(player.email)) {
+    const { data: acct } = await supabase.from("account_emails").select("email").eq("user_id", userId).maybeSingle();
+    if (acct?.email) player.email = acct.email as string;
+  }
+  return player;
+}
+
+function maskEmail(email: string | null): string | null {
+  if (!email || !looksLikeEmail(email)) return null;
+  const [user, domain] = email.trim().split("@");
+  return `${user.slice(0, 2)}${"•".repeat(Math.max(1, user.length - 2))}@${domain}`;
+}
+
+/** Saves a club's admin PIN and turns Face ID admin unlock off in that club. */
+async function saveAdminPin(club: string | null, newPin: string): Promise<string | null> {
+  const row: Record<string, unknown> = { key: ADMIN_HASH_KEY, value: await hashPin(newPin) };
+  if (club) row.club_id = club;
+  const { error } = await supabase.from("settings").upsert(row, { onConflict: club ? "club_id,key" : "key" });
+  if (error) return error.message;
+  let old = supabase.from("settings").delete().eq("key", "admin_pin");
+  if (club) old = old.eq("club_id", club);
+  await old;
+  // A new admin PIN turns Face ID admin unlock off on every device in
+  // this club; each admin turns it back on with the new PIN.
+  let keys = supabase.from("player_passkeys").update({ admin_unlock: false }).eq("admin_unlock", true);
+  if (club) {
+    const { data: ids } = await supabase.from("players").select("id").eq("club_id", club);
+    keys = keys.in("player_id", (ids ?? []).map((r: { id: string }) => r.id));
+  }
+  await keys;
+  return null;
 }
 
 async function hasAdminPin(clubId: string | null): Promise<boolean> {
@@ -292,22 +333,43 @@ Deno.serve(async (req: Request) => {
         if (!check.ok) return json({ ...check, error: check.error ?? "admin_auth_failed" }, 403);
       }
 
-      const club = caller.clubId;
-      const row: Record<string, unknown> = { key: ADMIN_HASH_KEY, value: await hashPin(newPin) };
-      if (club) row.club_id = club;
-      const { error } = await supabase.from("settings").upsert(row, { onConflict: club ? "club_id,key" : "key" });
-      if (error) return json({ ok: false, error: error.message }, 500);
-      let old = supabase.from("settings").delete().eq("key", "admin_pin");
-      if (club) old = old.eq("club_id", club);
-      await old;
-      // A new admin PIN turns Face ID admin unlock off on every device in
-      // this club; each admin turns it back on with the new PIN.
-      let keys = supabase.from("player_passkeys").update({ admin_unlock: false }).eq("admin_unlock", true);
-      if (club) {
-        const { data: ids } = await supabase.from("players").select("id").eq("club_id", club);
-        keys = keys.in("player_id", (ids ?? []).map((r: { id: string }) => r.id));
-      }
-      await keys;
+      const err = await saveAdminPin(caller.clubId, newPin);
+      if (err) return json({ ok: false, error: err }, 500);
+      return json({ ok: true });
+    }
+
+    // ── ADMIN PIN: is one set for this group? (Home setup checklist) ──────────
+    if (action === "admin-pin-status") {
+      if (caller.kind !== "player" || !caller.isAdmin) return json({ ok: false, error: "not_admin" }, 403);
+      return json({ ok: true, set: await hasAdminPin(caller.clubId) });
+    }
+
+    // ── FORGOT ADMIN PIN: email a code to the signed-in admin ────────────────
+    if (action === "admin-reset-request") {
+      if (caller.kind !== "player") return json({ ok: false, error: "login_required" }, 401);
+      if (!caller.isAdmin) return json({ ok: false, error: "not_admin" }, 403);
+      const me = await adminWithEmail(caller.playerId, caller.userId);
+      const to = me && !me.archived ? maskEmail(me.email) : null;
+      if (!to) return json({ ok: false, error: "no_email" });
+      const sent = await issueResetCode(me, "admin");
+      return sent.ok ? json({ ok: true, to }) : json({ ok: false, error: "too_many", retryAfterSeconds: sent.retryAfterSeconds });
+    }
+
+    // ── FORGOT ADMIN PIN: code + new admin PIN → saved and unlocked ──────────
+    if (action === "admin-reset-confirm") {
+      if (caller.kind !== "player") return json({ ok: false, error: "login_required" }, 401);
+      if (!caller.isAdmin) return json({ ok: false, error: "not_admin" }, 403);
+      const code = String(body.code ?? "").trim();
+      const newPin = String(body.newPin ?? "");
+      if (!/^\d{4,8}$/.test(newPin)) return json({ ok: false, error: "invalid_input" }, 400);
+      if (!(await checkResetCode(caller.playerId, code))) return json({ ok: false, error: "bad_code" });
+      const err = await saveAdminPin(caller.clubId, newPin);
+      if (err) return json({ ok: false, error: err }, 500);
+      await supabase.from("pin_reset_codes")
+        .update({ code_hash: null, expires_at: null }).eq("player_id", caller.playerId);
+      await clearFailures(`__admin__:${caller.playerId}`);
+      const expires_at = new Date(Date.now() + ADMIN_UNLOCK_HOURS * 3600_000).toISOString();
+      await saveUnlock(caller.userId, caller.clubId, expires_at);
       return json({ ok: true });
     }
 
