@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import ClubSwitcher from './clubs/ClubSwitcher';
 import { homeAdmins } from '../lib/homeAdmins';
@@ -66,6 +66,16 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
   const { myName, players, adminNames, settings, logout, showToast, loginWithPin, setupPin, loadPlayers, hiddenTabs, toggleTabVisibility } = useApp();
 
   const currentPlayer = players.find(p => p.name === myName);
+  // Emails aren't readable from the players table any more, so your own
+  // comes from club_player_emails() (src/lib/emails.ts).
+  const [myEmail, setMyEmail] = useState<string | null>(null);
+  const refreshMyEmail = useCallback(async () => {
+    if (!currentPlayer?.id) { setMyEmail(null); return; }
+    const { loadEmailMap } = await import('../lib/emails');
+    const map = await loadEmailMap();
+    setMyEmail(map[currentPlayer.id] ?? currentPlayer.email ?? null);
+  }, [currentPlayer?.id, currentPlayer?.email]);
+  useEffect(() => { void refreshMyEmail(); }, [refreshMyEmail]);
   const initials = myName ? makeInitials(myName) : '?';
 
   const [showModal, setShowModal] = useState(false);
@@ -162,8 +172,13 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
 
   const handleSaveEmail = async (email: string) => {
     const { supabase } = await import('../lib/supabase');
-    await supabase.from('players').update({ email: email.trim().toLowerCase() || null }).eq('name', myName!);
+    const clean = email.trim().toLowerCase();
+    if (clean && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(clean)) { showToast('That email doesn\'t look right'); return; }
+    const { error } = await supabase.from('players').update({ email: clean || null }).eq('name', myName!);
+    if (error) { showToast('Could not save your email. Please try again.'); return; }
+    await refreshMyEmail();
     setEditingEmail(false);
+    showToast(clean ? 'Email saved' : 'Email removed');
   };
 
   const handleSaveEmoji = async (emoji: string) => {
@@ -493,7 +508,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                     </div>
                   ) : (
                     <button
-                      onClick={() => { setEmailDraft(currentPlayer.email ?? ''); setEditingEmail(true); }}
+                      onClick={() => { setEmailDraft(myEmail ?? ''); setEditingEmail(true); }}
                       style={{
                         background: 'none', border: 'none', cursor: 'pointer',
                         display: 'flex', alignItems: 'center', gap: 6, padding: 0,
@@ -501,10 +516,10 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
                     >
                       <Mail size={13} color="#94a3b8" />
                       <span style={{
-                        fontSize: 12, color: currentPlayer.email ? '#94a3b8' : '#475569',
+                        fontSize: 12, color: myEmail ? '#94a3b8' : '#475569',
                         textDecoration: 'underline', textDecorationStyle: 'dotted',
                       }}>
-                        {currentPlayer.email ?? 'Add email address'}
+                        {myEmail ?? 'Add email address'}
                       </span>
                     </button>
                   )}
