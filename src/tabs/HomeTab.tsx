@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, UserPlus, X, CheckCircle, Clock, AlertCircle, Lock, Share2, CalendarDays } from 'lucide-react';
+import { ChevronRight, UserPlus, X, CheckCircle, Clock, AlertCircle, Lock, Share2, CalendarDays, ShieldCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { getCutoffInfo, isVotingClosed, isSessionEndPassed, fetchServerTimeOffset, isDayVotingOpen, getPlayDay, getSessionLabel, getClubTimeZone, defaultSessionHours } from '../lib/cutoff';
@@ -17,6 +17,7 @@ import PlayerAvatar from '../components/PlayerAvatar';
 import EmptyState from '../components/EmptyState';
 import PlayDaysConfig from '../components/admin/PlayDaysConfig';
 import BalanceCard from '../components/home/BalanceCard';
+import { homeAdmins } from '../lib/homeAdmins';
 import { getUpcomingSessionDate, sortPlayDaysByUpcoming, sortExtraSessionsByDate, formatDate, getUpcomingSessionWeekKey, makeInitials, parseCourtSplit, courtSplitCourtHours } from '../lib/constants';
 import { useWaitlist } from '../hooks/useWaitlist';
 import { usePlayerLedger } from '../hooks/usePlayerLedger';
@@ -130,7 +131,8 @@ function SessionCard({ day }: { day: Day }) {
   const votingClosed = isVotingClosed(day);
   const dayVotingOpen = isDayVotingOpen(day);
 
-  const autoCancel = cutoffPassed && goingPlayers.length < 3;
+  // Under one court's worth of players nobody gets a court, so it's off.
+  const autoCancel = cutoffPassed && goingPlayers.length < BASE_PER_COURT;
   const sessionEnded = isSessionEndPassed(day);
   // Use the roll-forward week key so RSVPs, guests, and displayed date all
   // point to NEXT week's session immediately after this week's session ends.
@@ -681,7 +683,7 @@ function SessionCard({ day }: { day: Day }) {
       {/* Cancelled notice */}
       {(isCancelled || autoCancel) && (
         <div className="bg-red-900/20 border border-red-700/30 rounded-lg px-3 py-2 mb-3 text-xs text-red-400">
-          {isCancelled ? 'Session cancelled by admin' : 'Session auto-cancelled (fewer than 3 players said they were coming)'}
+          {isCancelled ? 'Session cancelled by admin' : `Session auto-cancelled (fewer than ${BASE_PER_COURT} players said they were coming)`}
         </div>
       )}
 
@@ -1316,8 +1318,15 @@ function SessionCard({ day }: { day: Day }) {
 export default function HomeTab() {
   const {
     myName, setShowNamePicker, setActiveTab,
-    extraSessions, isLoggedIn, currentUser, playDays: savedPlayDays, settings,
+    extraSessions, isLoggedIn, currentUser, playDays: savedPlayDays, settings, adminNames,
   } = useApp();
+  // Who runs this group, in one quiet line (names come from admin_players).
+  const shownAdmins = homeAdmins(adminNames, settings);
+  const otherAdmins = shownAdmins.filter(n => n !== myName);
+  const adminLine = !isLoggedIn ? null
+    : currentUser?.role === 'admin'
+      ? (otherAdmins.length ? `You're an admin, with ${otherAdmins.join(', ')}` : "You're the admin of this group")
+      : (shownAdmins.length ? `Admin${shownAdmins.length === 1 ? '' : 's'}: ${shownAdmins.join(', ')}` : null);
   // A new group shows a setup card until its admin saves the play days.
   const scheduleReady = hasSavedPlayDays(settings);
   // Nearest session first, so the default tab is the next one coming up.
@@ -1370,6 +1379,12 @@ export default function HomeTab() {
       ))}
 
       <BalanceCard />
+      {adminLine && (
+        <div className="flex items-center gap-1.5 text-xs text-slate-400 -mt-1 mb-3 px-1">
+          <ShieldCheck size={13} className="text-violet-400 flex-shrink-0" aria-hidden="true" />
+          <span className="truncate">{adminLine}</span>
+        </div>
+      )}
 
 {/* Row 1: Regular day tabs */}
 <div className={`${scheduleReady ? 'flex' : 'hidden'} gap-2 mb-2 ${playDays.length > 3 ? 'overflow-x-auto no-scrollbar' : ''}`}>

@@ -56,7 +56,7 @@ export default function InviteCard({ compact = false, onAddPlayers }: { compact?
           <Share2 size={16} /> Share invite
         </button>
         {onAddPlayers && (
-          <button onClick={onAddPlayers} className="flex items-center gap-2 rounded-xl bg-white/10 px-3 text-sm font-semibold"><UserPlus size={14} /> Add players</button>
+          <button onClick={onAddPlayers} className="flex items-center gap-2 rounded-xl bg-white/10 px-3 text-sm font-semibold"><UserPlus size={14} /> Add manually</button>
         )}
         {pinVerified && !compact && (
           <button onClick={renew} className="flex items-center gap-2 rounded-xl bg-white/10 px-3 text-sm"><RefreshCw size={14} /> New link</button>
