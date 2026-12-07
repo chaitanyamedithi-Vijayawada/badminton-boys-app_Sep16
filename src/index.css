@@ -828,3 +828,15 @@ body.theme-floodlight .fl-tab-in { animation: flTabIn 0.22s ease both; }
 /* Horizontal tab rows that scroll without a visible bar (Home play-day tabs). */
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Home setup checklist (SetupGuide): card slides in, the next step pulses,
+   a finished step pops its tick. Off for people who prefer less motion. */
+@keyframes setup-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes setup-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.55); } 50% { box-shadow: 0 0 0 7px rgba(249, 115, 22, 0); } }
+@keyframes setup-tick { 0% { transform: scale(0.4); } 70% { transform: scale(1.15); } 100% { transform: scale(1); } }
+.setup-guide-in { animation: setup-in 0.45s ease-out both; }
+.setup-pulse { animation: setup-pulse 1.8s ease-in-out infinite; }
+.setup-tick { animation: setup-tick 0.35s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .setup-guide-in, .setup-pulse, .setup-tick { animation: none; }
+}

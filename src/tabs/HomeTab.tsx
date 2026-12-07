@@ -17,6 +17,7 @@ import PlayerAvatar from '../components/PlayerAvatar';
 import EmptyState from '../components/EmptyState';
 import PlayDaysConfig from '../components/admin/PlayDaysConfig';
 import BalanceCard from '../components/home/BalanceCard';
+import SetupGuide from '../components/home/SetupGuide';
 import { homeAdmins } from '../lib/homeAdmins';
 import { getUpcomingSessionDate, sortPlayDaysByUpcoming, sortExtraSessionsByDate, formatDate, getUpcomingSessionWeekKey, makeInitials, parseCourtSplit, courtSplitCourtHours } from '../lib/constants';
 import { useWaitlist } from '../hooks/useWaitlist';
@@ -1354,7 +1355,8 @@ export default function HomeTab() {
       <BroadcastBanner />
       <QuickSignInOffer />
       <PushNudge />
-      {isLoggedIn && <InviteCard compact onAddPlayers={isAdmin ? () => setActiveTab('players') : undefined} />}
+      {isLoggedIn && isAdmin && <SetupGuide onOpenAdmin={() => setActiveTab('admin')} />}
+      {isLoggedIn && <div id="invite-card" className="scroll-mt-24"><InviteCard compact onAddPlayers={isAdmin ? () => setActiveTab('players') : undefined} /></div>}
 
       {!myName && (
         <button
@@ -1367,7 +1369,7 @@ export default function HomeTab() {
         </button>
       )}
 
-      {!scheduleReady && (isAdmin ? <PlayDaysConfig setup /> : (
+      {!scheduleReady && (isAdmin ? <div id="setup-playdays" className="scroll-mt-24"><PlayDaysConfig setup /></div> : (
         <div className="neon-card !rounded-2xl mb-3">
           <EmptyState
             icon={CalendarDays}
