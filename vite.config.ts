@@ -46,7 +46,7 @@ export default defineConfig({
         clientsClaim: true,
         navigateFallback: '/index.html',
         // Static pages that must load as themselves, not as the app.
-        navigateFallbackDenylist: [/^\/(privacy|terms)\.html$/, /^\/\.well-known\//],
+        navigateFallbackDenylist: [/^\/(privacy|terms|delete-account)(\.html)?$/, /^\/\.well-known\//],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,woff,ttf,jpg,mp4,webm}'],
         // splash video must be cached so it plays instantly offline
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,

@@ -61,5 +61,11 @@
       "destination": "/icon-512.png",
       "permanent": true
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/delete-account",
+      "destination": "/delete-account.html"
+    }
   ]
 }
