@@ -16,7 +16,7 @@ import { sessionEndAt, sessionDateForWeek, sessionDateStringForWeek, formatTimeR
 import { computeSessionCost, computePerPerson, computeFinalizeCharges, computeAdjustedCharges } from '../lib/sessionMath';
 import { readPaymentConfig, applyPaymentRules, splitEqually } from '../lib/payments';
 import { notifySessionComplete, sendSessionEmail, registerPlayerForNotifications } from '../lib/notifications';
-import { computeWaitlist, type Attendee } from '../lib/waitlist';
+import { computeWaitlist, BASE_PER_COURT, type Attendee } from '../lib/waitlist';
 import { readAlertPrefs } from '../lib/alertPrefs';
 import { loadEmailMap, loadEmailMapByName } from '../lib/emails';
 import type {
@@ -753,7 +753,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const courts = courtData[day] ?? [];
     const goingAll = Object.entries(rsvps).filter(([, s]) => s === 'going').map(([n]) => n);
 
-    if (goingAll.length < 3) return;
+    if (goingAll.length < BASE_PER_COURT) return; // no court opens below this
 
     // Waitlist-aware finalization: only accepted players/guests are charged.
     // Compute accepted vs waitlisted using voted_at ordering — this mirrors

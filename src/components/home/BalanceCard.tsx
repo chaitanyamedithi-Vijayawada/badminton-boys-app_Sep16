@@ -16,7 +16,11 @@ export default function BalanceCard() {
   const balance = me.balance ?? 0;
   const owed = Math.max(0, -balance);
   const low = perSession ? owed > 0.005 : isLowBalance(me, lowBalanceRule(settings));
-  const pending = playerTransfers.some(t => t.player_name === myName && t.status === 'pending');
+  // An "I paid" still waiting for the organiser (not in the balance yet).
+  const pendingAmount = playerTransfers
+    .filter(t => t.player_name === myName && t.status === 'pending')
+    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const pending = pendingAmount > 0.005;
   const amount = formatMoney(perSession ? owed : balance, payCfg.currency);
   const label = perSession ? (owed > 0.005 ? 'You owe' : 'All paid up') : 'Your balance';
   const action = pending ? null : low ? (perSession ? 'Pay now' : 'Top up') : 'Wallet';
@@ -32,7 +36,7 @@ export default function BalanceCard() {
         <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">{label}</span>
         {pending ? (
           <span className="flex items-center gap-1 text-xs font-semibold text-amber-400">
-            <Clock size={12} aria-hidden="true" /> Payment pending
+            <Clock size={12} aria-hidden="true" /> {formatMoney(pendingAmount, payCfg.currency)} pending
           </span>
         ) : (
           <span className={`flex items-center gap-0.5 text-xs font-semibold ${low ? 'text-violet-300' : 'text-slate-400'}`}>

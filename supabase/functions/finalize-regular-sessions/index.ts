@@ -148,7 +148,9 @@ async function processDay(supabase: ClubClient, pd: PlayDay, settings: Record<st
     .eq('week', week).eq('day', day).eq('status', 'going');
   const going = rsvpRows ?? [];
   const goingAll: string[] = going.map((r: { player_name: string }) => r.player_name);
-  if (goingAll.length < 3) return { day, skipped: 'under_3', going: goingAll.length };
+  // Same rule as the app (BASE_PER_COURT in src/lib/waitlist.ts): below 4
+  // going no court opens, so the session is off and nobody is charged.
+  if (goingAll.length < 4) return { day, skipped: 'under_min', going: goingAll.length };
 
   const votedAtMap: Record<string, string> = {};
   const hoursMap: Record<string, number> = {};

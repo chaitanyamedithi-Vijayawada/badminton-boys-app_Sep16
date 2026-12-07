@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { DollarSign, Send, AlertCircle, Lock, Unlock, CalendarPlus, ShieldCheck, X, CheckCircle, Delete, Pencil, ChevronDown, ChevronRight, ScanFace } from 'lucide-react';
+import { BASE_PER_COURT } from '../lib/waitlist';
 import { hiddenAdmins, HIDDEN_ADMINS_KEY } from '../lib/homeAdmins';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
@@ -916,8 +917,9 @@ function finalizeCandidatesFor(playDays: { id: Day }[], completedSessions: { day
   return finalizeCandidates;
 }
 
-// Matches the `under_3` guard in supabase/functions/finalize-regular-sessions.
-const MIN_PLAYERS_TO_FINALIZE = 3;
+// Matches the `under_min` guard in supabase/functions/finalize-regular-sessions:
+// below one court's worth of players no court opens, so nothing is played.
+const MIN_PLAYERS_TO_FINALIZE = BASE_PER_COURT;
 
 export default function AdminTab() {
   const { myName, settings, adminNames, showToast, loadSettings, loadPlayers, loadPendingPayments, loadPlayerTransfers, pendingPayments, playerTransfers, pinVerified, changeAdminPin, completedSessions, completeSession, completeExtraSession, extraSessions, players, logout, handleSendSessionEmails, handleSendExtraSessionEmails, playDays } = useApp();
@@ -1084,7 +1086,7 @@ export default function AdminTab() {
   // ── Things that need an admin now ─────────────────────────────────
   // Shown above the sections so they are never hidden behind a tap.
   // Same rule as the finalize-regular-sessions job: a session with fewer than
-  // 3 players going is not played or charged, so it is never offered here.
+  // 4 players (one court) going is not played or charged, so it is never offered here.
   // That also keeps a new group from being asked about sessions from before
   // it existed or before its play days were saved.
   const readyToFinalize = finalizeCandidates.filter(c => (goingCounts[`${c.week}|${c.day}`] ?? 0) >= MIN_PLAYERS_TO_FINALIZE);
