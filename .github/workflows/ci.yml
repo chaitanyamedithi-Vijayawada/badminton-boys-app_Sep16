@@ -36,6 +36,9 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
+      - name: Edge functions compile
+        run: npm run check:functions
+
       - name: Unit tests
         run: npm test
 

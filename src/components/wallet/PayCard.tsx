@@ -80,14 +80,11 @@ export default function PayCard({ onShowHistory }: { onShowHistory?: () => void 
         <div className={`neon-card !rounded-2xl mb-3`}>
           {/* Balance first, big, with the two things people come here for under it. */}
           <div className="text-xs text-slate-400 mb-0.5">
-            {perSession ? (owed > 0.005 ? 'You owe' : 'All paid up') : 'My balance'}
+            {perSession ? (owed > 0.005 ? 'You owe' : myBalance > 0.005 ? 'Credit' : 'All paid up') : 'My balance'}
           </div>
           <div className={`text-4xl font-bold tabular-nums tracking-tight ${isLow ? 'text-red-400' : 'text-emerald-400'}`}>
-            {perSession ? money(owed) : money(myBalance)}
+            {perSession && myBalance <= 0.005 ? money(owed) : money(myBalance)}
           </div>
-          {perSession && myBalance > 0.005 && (
-            <div className="text-[11px] text-emerald-400/80">{money(myBalance)} credit</div>
-          )}
           {isLow && (
             <div className="text-xs text-red-400 mt-1 flex items-center gap-1.5">
               <AlertCircle size={12} className="flex-shrink-0" />
