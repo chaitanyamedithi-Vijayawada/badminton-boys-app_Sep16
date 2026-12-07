@@ -127,7 +127,7 @@ function AppInner() {
               Wide screens (lg, 1024px+): the bar becomes a side menu on the
               left (see .bottom-nav in index.css) and this column sits beside it. */}
           <div className="app-main flex flex-col flex-1 min-h-0 min-w-0">
-            <Header showAdmins={activeTab === 'sessions' || activeTab === 'match'} />
+            <Header showAdmins={activeTab === 'match'} />
             <DemoBanner />
             <PullToRefresh onRefresh={refreshTab}>
               <div className="app-content">
