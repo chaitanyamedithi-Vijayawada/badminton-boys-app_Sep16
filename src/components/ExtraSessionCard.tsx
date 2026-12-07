@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { X, Clock, AlertCircle, UserPlus, Lock, Unlock, CheckCircle } from 'lucide-react';
+import { X, Clock, AlertCircle, UserPlus, Lock, Unlock, CheckCircle, XCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
 import { makeInitials } from '../lib/constants';
@@ -243,7 +243,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
       {isLocked && !session.cancelled && (
         <div className="bg-amber-900/20 border border-amber-700/30 rounded-lg px-3 py-2 mb-3 text-xs flex items-center gap-1.5 text-amber-400">
           <Lock size={12} className="flex-shrink-0" />
-          <span>Voting locked by admin — attendance is final</span>
+          <span>Voting locked</span>
         </div>
       )}
 
@@ -390,14 +390,15 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
             <div className="mb-3">
               <div className="flex items-center gap-2 text-sm font-bold text-emerald-300 bg-emerald-400/10 border border-emerald-400/30 rounded-xl px-4 py-3">
                 <CheckCircle size={16} className="flex-shrink-0" />
-                <span>You're in for this session</span>
+                <span>You're in</span>
               </div>
               {!cutoffPassed && (
                 <button
                   onClick={() => handleRsvp('skip')}
-                  className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-red-500/60 text-red-400 bg-red-500/5 hover:bg-red-500/15 transition-colors"
+                  className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-slate-500/60 text-slate-100 bg-slate-700/40 hover:bg-slate-700/70 active:scale-[0.98] transition flex items-center justify-center gap-2 shadow-sm"
                 >
-                  Can't make it anymore
+                  <XCircle size={15} className="text-red-400" />
+                  Not joining
                 </button>
               )}
             </div>
