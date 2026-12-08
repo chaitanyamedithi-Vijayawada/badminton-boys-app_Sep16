@@ -15,14 +15,16 @@ export default function BalanceCard() {
   const perSession = payCfg.mode === 'per_session';
   const balance = me.balance ?? 0;
   const owed = Math.max(0, -balance);
+  // Per-session groups show what you owe, but money left over is a credit.
+  const credit = perSession && balance > 0.005;
   const low = perSession ? owed > 0.005 : isLowBalance(me, lowBalanceRule(settings));
   // An "I paid" still waiting for the organiser (not in the balance yet).
   const pendingAmount = playerTransfers
     .filter(t => t.player_name === myName && t.status === 'pending')
     .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const pending = pendingAmount > 0.005;
-  const amount = formatMoney(perSession ? owed : balance, payCfg.currency);
-  const label = perSession ? (owed > 0.005 ? 'You owe' : 'All paid up') : 'Your balance';
+  const amount = formatMoney(perSession && !credit ? owed : balance, payCfg.currency);
+  const label = perSession ? (owed > 0.005 ? 'You owe' : credit ? 'Credit' : 'All paid up') : 'Your balance';
   const action = pending ? null : low ? (perSession ? 'Pay now' : 'Top up') : 'Wallet';
 
   return (
