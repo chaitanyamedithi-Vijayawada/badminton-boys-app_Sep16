@@ -105,7 +105,7 @@ function computeFinalizeCharges(input: {
 // ── Waitlist (verbatim from src/lib/waitlist.ts) ──────────────────────────────
 const MAX_COURTS = 4, BASE_PER_COURT = 4, EXTRA_PER_COURT = 1;
 const capacityFor = (c: number) => c * (BASE_PER_COURT + EXTRA_PER_COURT);
-const courtsOpenFor = (total: number) => Math.min(Math.max(0, Math.floor(total / BASE_PER_COURT)), MAX_COURTS);
+const courtsOpenFor = (total: number) => Math.min(Math.max(1, Math.floor(total / BASE_PER_COURT)), MAX_COURTS);
 interface Attendee { name: string; isGuest: boolean; broughtBy?: string; votedAt: string; }
 function computeWaitlist(attendees: Attendee[]) {
   const ordered = [...attendees].sort((a, b) => {

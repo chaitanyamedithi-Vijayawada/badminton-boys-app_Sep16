@@ -154,7 +154,7 @@ export default function Header({ showAdmins = false }: { showAdmins?: boolean })
     { id: 'tournament', label: 'Cup',         icon: '' },
     { id: 'fees',       label: 'Wallet',      icon: '' },
     { id: 'players',    label: 'Players',     icon: '' },
-    { id: 'history',    label: 'History',     icon: '' },
+    { id: 'history',    label: 'Session History', icon: '' },
     { id: 'exercises',  label: 'Stretch',     icon: '' },
     { id: 'admin',      label: 'Admin',       icon: '' },
   ];

@@ -4,8 +4,10 @@
 //
 // Rule:
 //   - The venue caps at 4 courts.
-//   - A court opens at every 4th voter (voter #4 opens court 1, #8 opens
-//     court 2, #12 opens court 3, #16 opens court 4).
+//   - Court 1 is open from the start, so the first players are in straight
+//     away. Another court opens at every 4th voter after that (#8 opens
+//     court 2, #12 court 3, #16 court 4). The session still only goes ahead
+//     with at least 4 players (auto-cancel / finalize rule).
 //   - Each open court accepts up to 5 attendees (4 base + 1 rotation extra).
 //     So capacity is: courts × 5, up to a max of 20 accepted attendees.
 //   - Attendees are considered in the order they voted (earliest voted_at wins).
@@ -27,10 +29,10 @@ export function capacityFor(courts: number): number {
 }
 
 // How many courts open at a given total-voter count.
-// One court per every 4 voters, capped at MAX_COURTS.
+// Court 1 always, then one court per every 4 voters, capped at MAX_COURTS.
 export function courtsOpenFor(totalVoters: number): number {
   const courts = Math.floor(totalVoters / BASE_PER_COURT);
-  return Math.min(Math.max(0, courts), MAX_COURTS);
+  return Math.min(Math.max(1, courts), MAX_COURTS);
 }
 
 export interface Attendee {

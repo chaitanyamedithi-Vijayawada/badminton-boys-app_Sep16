@@ -1,5 +1,6 @@
 import { supabase, DEMO_MODE } from './supabase';
 import { fetchAllRows } from './fetchAll';
+import { getClubId } from './clubScope';
 
 export interface BalanceRow {
   balance: number;
@@ -62,5 +63,17 @@ export async function loadBalanceMap(): Promise<Record<string, number>> {
   const { map } = await loadPlayerBalances();
   const out: Record<string, number> = {};
   Object.entries(map).forEach(([id, b]) => { out[id] = b.balance; });
+  // Members read only their own ledger rows. Where the group turned on
+  // "Show balances to everyone" (settings.show_balances), member_balances()
+  // returns every member's total; otherwise it returns nothing.
+  const club = getClubId();
+  if (!DEMO_MODE && club) {
+    const { data, error } = await supabase.rpc('member_balances', { p_club: club });
+    if (!error && Array.isArray(data)) {
+      (data as { player_id: string; balance: number }[]).forEach(r => {
+        if (!(r.player_id in out)) out[r.player_id] = Number(r.balance) || 0;
+      });
+    }
+  }
   return out;
 }

@@ -187,6 +187,12 @@ export function getCutoffInfo(day: Day): { passed: boolean; label: string; deadl
   return { passed, label, deadline };
 }
 
+/** When players can no longer RSVP: 24 h before the session (server rule). */
+export function getRsvpClosesDeadline(day: Day): string {
+  const start = sessionStartAt(getCurrentSessionDate(day), getPlayDay(day));
+  return formatDeadline(new Date(start.getTime() - 24 * 60 * 60 * 1000));
+}
+
 export function getCutoffLabel(day: Day): string {
   return getCutoffInfo(day).label;
 }

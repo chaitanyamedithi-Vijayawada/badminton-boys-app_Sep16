@@ -6,8 +6,8 @@ import { createPortal } from 'react-dom';
 import { ChevronRight, UserPlus, X, CheckCircle, Clock, AlertCircle, Lock, Share2, CalendarDays, ShieldCheck, XCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../lib/supabase';
-import { getCutoffInfo, isVotingClosed, isSessionEndPassed, fetchServerTimeOffset, isDayVotingOpen, getPlayDay, getSessionLabel, getClubTimeZone, defaultSessionHours } from '../lib/cutoff';
-import { formatTimeRange, votingOpensDayShort, dayLabel, WEEKDAYS, weekdayIndex, sessionDateStringForWeek, hasSavedPlayDays } from '../lib/schedule';
+import { getCutoffInfo, getRsvpClosesDeadline, isVotingClosed, isSessionEndPassed, fetchServerTimeOffset, isDayVotingOpen, getPlayDay, getSessionLabel, getClubTimeZone, defaultSessionHours } from '../lib/cutoff';
+import { formatTimeRange, votingOpensDayShort, dayLabel, WEEKDAYS, weekdayIndex, sessionDateStringForWeek, hasSavedPlayDays, ymd } from '../lib/schedule';
 import SessionRecapSheet from '../components/history/SessionRecapSheet';
 import { buildSessionRecap, longDateLabel, recapHistoryFromCompleted, type SessionRecap } from '../lib/sessionRecap';
 import type { Day, RsvpStatus, GuestLevel } from '../types';
@@ -88,7 +88,7 @@ function SessionCard({ day }: { day: Day }) {
   const notComingPlayers = Object.entries(rsvps).filter(([, s]) => s === 'skip').map(([n]) => n);
   const goingCount = goingPlayers.length + guests.length;
 
-  // Waitlist system — courts open at every 4th voter, each court accepts 5
+  // Waitlist system — court 1 is open from the start, another opens at every 4th voter, each court accepts 5
   // (4 base + 1 extra), max 4 courts total. Everyone beyond capacity waits.
   const waitlist = useWaitlist(day);
   const acceptedCount = waitlist.accepted.length;
@@ -96,6 +96,13 @@ function SessionCard({ day }: { day: Day }) {
   const autoCapacity = waitlist.capacity;
   // Spots follow the courts open now (accepted players only), not the venue maximum.
   const courtCapacity = autoCapacity > 0 ? autoCapacity : acceptedCount;
+  // Every open spot taken: a new "I'm coming" lands on the waitlist unless it
+  // is the vote that opens the next court. Say so on the button.
+  const sessionFull = autoCapacity > 0 && acceptedCount >= autoCapacity;
+  const joinAs = waitlist.totalVoters + 1;
+  const joinWaitlisted = sessionFull && joinAs > capacityFor(courtsOpenFor(joinAs));
+  const nextCourt = courtsOpenFor(joinAs) + 1;
+  const moreToOpen = nextCourt <= MAX_COURTS ? nextCourt * BASE_PER_COURT - joinAs : 0;
   const myStatus = myName ? rsvps[myName] : undefined;
   // Derived state for the current player: are they in, waiting, or out?
   const myWaitState: 'accepted' | 'waitlisted' | 'none' = myName
@@ -234,7 +241,7 @@ function SessionCard({ day }: { day: Day }) {
 
   const handleRsvp = useCallback(async (status: RsvpStatus) => {
     if (!myName) { showToast('Please select your name first'); return; }
-    if (cutoffPassed && status === 'skip') { showToast('Cannot cancel after cutoff'); return; }
+    if (cutoffPassed && status === 'skip') { showToast('The cancel-by time has passed'); return; }
     // The server enforces the same rules (rsvps_enforce_window); checking here
     // gives a clear message on a screen that was left open.
     if (!isAdmin && (isVotingClosed(day) || votingLocked)) {
@@ -394,7 +401,7 @@ function SessionCard({ day }: { day: Day }) {
   }, [myName, guestHost, guestName, guestLevel, guestData, day, targetDayRsvps, setGuestData, loadRSVPs, showToast, verifyAdminPin]);
   const handleRemoveGuest = useCallback(async (index: number) => {
     if (!myName) return;
-    if (cutoffPassed) { showToast('Cannot remove guests after cutoff'); return; }
+    if (cutoffPassed) { showToast('Guests can’t be removed after the cancel-by time'); return; }
     const updated = myGuests.filter((_, i) => i !== index);
     const week = getUpcomingSessionWeekKey(day);
 
@@ -504,7 +511,9 @@ function SessionCard({ day }: { day: Day }) {
     ? 'Locked'
     : cutoffPassed
     ? 'Upcoming'
-    : 'Open';
+    : sessionFull
+    ? 'Full · waitlist open'
+    : 'Booking open';
 
   // -------------------------------------------------------------------------
   // Render
@@ -801,7 +810,10 @@ function SessionCard({ day }: { day: Day }) {
                     onClick={() => handleRsvp('going')}
                     className="w-full py-3.5 rounded-xl btn-gradient text-white text-base font-bold shadow-lg shadow-[#7c5cff]/25 active:scale-[0.98] transition-transform"
                   >
-                    {myStatus === 'skip' ? "Actually, I'm coming" : "I'm coming"}
+                    {joinWaitlisted
+                      ? `Join waitlist${moreToOpen > 0 ? ` · ${moreToOpen} more opens Court ${nextCourt}` : ''}`
+                      : `${myStatus === 'skip' ? "Actually, I'm coming" : "I'm coming"}${
+                          sessionFull && courtsOpenFor(joinAs) > autoCourtsOpen ? ` · opens Court ${courtsOpenFor(joinAs)}` : ''}`}
                   </button>
                   {!cutoffPassed && myStatus !== 'skip' && (
                     <button
@@ -816,7 +828,7 @@ function SessionCard({ day }: { day: Day }) {
               {cutoffPassed && myStatus !== 'going' && (
                 <div className="flex items-start gap-1.5 mb-3 text-xs text-amber-400/80">
                   <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />
-                  <span>You can still join, but you cannot cancel after cutoff.</span>
+                  <span>You can still join, but the cancel-by time has passed.</span>
                 </div>
               )}
             </>
@@ -825,7 +837,9 @@ function SessionCard({ day }: { day: Day }) {
       )}
       {/* Cancel-by: one quiet line under the answer buttons. */}
       {!isCancelled && !autoCancel && !alreadyCompleted && !cutoffPassed && dayVotingOpen && (
-        <div className="text-xs text-slate-400 text-center -mt-1 mb-3">{cutoffLabel}</div>
+        <div className="text-xs text-slate-400 text-center -mt-1 mb-3">
+          {!votingClosed && <>RSVP closes {getRsvpClosesDeadline(day)} · </>}{cutoffLabel}
+        </div>
       )}
       </div>
 
@@ -846,10 +860,12 @@ function SessionCard({ day }: { day: Day }) {
         <div className="flex justify-between text-xs text-slate-400 mb-5">
           {/* Accepted players only; anyone beyond capacity is shown as waiting. */}
           <span>
-            {acceptedCount} confirmed
+            {autoCourtsOpen > 0 ? `${acceptedCount} of ${courtCapacity} spots filled` : `${acceptedCount} confirmed`}
             {waitlist.waitlisted.length > 0 && <span className="text-amber-400"> · {waitlist.waitlisted.length} waiting</span>}
           </span>
-          <span>{autoCourtsOpen > 0 ? `${autoCourtsOpen} court${autoCourtsOpen === 1 ? '' : 's'} · ${courtCapacity} spots` : `${BASE_PER_COURT} needed for a court`}</span>
+          <span>{waitlist.totalVoters < BASE_PER_COURT
+            ? `${BASE_PER_COURT - waitlist.totalVoters} more needed to play`
+            : `${autoCourtsOpen} court${autoCourtsOpen === 1 ? '' : 's'}`}</span>
         </div>
         <div className="progress-bar-wrap" style={{ position: 'relative', overflow: 'visible' }}>
           <div
@@ -1007,7 +1023,7 @@ function SessionCard({ day }: { day: Day }) {
               <div className="text-xs font-medium text-slate-500 mb-2 flex items-center justify-between">
                 <span>Accepted ({acceptedAttendees.length}/{autoCapacity})</span>
                 <span className="text-[10px] text-violet-400/70">
-                  {autoCourtsOpen} court{autoCourtsOpen !== 1 ? 's' : ''} open
+                  {autoCourtsOpen} court{autoCourtsOpen !== 1 ? 's' : ''} in use
                 </span>
               </div>
               <div className="flex flex-col gap-1.5 mb-3">
@@ -1099,7 +1115,7 @@ function SessionCard({ day }: { day: Day }) {
 
           {/* Waitlist section — attendees beyond the current court capacity.
               They keep their spot in line; if someone accepted drops or a new
-              court opens (voter #4/8/12/16), the top of the waitlist promotes
+              court opens (voter #8/12/16), the top of the waitlist promotes
               up automatically. */}
           {waitlistedAttendees.length > 0 && (
             <div className="mt-1 mb-3">
@@ -1306,7 +1322,7 @@ function SessionCard({ day }: { day: Day }) {
 // ---------------------------------------------------------------------------
 export default function HomeTab() {
   const {
-    myName, setShowNamePicker, setActiveTab,
+    myName, setActiveTab,
     extraSessions, isLoggedIn, currentUser, playDays: savedPlayDays, settings, adminNames,
   } = useApp();
   // Who runs this group, in one quiet line (names come from admin_players).
@@ -1348,16 +1364,6 @@ export default function HomeTab() {
       {isLoggedIn && isAdmin && <SetupGuide onOpenAdmin={() => setActiveTab('admin')} />}
       {isLoggedIn && <div id="invite-card" className="scroll-mt-24"><InviteCard compact onAddPlayers={isAdmin ? () => setActiveTab('players') : undefined} /></div>}
 
-      {!myName && (
-        <button
-          onClick={() => setShowNamePicker(true)}
-          className="w-full bg-violet-400/5 backdrop-blur-md border border-violet-400/20 hover:border-violet-400/50 transition-all rounded-2xl px-4 py-3 mb-3 flex items-center justify-between shadow-lg shadow-black/40"
-          style={{ animation: 'heartbeat 1.6s ease-in-out infinite', transformOrigin: 'center' }}
-        >
-          <span className="text-sm text-violet-400 font-medium">Get started -- who are you?</span>
-          <ChevronRight size={16} className="text-violet-400" />
-        </button>
-      )}
 
       {!scheduleReady && (isAdmin ? <div id="setup-playdays" className="scroll-mt-24"><PlayDaysConfig setup /></div> : (
         <div className="neon-card !rounded-2xl mb-3">
@@ -1378,50 +1384,57 @@ export default function HomeTab() {
         </div>
       )}
 
-{/* Row 1: Regular day tabs */}
-<div className={`${scheduleReady ? 'flex' : 'hidden'} gap-2 mb-2 ${playDays.length > 3 ? 'overflow-x-auto no-scrollbar' : ''}`}>
-        {playDays.map(p => p.id).map(d => (
-          <button
-            key={d}
-            onClick={() => { setActiveDay(d); setActiveExtraSession(null); }}
-            className={`flex-1 ${playDays.length > 3 ? 'min-w-[30%] shrink-0' : ''} py-2 px-1 rounded-xl text-sm font-semibold border transition-all whitespace-nowrap ${
-              activeDay === d && activeExtraSession === null
-                ? 'btn-gradient border-transparent text-white shadow-lg shadow-[#7c5cff]/20'
-                : 'bg-white/[0.05] border-violet-400/20 text-slate-400 hover:border-violet-400/40'
-            }`}
-          >
-            {(() => {
+      {/* Session tabs: play days and extra sessions together, in date order. */}
+      {(() => {
+        const tabs = [
+          ...(scheduleReady ? playDays.map(p => ({
+            key: `${ymd(getUpcomingSessionDate(p.id))} ${(p.start ?? '').padStart(5, '0')}`, day: p.id as Day, extra: null as null | typeof activeExtraSessions[number],
+          })) : []),
+          ...activeExtraSessions.map(x => ({
+            key: `${x.session_date} ${x.start_time.slice(0, 5).padStart(5, '0')}`, day: null as Day | null, extra: x,
+          })),
+        ].sort((a, b) => a.key.localeCompare(b.key));
+        if (!tabs.length) return <div className="mb-4" />;
+        const crowded = tabs.length > 3;
+        return (
+          <div className={`flex gap-2 mb-4 ${crowded ? 'overflow-x-auto no-scrollbar' : ''}`}>
+            {tabs.map(t => {
+              const size = `flex-1 min-w-0 ${crowded ? 'min-w-[30%] shrink-0' : ''} py-2 px-2 rounded-xl border transition-all text-center leading-tight`;
+              if (t.extra) {
+                const x = t.extra;
+                const on = activeExtraSession === x.id;
+                return (
+                  <button key={`x${x.id}`} onClick={() => setActiveExtraSession(x.id)} className={size}
+                    style={on
+                      ? { background: '#1fb5c4', borderColor: '#1fb5c4', color: '#04191c' }
+                      : { background: 'rgba(31,181,196,0.12)', borderColor: 'rgba(45,212,226,0.55)', color: '#67e8f9' }}
+                  >
+                    <div className="text-sm font-bold truncate">★ {x.title}</div>
+                    <div className="text-[10px] font-semibold opacity-80 mt-0.5">
+                      {new Date(x.session_date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+                    </div>
+                  </button>
+                );
+              }
+              const d = t.day!;
+              const on = activeDay === d && activeExtraSession === null;
               const short = getUpcomingSessionDate(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
               // Full weekday when there's room, short ("Sat") when crowded.
-              const label = playDays.length > 2 ? getSessionLabel(d).replace(/^(\w{3})\w*/, '$1') : getSessionLabel(d);
-              return <>{label} <span className="text-[10px] opacity-70 ml-1">{short}</span></>;
-            })()}
-          </button>
-        ))}
-      </div>
-
-      {/* Row 2: Extra session tabs (only shown when extras exist) */}
-      {activeExtraSessions.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 mb-4">
-          {activeExtraSessions.map(s => (
-            <button
-              key={s.id}
-              onClick={() => setActiveExtraSession(s.id)}
-              className="min-w-0 px-3 py-2 rounded-xl border transition-all text-center leading-tight"
-              style={activeExtraSession === s.id
-                ? { background: '#1fb5c4', borderColor: '#1fb5c4', color: '#04191c' }
-                : { background: 'rgba(31,181,196,0.12)', borderColor: 'rgba(45,212,226,0.55)', color: '#67e8f9' }}
-            >
-              {/* Two lines so it always fits: name, then date. */}
-              <div className="text-sm font-bold truncate">★ {s.title}</div>
-              <div className="text-[11px] font-semibold opacity-80 mt-0.5">
-                {new Date(s.session_date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
-      {activeExtraSessions.length === 0 && <div className="mb-4" />}
+              const label = tabs.length > 2 ? getSessionLabel(d).replace(/^(\w{3})\w*/, '$1') : getSessionLabel(d);
+              return (
+                <button key={d} onClick={() => { setActiveDay(d); setActiveExtraSession(null); }}
+                  className={`${size} ${on
+                    ? 'btn-gradient border-transparent text-white shadow-lg shadow-[#7c5cff]/20'
+                    : 'bg-white/[0.05] border-violet-400/20 text-slate-400 hover:border-violet-400/40'}`}
+                >
+                  <div className="text-sm font-semibold truncate">{label}</div>
+                  <div className="text-[10px] opacity-70 mt-0.5">{short}</div>
+                </button>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {/* Show regular session or extra session */}
       {activeExtraSession === null ? (

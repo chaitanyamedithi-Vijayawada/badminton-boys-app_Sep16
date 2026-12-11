@@ -136,7 +136,7 @@ export default function PlayDaysConfig({ setup = false }: { setup?: boolean } = 
       <p className="text-[11px] text-slate-500 mb-3">
         {setup
           ? 'When does your group play each week? Add each session, then the court price. You can change all of this later in Admin → Play days.'
-          : `The group's weekly sessions. Players RSVP from 4 AM the day after a session until it starts, and can withdraw until the cutoff. Up to ${MAX_SESSIONS_PER_DAY} sessions on the same day.`}
+          : `The group's weekly sessions. Players RSVP from 4 AM the day after a session; RSVP closes 24 hours before it starts, and Going players can drop out until the Cancel by time. Up to ${MAX_SESSIONS_PER_DAY} sessions on the same day.`}
       </p>
 
       <div className="flex flex-col gap-2 mb-3">
@@ -166,7 +166,7 @@ export default function PlayDaysConfig({ setup = false }: { setup?: boolean } = 
               </label>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <label className="text-[11px] text-slate-400">Withdraw cutoff
+              <label className="text-[11px] text-slate-400">Cancel by
                 <select
                   value={r.cutoffDaysBefore}
                   onChange={e => update(r.key, { cutoffDaysBefore: Number(e.target.value) })}
@@ -201,7 +201,7 @@ export default function PlayDaysConfig({ setup = false }: { setup?: boolean } = 
         {zones.map(z => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
       </select>
       <p className="text-[10px] text-slate-500 mb-3">
-        All session times, cutoffs and reminders use this zone. Default {DEFAULT_TIME_ZONE.replace(/_/g, ' ')}.
+        All session times, RSVP and cancel-by times, and reminders use this zone. Default {DEFAULT_TIME_ZONE.replace(/_/g, ' ')}.
       </p>
 
       {setup && (
