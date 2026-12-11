@@ -88,7 +88,7 @@ function SessionCard({ day }: { day: Day }) {
   const notComingPlayers = Object.entries(rsvps).filter(([, s]) => s === 'skip').map(([n]) => n);
   const goingCount = goingPlayers.length + guests.length;
 
-  // Waitlist system — courts open at every 4th voter, each court accepts 5
+  // Waitlist system — court 1 is open from the start, another opens at every 4th voter, each court accepts 5
   // (4 base + 1 extra), max 4 courts total. Everyone beyond capacity waits.
   const waitlist = useWaitlist(day);
   const acceptedCount = waitlist.accepted.length;
@@ -863,7 +863,9 @@ function SessionCard({ day }: { day: Day }) {
             {autoCourtsOpen > 0 ? `${acceptedCount} of ${courtCapacity} spots filled` : `${acceptedCount} confirmed`}
             {waitlist.waitlisted.length > 0 && <span className="text-amber-400"> · {waitlist.waitlisted.length} waiting</span>}
           </span>
-          <span>{autoCourtsOpen > 0 ? `${autoCourtsOpen} court${autoCourtsOpen === 1 ? '' : 's'}` : `${BASE_PER_COURT} needed for a court`}</span>
+          <span>{waitlist.totalVoters < BASE_PER_COURT
+            ? `${BASE_PER_COURT - waitlist.totalVoters} more needed to play`
+            : `${autoCourtsOpen} court${autoCourtsOpen === 1 ? '' : 's'}`}</span>
         </div>
         <div className="progress-bar-wrap" style={{ position: 'relative', overflow: 'visible' }}>
           <div
@@ -1113,7 +1115,7 @@ function SessionCard({ day }: { day: Day }) {
 
           {/* Waitlist section — attendees beyond the current court capacity.
               They keep their spot in line; if someone accepted drops or a new
-              court opens (voter #4/8/12/16), the top of the waitlist promotes
+              court opens (voter #8/12/16), the top of the waitlist promotes
               up automatically. */}
           {waitlistedAttendees.length > 0 && (
             <div className="mt-1 mb-3">

@@ -20,7 +20,7 @@ const BASE_PER_COURT = 4;
 const EXTRA_PER_COURT = 1;
 function capacityFor(courts: number): number { return courts * (BASE_PER_COURT + EXTRA_PER_COURT); }
 function courtsOpenFor(total: number): number {
-  return Math.min(Math.max(0, Math.floor(total / BASE_PER_COURT)), MAX_COURTS);
+  return Math.min(Math.max(1, Math.floor(total / BASE_PER_COURT)), MAX_COURTS);
 }
 interface Attendee { name: string; isGuest: boolean; votedAt: string; }
 function computeWaitlist(attendees: Attendee[]): { accepted: Attendee[]; waitlisted: Attendee[] } {

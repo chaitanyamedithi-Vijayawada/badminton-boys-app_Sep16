@@ -20,6 +20,7 @@ const AURORA_CARD_BG = { background: 'var(--card-bg)', borderColor: 'var(--card-
 export default function PlayersTab() {
   const { players, setPlayers, showToast, verifyAdminPin, settings, loadPlayers,
     handleSettleAndArchive, handleUnarchivePlayer, currentUser, completedSessions } = useApp();
+  const showBalances = settings.show_balances === 'on';
   const isAdmin = currentUser?.role === 'admin';
   const [newName, setNewName] = useState('');
 
@@ -242,6 +243,8 @@ export default function PlayersTab() {
           const pct = attendancePct[p.name];
           const pctColor = pct === undefined ? '' : pct >= 70 ? 'text-emerald-400' : pct >= 40 ? 'text-amber-400' : 'text-red-400';
           const bal = Math.round(p.balance * 100) / 100 || 0;
+          // Admins always see balances; members only where the group has
+          // turned on "Show balances to everyone" (track-only money).
           return (
             <div
               key={p.name}
@@ -294,7 +297,7 @@ export default function PlayersTab() {
                 </button>
 
                 {/* Balance (admins only; members see their own in Wallet) */}
-                {isAdmin && (
+                {(isAdmin || showBalances) && (
                   <span className={`w-[68px] text-right text-xs font-black tabular-nums flex-shrink-0 ${bal < 0 || isLow ? 'text-red-400' : 'text-teal-400'}`}>
                     {bal < 0 ? '−' : ''}${Math.abs(bal).toFixed(2)}
                   </span>

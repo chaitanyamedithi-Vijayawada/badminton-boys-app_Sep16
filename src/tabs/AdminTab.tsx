@@ -12,6 +12,7 @@ import PlayDaysConfig from '../components/admin/PlayDaysConfig';
 import type { Day, Player } from '../types';
 import PlayerAvatar from '../components/PlayerAvatar';
 import LowBalanceReminders from '../components/admin/LowBalanceReminders';
+import BalanceVisibility from '../components/admin/BalanceVisibility';
 import PaymentSettings from '../components/admin/PaymentSettings';
 import CourtHoursAlert from '../components/admin/CourtHoursAlert';
 import FundHolderCard from '../components/admin/FundHolderCard';
@@ -1287,9 +1288,10 @@ export default function AdminTab() {
           <Fold title="Court price" summary={settings.court_rate ? `$${Number(settings.court_rate).toFixed(2)} per court per hour` : 'Not set'}>
             <CourtPriceConfig />
           </Fold>
-          <Fold title="Balance rules" summary="Low-balance reminders, minimum balance to vote">
+          <Fold title="Balance rules" summary="Who sees balances, low-balance reminders, minimum balance to vote">
             <div className="neon-card card-amber mb-4">
               <p className="text-[11px] text-slate-500">Who gets reminded to top up, and who can still vote.</p>
+              <BalanceVisibility />
               <LowBalanceReminders />
               <MinVoteBalanceConfig />
             </div>
