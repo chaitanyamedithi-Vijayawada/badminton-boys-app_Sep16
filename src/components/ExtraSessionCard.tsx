@@ -238,7 +238,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
             ? 'bg-slate-700 text-slate-400'
             : 'bg-amber-900/40 text-amber-400'
         }`}>
-          {session.cancelled ? 'Cancelled' : isLocked ? 'Locked' : cutoffPassed ? 'Cutoff passed' : 'Open'}
+          {session.cancelled ? 'Cancelled' : isLocked ? 'Locked' : cutoffPassed ? 'Cancel-by passed' : 'Booking open'}
         </span>
       </div>
 
@@ -345,8 +345,8 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
           <Clock size={12} className="flex-shrink-0" />
           <span>
             {cutoffPassed
-              ? 'Cutoff passed — you can still join!'
-              : `Cutoff: ${new Date(session.cutoff_time).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${new Date(session.cutoff_time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
+              ? 'Cancel-by passed. You can still join!'
+              : `Cancel by ${new Date(session.cutoff_time).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${new Date(session.cutoff_time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
             }
           </span>
         </div>
@@ -432,7 +432,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
           {cutoffPassed && myStatus !== 'going' && (
             <div className="flex items-start gap-1.5 mb-3 text-xs text-amber-400/80">
               <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />
-              <span>You can still join, but cannot cancel after cutoff.</span>
+              <span>You can still join, but the cancel-by time has passed.</span>
             </div>
           )}
         </>

@@ -7,6 +7,8 @@ export type NavGroupId = 'home' | 'play' | 'wallet' | 'club' | 'history' | 'admi
 export interface NavGroup {
   id: NavGroupId;
   label: string;
+  /** Shorter label for the phone bottom bar, where space is tight. */
+  short?: string;
   tabs: TabId[];
 }
 
@@ -23,7 +25,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { id: 'play',   label: 'Play',   tabs: ['tournament', 'match'] },
   { id: 'wallet', label: 'Wallet', tabs: ['fees'] },
   { id: 'club',    label: 'Players', tabs: ['players'] },
-  { id: 'history', label: 'History', tabs: ['history'] },
+  { id: 'history', label: 'Session History', short: 'History', tabs: ['history'] },
   { id: 'admin',   label: 'Admin',   tabs: ['exercises', 'admin'] },
 ];
 
@@ -34,7 +36,7 @@ export const SUB_TAB_LABELS: Record<TabId, string> = {
   tournament: 'Cup',
   fees: 'Wallet',
   players: 'Players',
-  history: 'History',
+  history: 'Session History',
   exercises: 'Stretch',
   admin: 'Admin',
 };

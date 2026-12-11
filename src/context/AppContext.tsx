@@ -1535,7 +1535,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // ── Name picker trigger ───────────────────────────────────────────────────────
   useEffect(() => {
-    if (dataReady && !myName) setShowNamePicker(true);
+    if (!myName) setShowNamePicker(true);
   }, [dataReady, myName]);
 
   // ── Admin list ────────────────────────────────────────────────────────────────

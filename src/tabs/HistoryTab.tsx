@@ -1492,22 +1492,32 @@ export default function HistoryTab() {
         />
       )}
 
+      <h2 className="text-base font-semibold text-slate-100 mb-0.5">Session History</h2>
+      <p className="text-xs text-slate-500 mb-3">Past sessions and who played. Payments are in Wallet.</p>
+
       {/* Filters */}
       <div className="flex gap-2 mb-4">
+        <label className="flex-1 min-w-0">
+        <span className="block text-[11px] font-medium text-slate-400 mb-1">Player</span>
         <select
+          aria-label="Player"
           value={selectedPlayer}
           onChange={e => setSelectedPlayer(e.target.value)}
-          className="flex-1 bg-white/[0.04] border border-violet-400/15 rounded-xl px-3 py-2.5 text-sm text-slate-100 focus:outline-none"
+          className="w-full bg-white/[0.04] border border-violet-400/15 rounded-xl px-3 py-2.5 text-sm text-slate-100 focus:outline-none"
         >
           <option value="">All Players</option>
           {players.map(p => (
             <option key={p.name} value={p.name}>{p.name}</option>
           ))}
         </select>
+        </label>
+        <label className="flex-1 min-w-0">
+        <span className="block text-[11px] font-medium text-slate-400 mb-1">Month</span>
         <select
+          aria-label="Month"
           value={selectedMonth}
           onChange={e => setSelectedMonth(e.target.value)}
-          className="flex-1 bg-white/[0.04] border border-violet-400/15 rounded-xl px-3 py-2.5 text-sm text-slate-100 focus:outline-none"
+          className="w-full bg-white/[0.04] border border-violet-400/15 rounded-xl px-3 py-2.5 text-sm text-slate-100 focus:outline-none"
         >
           <option value="">All Months</option>
           {months.map(m => {
@@ -1518,6 +1528,7 @@ export default function HistoryTab() {
             return <option key={m} value={m}>{label}</option>;
           })}
         </select>
+        </label>
       </div>
 
       {/* Turnout chart */}

@@ -56,7 +56,10 @@ function TabContent() {
 }
 
 function AppInner() {
-  const { activeTab, showNamePicker, refreshTab, fontSize } = useApp();
+  const { activeTab, showNamePicker, refreshTab, fontSize, myName } = useApp();
+  // Signed out (and not in the demo): the welcome screen is the whole app.
+  // Member tabs stay hidden until sign-in, so nothing looks tappable but dead.
+  const guest = !myName;
   // Entering or leaving the demo reloads the app; skip the splash that time.
   // The iOS/Android app already shows its own launch screen; a second web
   // splash made the logo jump in size, so the app skips it.
@@ -127,21 +130,23 @@ function AppInner() {
               Wide screens (lg, 1024px+): the bar becomes a side menu on the
               left (see .bottom-nav in index.css) and this column sits beside it. */}
           <div className="app-main flex flex-col flex-1 min-h-0 min-w-0">
-            <Header showAdmins={activeTab === 'match'} />
-            <DemoBanner />
-            <PullToRefresh onRefresh={refreshTab}>
-              <div className="app-content">
-                <TabContent />
-              </div>
-            </PullToRefresh>
+            {!guest && <>
+              <Header showAdmins={activeTab === 'match'} />
+              <DemoBanner />
+              <PullToRefresh onRefresh={refreshTab}>
+                <div className="app-content">
+                  <TabContent />
+                </div>
+              </PullToRefresh>
+            </>}
           </div>
-          <BottomNav />
+          {!guest && <BottomNav />}
           <Toast />
           <MascotOverlay />
           <ConfirmSheet />
           {splashDone && <WelcomeBack />}
           <RegularSessionAutoFinalizer />
-          {showNamePicker && <Suspense fallback={null}><NamePicker /></Suspense>}
+          {(showNamePicker || guest) && <Suspense fallback={null}><NamePicker /></Suspense>}
           {splashDone && !showNamePicker && <Suspense fallback={null}><ClubJoinSheet /></Suspense>}
         </div>
       </div>

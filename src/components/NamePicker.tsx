@@ -109,9 +109,11 @@ export default function NamePicker() {
   const [pinError, setPinError] = useState('');
   const selectedPinLength = players.find(p => p.name === selectedName)?.pinLength ?? 4;
 
+  // Signed out: the welcome screen shows straight away (App mounts this for
+  // guests), without waiting for club data to load.
   useEffect(() => {
-    if (dataReady && !myName) setShowNamePicker(true);
-  }, [dataReady, myName]);
+    if (!myName) setShowNamePicker(true);
+  }, [myName]);
 
   // If returning user is already logged in, close picker
   useEffect(() => {
@@ -174,7 +176,7 @@ export default function NamePicker() {
     }
   }, [confirmPin, step]);
 
-  if (!showNamePicker) return null;
+  if (!showNamePicker && myName) return null;
 
   const handleSelect = async (name: string) => {
     const player = players.find(p => p.name === name);
@@ -365,22 +367,27 @@ export default function NamePicker() {
         {step === 'pick' && (
           <>
             <div style={{ fontSize: 24, fontWeight: 700, color: '#f0f0f5', marginBottom: 8 }}>Welcome to CourtCrew!</div>
-            <div style={{ fontSize: 13, color: '#55556a' }}>
-              {players.length ? 'Who are you? Pick your name, or sign in with your email.' : 'Sign in with your email to start or join a group.'}
+            <div style={{ fontSize: 13, color: '#55556a', maxWidth: 300, margin: '0 auto' }}>
+              {players.length
+                ? 'Sign in, or tap your name below.'
+                : 'Sign in with your email to start or join a group. Just looking? Try the demo.'}
             </div>
-            <button onClick={() => setStep('account')} style={{
-              marginTop: 14, marginRight: 8, padding: '9px 16px', borderRadius: 12, cursor: 'pointer',
-              background: 'var(--accent)', border: 'none', color: '#fff', fontSize: 13, fontWeight: 700,
-            }}>
-              Sign in with email
-            </button>
-            <button onClick={enterDemo} style={{
-              marginTop: 14, padding: '9px 16px', borderRadius: 12, cursor: 'pointer',
-              background: 'transparent', border: '1px solid var(--card-border)',
-              color: '#cbd5e1', fontSize: 13, fontWeight: 600,
-            }}>
-              Not a member? <span style={{ color: 'var(--accent)' }}>Try the demo</span>
-            </button>
+            {/* Two clear choices: sign in, or look around the demo. */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 300, margin: '16px auto 0' }}>
+              <button onClick={() => setStep('account')} style={{
+                padding: '12px 16px', borderRadius: 12, cursor: 'pointer',
+                background: 'var(--accent)', border: 'none', color: '#fff', fontSize: 15, fontWeight: 700,
+              }}>
+                Sign in
+              </button>
+              <button onClick={enterDemo} style={{
+                padding: '12px 16px', borderRadius: 12, cursor: 'pointer',
+                background: 'transparent', border: '1px solid var(--card-border)',
+                color: '#cbd5e1', fontSize: 15, fontWeight: 600,
+              }}>
+                Try the demo
+              </button>
+            </div>
           </>
         )}
         {step === 'email' && (

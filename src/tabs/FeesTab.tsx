@@ -691,9 +691,9 @@ function PaymentsRecoveredCard({ items, money }: { items: RecoveryItem[]; money:
             <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-[11px]">
               <span className="text-slate-500">{fmtDateShort(it.date)} · {it.detail}</span>
               <span className="tabular-nums">
-                <span className="text-emerald-400">{money(it.recovered)} back</span>
+                <span className="text-emerald-400">{money(it.recovered)} recovered from members</span>
                 <span className="text-slate-500"> · </span>
-                <span className={it.left > 0.005 ? 'text-amber-300' : 'text-slate-400'}>{money(it.left)} left</span>
+                <span className={it.left > 0.005 ? 'text-amber-300' : 'text-slate-400'}>{money(it.left)} still to recover</span>
               </span>
             </div>
             {it.hoursLeft && <div className="text-[11px] text-sky-300 mt-0.5">{it.hoursLeft}</div>}

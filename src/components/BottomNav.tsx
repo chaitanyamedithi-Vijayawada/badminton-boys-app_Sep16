@@ -49,13 +49,17 @@ export default function BottomNav() {
                 setActiveTab(tabForGroup(group, hiddenTabs, lastOpen.current[group.id]));
               }}
               aria-current={isActive ? 'page' : undefined}
+              aria-label={group.label}
               className={`flex-1 lg:flex-none flex flex-col lg:flex-row items-center gap-1 lg:gap-3 pt-2.5 pb-3 px-0.5 lg:px-3 lg:py-2.5 lg:rounded-xl border-none bg-transparent cursor-pointer transition-colors duration-200 ${
                 isActive ? 'lg:!bg-white/[0.06]' : 'text-slate-500 hover:text-slate-300 lg:hover:bg-white/[0.03]'
               }`}
               style={isActive ? { color: 'var(--accent)' } : undefined}
             >
               <Icon size={23} strokeWidth={isActive ? 2.2 : 1.8} />
-              <span className="text-[11px] lg:text-sm font-semibold leading-tight">{group.label}</span>
+              <span className="text-[11px] lg:text-sm font-semibold leading-tight">
+                <span className="lg:hidden">{group.short ?? group.label}</span>
+                <span className="hidden lg:inline">{group.label}</span>
+              </span>
             </button>
           );
         })}
