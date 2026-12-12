@@ -27,6 +27,7 @@ import { useWaitlist } from '../hooks/useWaitlist';
 import { usePlayerLedger } from '../hooks/usePlayerLedger';
 import { sessionBalanceChange } from '../lib/ledger';
 import { MAX_COURTS, BASE_PER_COURT, capacityFor, courtsOpenFor } from '../lib/waitlist';
+import { fetchCourtHoursLeft, fmtHoursLeft } from '../lib/courtHours';
 import { playMascot, shouldRemindOnce } from '../lib/mascot';
 import { showConfirmation } from '../lib/confirm';
 import InviteCard from '../components/clubs/InviteCard';
@@ -222,6 +223,17 @@ function SessionCard({ day }: { day: Day }) {
   // RSVP
   // -------------------------------------------------------------------------
   const targetDayRsvps = rsvpData[day] ?? {};
+
+  // Court hours left in the group's bank (same number as Wallet > Court Hours).
+  // Hidden for groups that have never bought court hours.
+  const [hoursLeft, setHoursLeft] = useState<number | null>(null);
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let live = true;
+    fetchCourtHoursLeft().then(t => { if (live) setHoursLeft(t ? t.remaining : null); }).catch(() => {});
+    return () => { live = false; };
+  }, [isLoggedIn, completedSessions, settings.hours_override]);
+  const hoursLow = hoursLeft !== null && hoursLeft < (Number(settings.court_hours_threshold) || 10);
 
   // Mascot reminder: if you haven't voted for this session yet and voting is
   // still open, the mascot points at the calendar once a day on this device.
@@ -848,13 +860,23 @@ function SessionCard({ day }: { day: Day }) {
 
       {/* Courts — auto-opened by voter count under the waitlist system.
           Shows how many courts are currently active for this session. */}
-      {autoCourtsOpen > 0 && (
-        <div className="flex gap-1.5 mb-3 flex-wrap">
+      {(autoCourtsOpen > 0 || hoursLeft !== null) && (
+        <div className="flex gap-1.5 mb-3 flex-wrap items-center">
           {Array.from({ length: autoCourtsOpen }, (_, i) => i + 1).map(c => (
             <span key={c} className="bg-violet-900/30 text-violet-400 text-xs font-semibold px-2 py-1 rounded-full border border-violet-700/30">
               Court {c}
             </span>
           ))}
+          {hoursLeft !== null && (
+            <span
+              className={`ml-auto text-xs font-semibold px-2 py-1 rounded-full border ${hoursLow
+                ? 'bg-orange-950/60 text-orange-400 border-orange-700/50'
+                : 'bg-white/[0.05] text-slate-300 border-white/10'}`}
+              title="Prepaid court hours left (Wallet > Court Hours)"
+            >
+              {fmtHoursLeft(hoursLeft)} {Math.abs(hoursLeft) === 1 ? 'hour' : 'hours'} left
+            </span>
+          )}
         </div>
       )}
 

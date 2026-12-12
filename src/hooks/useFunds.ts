@@ -12,6 +12,7 @@ async function fetchFundRows<T>(
   return res.error ? fetchAllRows<T>(page('transactions')) : res;
 }
 import { splitCents, type SessionCostRow } from '../lib/clubFund';
+import { computeCourtHours } from '../lib/courtHours';
 
 const COURT_HOURS_ALERT_THRESHOLD = 20;
 
@@ -283,52 +284,20 @@ export function useFunds(currentUser: CurrentUser | null) {
       .from('court_payments')
       .select('hours_purchased, paid_at');
     if (cpErr) throw cpErr;
-    const purchased = cpData.reduce((sum: number, r: { hours_purchased: number }) => sum + Number(r.hours_purchased || 0), 0);
 
     const { data: csData, error: csErr } = await supabase
       .from('completed_sessions')
       .select('courts_count, created_at, session_hours, session_date, total_cost');
     if (csErr) throw csErr;
     setSessionCosts((csData ?? []) as SessionCostRow[]);
-    const used = csData.reduce((sum: number, r: { courts_count: number; session_hours?: number }) => sum + (Number(r.courts_count || 0) * Number(r.session_hours ?? 2)), 0);
-
-    const systemCalculated = purchased - used;
 
     // Use array select to avoid .single() throwing on missing row
     const { data: settingsRows } = await supabase
       .from('settings')
       .select('value')
       .eq('key', 'hours_override');
-
-    let remaining = systemCalculated;
-    let displayPurchased = purchased;
-    let displayUsed = used;
-    let activeOverride: { value: number; date: string } | null = null;
-    const settingsData = settingsRows?.[0];
-
-    if (settingsData?.value) {
-      try {
-        const override = JSON.parse(settingsData.value);
-        if (override && typeof override.value === 'number' && override.date) {
-          const overrideTime = new Date(override.date).getTime();
-          // Court-hours used since the baseline was set.
-          const usedSinceOverride = csData
-            .filter((s: { created_at: string }) => new Date(s.created_at).getTime() > overrideTime)
-            .reduce((sum: number, s: { courts_count: number; session_hours?: number }) => sum + (Number(s.courts_count || 0) * Number(s.session_hours ?? 2)), 0);
-          // Hours bought since the baseline was set — these ADD to the balance.
-          const purchasedSinceOverride = cpData
-            .filter((c: { paid_at?: string }) => c.paid_at && new Date(c.paid_at).getTime() > overrideTime)
-            .reduce((sum: number, c: { hours_purchased: number }) => sum + Number(c.hours_purchased || 0), 0);
-          // Balance = baseline + bought-since − used-since.
-          remaining = override.value + purchasedSinceOverride - usedSinceOverride;
-          activeOverride = { value: override.value, date: override.date };
-          displayPurchased = override.value + purchasedSinceOverride;
-          displayUsed = usedSinceOverride;
-        }
-      } catch { /* ignore malformed override */ }
-    }
-
-    setCourtHours({ purchased: displayPurchased, used: displayUsed, remaining, override: activeOverride });
+    const totals = computeCourtHours(cpData, csData, settingsRows?.[0]?.value);
+    setCourtHours(totals);
   }, []);
 
   // ── Load all ───────────────────────────────────────────────
