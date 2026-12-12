@@ -60,7 +60,7 @@ function SessionCard({ day }: { day: Day }) {
   const {
     myName, rsvpData, guestData, setGuestData, courtData, settings, players,
     showToast, loadRSVPs, ratePerCourt, completedSessions, loadSettings,
-    verifyAdminPin, currentUser, isLoggedIn, setShowNamePicker, completeSession,
+    verifyAdminPin, adminWrite, currentUser, isLoggedIn, setShowNamePicker, completeSession,
     handleSendSessionEmails, rsvpTimestamps, rsvpHours, handleSetRsvpHours, setActiveTab,
   } = useApp();
 
@@ -345,7 +345,6 @@ function SessionCard({ day }: { day: Day }) {
       showToast('Pick a player to add the guest for');
       return;
     }
-    if (onBehalf && !verifyAdminPin()) return;
 
     // Enforce the per-host 2-guest cap on both flows.
     const hostExistingGuests = (guestData[day] ?? []).filter(g => g.brought_by === host);
@@ -371,10 +370,17 @@ function SessionCard({ day }: { day: Day }) {
     }));
 
     const week = getUpcomingSessionWeekKey(day);
-    await supabase.from('guests').upsert(
+    const saveGuests = () => supabase.from('guests').upsert(
       { week, day, brought_by: host, friends: JSON.stringify(updatedHostGuests) },
       { onConflict: 'week,day,brought_by' }
-    );
+    ).select('brought_by');
+    if (onBehalf) {
+      // Someone else's row: needs an unlocked admin on the server.
+      if (!(await adminWrite(saveGuests))) { await loadRSVPs(); return; }
+    } else {
+      const { error } = await saveGuests();
+      if (error) { showToast("Couldn't add the guest. Try again."); await loadRSVPs(); return; }
+    }
 
     // On-behalf mode: auto-RSVP the host as Going if they aren't already.
     // (Admin picked this player as host → they're showing up, charge them
@@ -398,7 +404,7 @@ function SessionCard({ day }: { day: Day }) {
 
        await loadRSVPs();
 
-  }, [myName, guestHost, guestName, guestLevel, guestData, day, targetDayRsvps, setGuestData, loadRSVPs, showToast, verifyAdminPin]);
+  }, [myName, guestHost, guestName, guestLevel, guestData, day, targetDayRsvps, setGuestData, loadRSVPs, showToast, adminWrite]);
   const handleRemoveGuest = useCallback(async (index: number) => {
     if (!myName) return;
     if (cutoffPassed) { showToast('Guests can’t be removed after the cancel-by time'); return; }
@@ -429,50 +435,47 @@ function SessionCard({ day }: { day: Day }) {
   // Admin remove — FIX: buttons rendered only for admins, not all users
   // -------------------------------------------------------------------------
   const handleAdminRemovePlayer = useCallback(async (playerName: string) => {
-    if (!verifyAdminPin()) return;
     if (!window.confirm(`Remove ${playerName} from ${sessionName} session?`)) return;
     const week = getUpcomingSessionWeekKey(day);
-    await supabase.from('rsvps').delete()
-      .eq('week', week).eq('day', day).eq('player_name', playerName);
+    const removed = await adminWrite(() => supabase.from('rsvps').delete()
+      .eq('week', week).eq('day', day).eq('player_name', playerName).select('player_name'));
+    if (!removed) { await loadRSVPs(); return; }
     await supabase.from('attendance').delete()
       .eq('week', week).eq('day', day).eq('player_name', playerName);
     await loadRSVPs();
     showToast(`${playerName} removed ✓`);
-  }, [day, showToast, loadRSVPs, verifyAdminPin]);
+  }, [day, showToast, loadRSVPs, adminWrite]);
 
   const handleAdminAddPlayer = useCallback(async (playerName: string) => {
-    if (!verifyAdminPin()) return;
     const week = getUpcomingSessionWeekKey(day);
-    await supabase.from('rsvps').upsert(
+    const added = await adminWrite(() => supabase.from('rsvps').upsert(
       { week, day, player_name: playerName, status: 'going', voted_at: new Date().toISOString() },
       { onConflict: 'week,day,player_name' }
-    );
+    ).select('player_name'));
+    if (!added) return;
     await supabase.from('attendance').upsert(
       { week, day, player_name: playerName },
       { onConflict: 'week,day,player_name' }
     );
         await loadRSVPs();
     showToast(`${playerName} added ✓`);
-  }, [day, showToast, loadRSVPs, verifyAdminPin]);
+  }, [day, showToast, loadRSVPs, adminWrite]);
 
   const handleAdminRemoveGuest = useCallback(async (broughtBy: string, index: number) => {
-    if (!verifyAdminPin()) return;
     if (!window.confirm(`Remove guest of ${broughtBy}?`)) return;
     const week = getUpcomingSessionWeekKey(day);
     const hostGuests = guests.filter(g => g.brought_by === broughtBy);
     const updated = hostGuests.filter((_, i) => i !== index);
-    if (updated.length === 0) {
-      await supabase.from('guests').delete()
-        .eq('week', week).eq('day', day).eq('brought_by', broughtBy);
-    } else {
-      await supabase.from('guests').upsert(
+    const ok = await adminWrite(() => updated.length === 0
+      ? supabase.from('guests').delete()
+        .eq('week', week).eq('day', day).eq('brought_by', broughtBy).select('brought_by')
+      : supabase.from('guests').upsert(
         { week, day, brought_by: broughtBy, friends: JSON.stringify(updated.map(g => ({ name: g.name, level: g.level }))) },
         { onConflict: 'week,day,brought_by' }
-      );
-    }
+      ).select('brought_by'));
     await loadRSVPs();
-    showToast('Guest removed ✓');
-  }, [day, guests, showToast, loadRSVPs, verifyAdminPin]);
+    if (ok) showToast('Guest removed ✓');
+  }, [day, guests, showToast, loadRSVPs, adminWrite]);
 
   // -------------------------------------------------------------------------
   // Status badge

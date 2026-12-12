@@ -49,6 +49,12 @@ interface AppContextValue {
   // Admin PIN
   pinVerified: boolean;
   verifyAdminPin: () => boolean;
+  /**
+   * Run an admin write on someone else's rows. Asks for the admin PIN when
+   * admin mode is locked; if the server still matches no rows (its 12 h
+   * unlock ran out), asks again and retries once. True when a row changed.
+   */
+  adminWrite: (run: () => PromiseLike<{ data: unknown[] | null; error: unknown }>) => Promise<boolean>;
   submitPin: (pin: string) => Promise<boolean>;
   changeAdminPin: (newPin: string) => Promise<boolean>;
   /** Unlock admin mode with Face ID (call from a tap, after prepareAdminUnlock). */
@@ -508,6 +514,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return false;
   }, [pinVerified, submitPin, showToast]);
 
+  // Like verifyAdminPin, but waits for the PIN check so the caller can carry
+  // on in the same tap. force: ask even if the app thinks it's unlocked.
+  const ensureAdminUnlocked = useCallback(async (force = false): Promise<boolean> => {
+    if (pinVerified && !force) return true;
+    if (DEMO_MODE) { showToast('Admin tools are off in the demo.'); return false; }
+    const pin = window.prompt(force
+      ? 'Admin mode has timed out. Enter the admin PIN to save this change:'
+      : 'Admin is locked. Enter the admin PIN to change this:');
+    if (!pin) return false;
+    const ok = await submitPin(pin.trim());
+    if (!ok) showToast('Wrong admin PIN.');
+    return ok;
+  }, [pinVerified, submitPin, showToast]);
+
+  // Table rules only let an unlocked admin change other players' rows; a
+  // locked admin's write matches 0 rows with no error, so check what came back.
+  const adminWrite = useCallback(async (run: () => PromiseLike<{ data: unknown[] | null; error: unknown }>): Promise<boolean> => {
+    if (!(await ensureAdminUnlocked())) return false;
+    let res = await run();
+    if (res.error || !res.data?.length) {
+      setPinVerified(false);
+      if (!(await ensureAdminUnlocked(true))) return false;
+      res = await run();
+    }
+    const ok = !res.error && !!res.data?.length;
+    if (!ok) showToast("Couldn't save. Unlock Admin (PIN or Face ID) in the Admin tab and try again.");
+    return ok;
+  }, [ensureAdminUnlocked, showToast]);
+
   const changeAdminPin = useCallback(async (newPin: string): Promise<boolean> => {
     // Unlocked with Face ID: the current PIN is still needed to change it.
     // A new group's first admin PIN needs no current PIN, so try without
@@ -645,13 +680,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const handleSetRsvpHours = useCallback(async (day: Day, playerName: string, hours: number) => {
     const week = getUpcomingSessionWeekKey(day);
-    await supabase.from('rsvps')
+    const run = () => supabase.from('rsvps')
       .update({ hours })
       .eq('week', week)
       .eq('day', day)
-      .eq('player_name', playerName);
+      .eq('player_name', playerName)
+      .select('player_name');
+    if (playerName === myName) {
+      const { error } = await run();
+      if (error) showToast("Couldn't change your hours. Try again.");
+    } else {
+      await adminWrite(run);
+    }
     await loadRSVPs();
-  }, [loadRSVPs]);
+  }, [loadRSVPs, myName, adminWrite, showToast]);
 
   // ── Attendance ───────────────────────────────────────────────────────────────
   const [attendanceData, setAttendanceData] = useState<AttendanceRecord[]>([]);
@@ -1589,7 +1631,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     hiddenTabs, toggleTabVisibility,
     showNamePicker, setShowNamePicker,
     dataReady, fontSize, toast, showToast, refreshTab,
-    pinVerified, verifyAdminPin, submitPin, changeAdminPin,
+    pinVerified, verifyAdminPin, adminWrite, submitPin, changeAdminPin,
     unlockAdminWithFaceId, adminPinKnown, prepareAdminFaceIdSetup,
     isLoggedIn, loginWithPin, loginWithFaceId, setupPin, resetPlayerPin, requestPinReset, startPinSetup, confirmPinReset, logout,
     players, setPlayers, loadPlayers, loadWallets,
