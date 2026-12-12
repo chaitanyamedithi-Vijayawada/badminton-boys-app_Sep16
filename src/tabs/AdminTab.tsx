@@ -14,6 +14,8 @@ import PlayerAvatar from '../components/PlayerAvatar';
 import LowBalanceReminders from '../components/admin/LowBalanceReminders';
 import BalanceVisibility from '../components/admin/BalanceVisibility';
 import DropInPlayers from '../components/admin/DropInPlayers';
+import VenueSettings from '../components/admin/VenueSettings';
+import { readVenue } from '../lib/courtRequest';
 import PaymentSettings from '../components/admin/PaymentSettings';
 import CourtHoursAlert from '../components/admin/CourtHoursAlert';
 import FundHolderCard from '../components/admin/FundHolderCard';
@@ -1386,6 +1388,9 @@ export default function AdminTab() {
           </Fold>
           <Fold title="Play days" summary={playDays.map(pd => getSessionLabel(pd.id)).join(', ')}>
             <PlayDaysConfig />
+          </Fold>
+          <Fold title="Venue and extra courts" summary={readVenue(settings).courtsBooked ? `${readVenue(settings).courtsBooked} courts booked` : 'Off'}>
+            <VenueSettings />
           </Fold>
           <Fold title={`Admin PIN and ${biometricLabel()}`} summary="Change the admin PIN">
       <div className="neon-card card-rose mb-4">
