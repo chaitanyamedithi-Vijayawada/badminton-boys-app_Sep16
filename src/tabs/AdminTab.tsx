@@ -13,6 +13,7 @@ import type { Day, Player } from '../types';
 import PlayerAvatar from '../components/PlayerAvatar';
 import LowBalanceReminders from '../components/admin/LowBalanceReminders';
 import BalanceVisibility from '../components/admin/BalanceVisibility';
+import DropInPlayers from '../components/admin/DropInPlayers';
 import PaymentSettings from '../components/admin/PaymentSettings';
 import CourtHoursAlert from '../components/admin/CourtHoursAlert';
 import FundHolderCard from '../components/admin/FundHolderCard';
@@ -1305,6 +1306,7 @@ export default function AdminTab() {
       {section === 'players' && (
         <div className="fl-tab-in">
           <InviteCard />
+          <DropInPlayers />
       <div className="neon-card card-cyan mb-4">
         <div className="flex items-center gap-2 mb-3">
           <Send size={16} className="text-violet-400" />

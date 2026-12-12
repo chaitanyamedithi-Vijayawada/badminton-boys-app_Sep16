@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import { readPlayDays, playDayFor, formatTimeRange } from "../_shared/schedule.ts";
-import { readPaymentConfig } from "../_shared/payments.ts";
+import { readPaymentConfig, isDropIn } from "../_shared/payments.ts";
 
 const service = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -94,7 +94,8 @@ async function runForClub(supabase: ClubClient, dryRun: boolean): Promise<unknow
     });
 
     const results: Record<string, unknown>[] = [];
-    const payMode = readPaymentConfig(settings).mode;
+    const payCfg = readPaymentConfig(settings);
+    const payMode = payCfg.mode;
 
     for (const cs of pending) {
       const day: string = cs.day;
@@ -109,10 +110,12 @@ async function runForClub(supabase: ClubClient, dryRun: boolean): Promise<unknow
 
       const hoursPlayed = cs.courts_count * (cs.session_hours ?? 2);
       const allPlayers = [...sessionPlayers, ...sessionGuests.map(g => g.name)];
+      // Drop-in players pay on their own: no charge, so no charge email.
+      const chargedPlayers = sessionPlayers.filter(n => !isDropIn(payCfg, nameToId[n]));
 
       // dryRun: report who would be emailed; never claim or send.
       if (dryRun) {
-        results.push({ session_id: cs.id, week: cs.week, day, would_email: sessionPlayers.filter(n => !!nameToEmail[n]) });
+        results.push({ session_id: cs.id, week: cs.week, day, would_email: chargedPlayers.filter(n => !!nameToEmail[n]) });
         continue;
       }
 
@@ -127,7 +130,7 @@ async function runForClub(supabase: ClubClient, dryRun: boolean): Promise<unknow
       });
       // Finalize writes the session row first and its charges a moment later.
       // If the charges aren't there yet, leave it for the next run.
-      if (payMode !== 'off' && sessionPlayers.length > 0 && (sessionTxns ?? []).length === 0) {
+      if (payMode !== 'off' && chargedPlayers.length > 0 && (sessionTxns ?? []).length === 0) {
         results.push({ session_id: cs.id, day, skipped: 'charges_not_written_yet' });
         continue;
       }
@@ -151,7 +154,7 @@ async function runForClub(supabase: ClubClient, dryRun: boolean): Promise<unknow
       let failed = 0;
 
       // A club with payments off gets no charge emails.
-      for (const name of payMode === 'off' ? [] : sessionPlayers) {
+      for (const name of payMode === 'off' ? [] : chargedPlayers) {
         const email = nameToEmail[name];
         if (!email) continue;
         eligible++;

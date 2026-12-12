@@ -6,7 +6,7 @@ import {
   sessionDateForWeek, sessionEndAt, sessionHours as playDayHours, ymd, wallToInstantMs,
   cleanPlayDays, type PlayDay,
 } from "../_shared/schedule.ts";
-import { readPaymentConfig, applyPaymentRules, allocateCents } from "../_shared/payments.ts";
+import { readPaymentConfig, applyPaymentRules, allocateCents, isDropIn } from "../_shared/payments.ts";
 
 // Server-side auto-finalizer for regular weekly sessions (Admin → Play days).
 //
@@ -202,8 +202,9 @@ async function processDay(supabase: ClubClient, pd: PlayDay, settings: Record<st
   });
   const perPerson = computePerPerson(totalCost, totalPeople);
   // Club payment rules (Admin → Payments), same as the app: off / fixed price / guests in person.
+  const payCfg = readPaymentConfig(settings);
   const { playerCharges, guestCharges } = applyPaymentRules(
-    readPaymentConfig(settings),
+    payCfg,
     computeFinalizeCharges({ goingPlayers, guests, hoursMap, totalCost }),
   );
 
@@ -236,13 +237,15 @@ async function processDay(supabase: ClubClient, pd: PlayDay, settings: Record<st
   (playerRows ?? []).forEach((p: { id: string; name: string }) => { nameToId[p.name] = p.id; });
 
   const ledger: Record<string, unknown>[] = [];
+  // Drop-in players pay on their own (Admin → Players): never charged here,
+  // nor for a guest they bring. Their share still counted in the split.
   playerCharges.forEach(({ name, amount }) => {
     const id = nameToId[name];
-    if (id) ledger.push({ player_id: id, type: 'match_charge', amount: -amount, session_id: String(newSession.id), note: `Match — ${sessionDate} · ${day} (${week})` });
+    if (id && !isDropIn(payCfg, id)) ledger.push({ player_id: id, type: 'match_charge', amount: -amount, session_id: String(newSession.id), note: `Match — ${sessionDate} · ${day} (${week})` });
   });
   guestCharges.forEach(({ host, guest, amount }) => {
     const id = nameToId[host];
-    if (id) ledger.push({ player_id: id, type: 'match_charge', amount: -amount, session_id: String(newSession.id), note: `Guest Charge — ${guest} hosted by ${host} · ${sessionDate}` });
+    if (id && !isDropIn(payCfg, id)) ledger.push({ player_id: id, type: 'match_charge', amount: -amount, session_id: String(newSession.id), note: `Guest Charge — ${guest} hosted by ${host} · ${sessionDate}` });
   });
 
   if (ledger.length > 0) {

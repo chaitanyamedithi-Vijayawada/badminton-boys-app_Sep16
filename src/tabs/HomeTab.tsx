@@ -31,7 +31,7 @@ import { fetchCourtHoursLeft, fmtHoursLeft } from '../lib/courtHours';
 import { playMascot, shouldRemindOnce } from '../lib/mascot';
 import { showConfirmation } from '../lib/confirm';
 import InviteCard from '../components/clubs/InviteCard';
-import { readPaymentConfig, canRsvp, formatMoney } from '../lib/payments';
+import { readPaymentConfig, canRsvp, formatMoney, isDropIn } from '../lib/payments';
 
 // LEVEL_LABELS is only used inside the guest modal — colocated with LEVEL_COLORS for clarity
 const LEVEL_LABELS: Record<GuestLevel, string> = { E: 'Experienced', I: 'Intermediate', B: 'Beginner' };
@@ -124,7 +124,8 @@ function SessionCard({ day }: { day: Day }) {
   // The rule depends on Admin → Payments: wallet = minimum balance, pay per
   // session = how much they may owe, no payments = never blocked.
   const payCfg = readPaymentConfig(settings);
-  const meetsVoteMinimum = isAdmin || canRsvp(payCfg, myBalance, minVoteBalance);
+  // Drop-in players pay on their own, so their balance never blocks them.
+  const meetsVoteMinimum = isAdmin || isDropIn(payCfg, players.find(p => p.name === myName)?.id) || canRsvp(payCfg, myBalance, minVoteBalance);
   const blockedFromGoing = !meetsVoteMinimum && myStatus !== 'going';
   const gateMsg = payCfg.mode === 'per_session'
     ? `You owe ${formatMoney(-myBalance, payCfg.currency)}. Please pay before voting.`

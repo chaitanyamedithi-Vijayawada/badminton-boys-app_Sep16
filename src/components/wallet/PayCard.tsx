@@ -4,7 +4,7 @@ import { Send, Check, Clock, AlertCircle, X, List } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabase';
 import { notifyTransferSubmitted } from '../../lib/notifications';
-import { readPaymentConfig, formatMoney, suggestedAmount, METHOD_LABELS } from '../../lib/payments';
+import { readPaymentConfig, formatMoney, suggestedAmount, METHOD_LABELS, isDropIn } from '../../lib/payments';
 import PayNow from '../PayNow';
 import { showConfirmation } from '../../lib/confirm';
 import { transferToTrack, transferSteps, type TransferLike, type StepState } from '../../lib/transferStatus';
@@ -25,7 +25,9 @@ export default function PayCard({ onShowHistory }: { onShowHistory?: () => void 
   const payCfg = readPaymentConfig(settings);
   const perSession = payCfg.mode === 'per_session';
   const owed = Math.max(0, -myBalance);
-  const isLow = perSession ? owed > 0.005 : myBalance < 15;
+  // Drop-in players pay on their own: sessions aren't charged here.
+  const dropIn = isDropIn(payCfg, myPlayer?.id);
+  const isLow = !dropIn && (perSession ? owed > 0.005 : myBalance < 15);
   const money = (n: number) => formatMoney(n, payCfg.currency);
   const currencySymbol = money(0).replace(/[\d.,\s\u00a0]/g, '') || payCfg.currency;
   const firstMethod = payCfg.methods[0];
@@ -85,6 +87,9 @@ export default function PayCard({ onShowHistory }: { onShowHistory?: () => void 
           <div className={`text-4xl font-bold tabular-nums tracking-tight ${isLow ? 'text-red-400' : 'text-emerald-400'}`}>
             {perSession && myBalance <= 0.005 ? money(owed) : money(myBalance)}
           </div>
+          {dropIn && (
+            <div className="text-xs text-slate-400 mt-1">You're a drop-in player: you pay on your own, so sessions aren't charged here.</div>
+          )}
           {isLow && (
             <div className="text-xs text-red-400 mt-1 flex items-center gap-1.5">
               <AlertCircle size={12} className="flex-shrink-0" />

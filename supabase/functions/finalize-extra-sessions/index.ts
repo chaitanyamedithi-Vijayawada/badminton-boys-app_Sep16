@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import { readTimeZone } from "../_shared/schedule.ts";
-import { readPaymentConfig, applyPaymentRules, splitEqually, PAYMENT_SETTING_KEYS } from "../_shared/payments.ts";
+import { readPaymentConfig, applyPaymentRules, splitEqually, skipDropIns, dropInNamesOf, PAYMENT_SETTING_KEYS } from "../_shared/payments.ts";
 
 const service = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -196,7 +196,11 @@ async function runForClub(supabase: ClubClient): Promise<string[] | string> {
 
       // 7. Build + insert transactions
       const txns: Record<string, unknown>[] = [];
-      const charges = applyPaymentRules(payConfig, splitEqually(totalCost, goingNames, guests));
+      // Drop-in players pay on their own (Admin → Players): never charged here.
+      const charges = skipDropIns(
+        applyPaymentRules(payConfig, splitEqually(totalCost, goingNames, guests)),
+        dropInNamesOf(payConfig, playerRows),
+      );
       charges.playerCharges.forEach(({ name, amount }) => {
         const playerId = nameToId[name];
         if (playerId) txns.push({
@@ -236,7 +240,8 @@ async function runForClub(supabase: ClubClient): Promise<string[] | string> {
       // Name the email by the session's TITLE (and let the real date render),
       // instead of the old hardcoded day:'saturday' that mislabeled every
       // extra-session email as a Saturday session.
-      for (const name of payConfig.mode === 'off' ? [] : goingNames) {
+      const dropIns = new Set(dropInNamesOf(payConfig, playerRows));
+      for (const name of payConfig.mode === 'off' ? [] : goingNames.filter(n => !dropIns.has(n))) {
         const email = nameToEmail[name];
         if (!email) continue;
 

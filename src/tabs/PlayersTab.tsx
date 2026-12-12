@@ -1,4 +1,5 @@
 import { lowBalanceRule, isLowBalance } from '../lib/lowBalance';
+import { readPaymentConfig, isDropIn } from '../lib/payments';
 import { useState, useRef, useMemo } from 'react';
 import { Plus, Trash2, Mail, Check, X, Archive, ArchiveRestore, Camera, ChevronDown, Users } from 'lucide-react';
 import EmptyState from '../components/EmptyState';
@@ -137,6 +138,7 @@ export default function PlayersTab() {
 
   // Same rule as Club Fund and the reminder emails (src/lib/lowBalance.ts).
   const lowRule = lowBalanceRule(settings);
+  const payCfg = readPaymentConfig(settings);
   const lowBalancePlayers = activePlayers.filter(p => isLowBalance(p, lowRule)).length;
 
   const sorted = [...activePlayers].sort((a, b) => a.name.localeCompare(b.name));
@@ -275,7 +277,10 @@ export default function PlayersTab() {
                 )}
 
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-semibold text-slate-100 truncate">{p.name}</div>
+                  <div className="text-sm font-semibold text-slate-100 truncate">
+                    {p.name}
+                    {isDropIn(payCfg, p.id) && <span className="ml-1.5 text-[10px] font-medium text-cyan-300/80 align-middle">Drop-in</span>}
+                  </div>
                   {pct !== undefined && (
                     <div className="text-[11px] text-slate-500 leading-tight" title="All-time attendance at regular sessions">
                       Attendance <span className={`font-bold tabular-nums ${pctColor}`}>{pct}%</span>
