@@ -15,7 +15,7 @@ import {
 } from "./logic.ts";
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
-import { readPaymentConfig } from "../_shared/payments.ts";
+import { readPaymentConfig, isDropIn } from "../_shared/payments.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const service = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
@@ -86,7 +86,8 @@ async function runForClub(supabase: ClubClient, dryRun: boolean): Promise<unknow
     (settingRows ?? []).forEach((r: { key: string; value: string }) => { map[r.key] = r.value; });
     const settings = readSettings(map);
     // Club payment mode (Admin → Payments): no reminders when payments are off.
-    const payMode = readPaymentConfig(map).mode;
+    const payCfg = readPaymentConfig(map);
+    const payMode = payCfg.mode;
     if (payMode === 'off') settings.enabled = false;
     const courtSettings = readCourtSettings(map);
     const recipientName = map.payment_recipient_name || "an admin";
@@ -111,7 +112,8 @@ async function runForClub(supabase: ClubClient, dryRun: boolean): Promise<unknow
         id: p.id, name: p.name, email: p.email, archived: !!p.archived, balance: sums[p.id] ?? 0,
       }),
     );
-    const plan = planReminders(balances, past.data ?? [], settings);
+    // Drop-in players pay on their own: never reminded about a balance.
+    const plan = planReminders(balances.filter(p => !isDropIn(payCfg, p.id)), past.data ?? [], settings);
     // Pay per session: only remind players who actually owe money.
     if (payMode === "per_session") plan.toRemind = plan.toRemind.filter(p => p.balance < 0);
 

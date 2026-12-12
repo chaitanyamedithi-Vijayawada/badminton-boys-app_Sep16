@@ -1,16 +1,17 @@
 import { ChevronRight, Clock } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { readPaymentConfig, formatMoney } from '../../lib/payments';
+import { readPaymentConfig, formatMoney, isDropIn } from '../../lib/payments';
 import { lowBalanceRule, isLowBalance } from '../../lib/lowBalance';
 
 // Top of Home: your balance, big. Tapping it opens Wallet (pay / I paid /
-// history). Hidden when the group doesn't track payments.
+// history). Hidden when the group doesn't track payments, and for drop-in
+// players, who pay on their own.
 export default function BalanceCard() {
   const { myName, players, settings, playerTransfers, setActiveTab, isLoggedIn } = useApp();
 
   const me = players.find(p => p.name === myName);
   const payCfg = readPaymentConfig(settings);
-  if (!me || !isLoggedIn || payCfg.mode === 'off') return null;
+  if (!me || !isLoggedIn || payCfg.mode === 'off' || isDropIn(payCfg, me.id)) return null;
 
   const perSession = payCfg.mode === 'per_session';
   const balance = me.balance ?? 0;

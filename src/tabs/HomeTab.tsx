@@ -31,7 +31,8 @@ import { fetchCourtHoursLeft, fmtHoursLeft } from '../lib/courtHours';
 import { playMascot, shouldRemindOnce } from '../lib/mascot';
 import { showConfirmation } from '../lib/confirm';
 import InviteCard from '../components/clubs/InviteCard';
-import { readPaymentConfig, canRsvp, formatMoney } from '../lib/payments';
+import { readPaymentConfig, canRsvp, formatMoney, isDropIn } from '../lib/payments';
+import { readVenue, extraCourtsNeeded, composeCourtRequest, mailtoHref, smsHref } from '../lib/courtRequest';
 
 // LEVEL_LABELS is only used inside the guest modal — colocated with LEVEL_COLORS for clarity
 const LEVEL_LABELS: Record<GuestLevel, string> = { E: 'Experienced', I: 'Intermediate', B: 'Beginner' };
@@ -124,7 +125,8 @@ function SessionCard({ day }: { day: Day }) {
   // The rule depends on Admin → Payments: wallet = minimum balance, pay per
   // session = how much they may owe, no payments = never blocked.
   const payCfg = readPaymentConfig(settings);
-  const meetsVoteMinimum = isAdmin || canRsvp(payCfg, myBalance, minVoteBalance);
+  // Drop-in players pay on their own, so their balance never blocks them.
+  const meetsVoteMinimum = isAdmin || isDropIn(payCfg, players.find(p => p.name === myName)?.id) || canRsvp(payCfg, myBalance, minVoteBalance);
   const blockedFromGoing = !meetsVoteMinimum && myStatus !== 'going';
   const gateMsg = payCfg.mode === 'per_session'
     ? `You owe ${formatMoney(-myBalance, payCfg.currency)}. Please pay before voting.`
@@ -879,6 +881,38 @@ function SessionCard({ day }: { day: Day }) {
           )}
         </div>
       )}
+
+      {/* Admins: more players than the booked courts hold. A ready-made email
+          or text asks the venue for another court; the admin presses Send. */}
+      {isAdmin && !isCancelled && !alreadyCompleted && !sessionEnded && (() => {
+        const venue = readVenue(settings);
+        const extra = extraCourtsNeeded(venue, autoCourtsOpen);
+        if (extra <= 0) return null;
+        const req = composeCourtRequest({
+          venue, courtsNeeded: autoCourtsOpen, players: waitlist.totalVoters,
+          dateLabel: date.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }),
+          timeLabel: timeStr, from: myName || undefined,
+        });
+        const btn = 'flex-1 text-center text-xs font-semibold rounded-lg py-2 border transition-colors';
+        return (
+          <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-950/30 p-3">
+            <div className="text-sm font-semibold text-amber-200">
+              {waitlist.totalVoters} going: you need {extra === 1 ? `Court ${autoCourtsOpen}` : `${extra} more courts`}
+            </div>
+            <div className="text-[11px] text-amber-200/70 mt-0.5 mb-2">
+              You book {venue.courtsBooked}. Ask the venue for {extra === 1 ? 'one more' : `${extra} more`}; check the message, then press Send.
+            </div>
+            {venue.email || venue.phone ? (
+              <div className="flex gap-2">
+                {venue.email && <a href={mailtoHref(venue.email, req.subject, req.body)} className={`${btn} bg-amber-600/30 text-amber-100 border-amber-500/40`}>Email venue</a>}
+                {venue.phone && <a href={smsHref(venue.phone, req.sms)} className={`${btn} bg-slate-800/60 text-slate-100 border-slate-700/40`}>Text venue</a>}
+              </div>
+            ) : (
+              <button onClick={() => setActiveTab('admin')} className={`${btn} w-full bg-slate-800/60 text-slate-100 border-slate-700/40`}>Add the venue's email or phone</button>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Progress bar */}
       <div className="mb-3" style={{ overflow: 'visible', position: 'relative' }}>

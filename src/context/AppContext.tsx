@@ -14,7 +14,7 @@ import { COLORS, makeInitials, getUpcomingSessionWeekKey, getCompletedWeekKey, p
 import { getPacificNow, isExtraSessionEnded, applyClubSchedule, getPlayDays, getPlayDay, defaultSessionHours } from '../lib/cutoff';
 import { sessionEndAt, sessionDateForWeek, sessionDateStringForWeek, formatTimeRange, type PlayDay } from '../lib/schedule';
 import { computeSessionCost, computePerPerson, computeFinalizeCharges, computeAdjustedCharges } from '../lib/sessionMath';
-import { readPaymentConfig, applyPaymentRules, splitEqually } from '../lib/payments';
+import { readPaymentConfig, applyPaymentRules, splitEqually, skipDropIns, dropInNamesOf, isDropIn } from '../lib/payments';
 import { notifySessionComplete, sendSessionEmail, registerPlayerForNotifications } from '../lib/notifications';
 import { computeWaitlist, BASE_PER_COURT, type Attendee } from '../lib/waitlist';
 import { readAlertPrefs } from '../lib/alertPrefs';
@@ -895,9 +895,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       // Player-hours model — pure math lives in lib/sessionMath (unit-tested).
       // Club payment rules (Admin → Payments): off / fixed price / guests in person.
-      const { playerCharges, guestCharges } = applyPaymentRules(
-        readPaymentConfig(settings),
-        computeFinalizeCharges({ goingPlayers, guests, hoursMap, totalCost }),
+      // Drop-in players pay on their own: never charged here.
+      const payCfg = readPaymentConfig(settings);
+      const { playerCharges, guestCharges } = skipDropIns(
+        applyPaymentRules(payCfg, computeFinalizeCharges({ goingPlayers, guests, hoursMap, totalCost })),
+        dropInNamesOf(payCfg, players),
       );
 
       const ledgerTxns: Record<string, unknown>[] = [];
@@ -961,8 +963,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const missing = names.filter(name => !players.some(p => p.name === name));
     if (missing.length) return { error: `Not changed: no player profile for ${missing.join(', ')}` };
     const now = new Date().toISOString();
+    // Drop-in players pay on their own: no charge row for them.
+    const payCfg = readPaymentConfig(settings);
     return {
-      rows: names.map(name => ({
+      rows: names.filter(name => !isDropIn(payCfg, players.find(p => p.name === name)!.id)).map(name => ({
         player_id: players.find(p => p.name === name)!.id,
         type: 'match_charge',
         amount: -(chargeByName[name] ?? 0),
@@ -971,7 +975,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         created_at: now,
       })),
     };
-  }, [players]);
+  }, [players, settings]);
 
   // Swap a session's match charges with no window where they're missing:
   // insert the new rows first, then remove the old ones by id. If the insert
@@ -1479,7 +1483,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const txns: Record<string, unknown>[] = [];
 
     // Club payment rules (Admin → Payments): off / fixed price / guests in person.
-    const extraCharges = applyPaymentRules(readPaymentConfig(settings), splitEqually(totalCost, goingNames, guests));
+    const extraPayCfg = readPaymentConfig(settings);
+    const extraCharges = skipDropIns(
+      applyPaymentRules(extraPayCfg, splitEqually(totalCost, goingNames, guests)),
+      dropInNamesOf(extraPayCfg, players),
+    );
 
     extraCharges.playerCharges.forEach(({ name, amount }) => {
       const playerId = nameToId[name];

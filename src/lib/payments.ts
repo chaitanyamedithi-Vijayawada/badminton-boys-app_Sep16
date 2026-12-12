@@ -34,11 +34,17 @@ export interface PaymentConfig {
   methods: PayMethod[];
   /** Pay per session: RSVP is blocked once a player owes more than this (0 = never). */
   maxOwed: number;
+  /**
+   * Drop-in players (player ids): they pay on their own (e.g. at the venue),
+   * so the app never charges them. They still count in the cost split, so the
+   * others pay the same as if the drop-in had paid in the app.
+   */
+  dropInIds: string[];
 }
 
 export const PAYMENT_SETTING_KEYS = [
   'payment_mode', 'price_mode', 'fixed_price', 'guest_rule',
-  'club_currency', 'payment_methods', 'max_owed',
+  'club_currency', 'payment_methods', 'max_owed', 'dropin_players',
 ] as const;
 
 export const METHOD_LABELS: Record<MethodType, string> = {
@@ -87,6 +93,24 @@ export function parseMethods(raw: string | undefined): PayMethod[] {
   }
 }
 
+/** Parse the dropin_players JSON (a list of player ids); drops anything malformed. */
+export function parseDropIns(raw: string | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+    const ids = list.filter((v: unknown): v is string => typeof v === 'string' && v.trim() !== '').map(v => v.trim());
+    return Array.from(new Set(ids)).slice(0, 1000);
+  } catch {
+    return [];
+  }
+}
+
+/** Is this player a drop-in (pays on their own, never charged in the app)? */
+export function isDropIn(cfg: Pick<PaymentConfig, 'dropInIds'>, playerId: string | null | undefined): boolean {
+  return !!playerId && cfg.dropInIds.includes(String(playerId));
+}
+
 /** Read a club's payment rules from the settings key/value map. */
 export function readPaymentConfig(s: Record<string, string | undefined>): PaymentConfig {
   const mode: PaymentMode = s.payment_mode === 'per_session' || s.payment_mode === 'off' ? s.payment_mode : 'wallet';
@@ -110,6 +134,7 @@ export function readPaymentConfig(s: Record<string, string | undefined>): Paymen
     currency,
     methods,
     maxOwed: num(s.max_owed, 30, 0, 100000),
+    dropInIds: parseDropIns(s.dropin_players),
   };
 }
 
@@ -140,6 +165,31 @@ export function applyPaymentRules(
       .map(c => ({ host: c.host, guest: c.guest, amount: price(c.amount) }))
       .filter(c => c.amount > 0);
   return { playerCharges, guestCharges };
+}
+
+/**
+ * Leave drop-in players out of the charges: their own share, and the share of
+ * any guest they bring, is paid outside the app. Pass the drop-ins' names.
+ * The others' shares are unchanged (the split already counted the drop-ins).
+ */
+export function skipDropIns(
+  charges: { playerCharges: PlayerCharge[]; guestCharges: GuestCharge[] },
+  dropInNames: Iterable<string>,
+): { playerCharges: PlayerCharge[]; guestCharges: GuestCharge[] } {
+  const skip = new Set(dropInNames);
+  if (skip.size === 0) return charges;
+  return {
+    playerCharges: charges.playerCharges.filter(c => !skip.has(c.name)),
+    guestCharges: charges.guestCharges.filter(c => !skip.has(c.host)),
+  };
+}
+
+/** Names of the drop-in players among these players. */
+export function dropInNamesOf(
+  cfg: Pick<PaymentConfig, 'dropInIds'>,
+  players: { id?: string | null; name: string }[],
+): string[] {
+  return players.filter(p => isDropIn(cfg, p.id)).map(p => p.name);
 }
 
 // ── Whole cents ───────────────────────────────────────────────────────────────

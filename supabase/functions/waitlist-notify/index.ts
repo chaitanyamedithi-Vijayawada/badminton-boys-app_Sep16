@@ -1,7 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
-import { hasSavedPlayDays, readPlayDays, readTimeZone, wallClockNow, upcomingWeekKey, sessionLabel } from "../_shared/schedule.ts";
+import { hasSavedPlayDays, readPlayDays, readTimeZone, wallClockNow, upcomingWeekKey, sessionLabel, type PlayDay } from "../_shared/schedule.ts";
 
 const service = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -33,6 +33,42 @@ function computeWaitlist(attendees: Attendee[]): { accepted: Attendee[]; waitlis
   const capacity = capacityFor(courtsOpenFor(total));
   const acceptedCount = Math.min(total, capacity);
   return { accepted: ordered.slice(0, acceptedCount), waitlisted: ordered.slice(acceptedCount) };
+}
+
+// courts_booked (0/missing = off) vs the courts the players need. The admins'
+// push carries no venue details; Home shows the ready-made email/text.
+// Remembered per session id in settings.court_alert_<day> = "<week>:<courts>",
+// so each new court count alerts once and the key never piles up.
+async function alertExtraCourt(
+  supabase: ClubClient, settings: Record<string, string>, pd: PlayDay, all: PlayDay[],
+  week: string, total: number, dryRun: boolean,
+): Promise<string | null> {
+  const booked = Math.floor(Number(settings['courts_booked']));
+  if (!Number.isFinite(booked) || booked <= 0) return null;
+  const needed = courtsOpenFor(total);
+  if (needed <= booked) return null;
+  const key = `court_alert_${pd.id}`;
+  const [lastWeek, lastCourts] = (settings[key] ?? '').split(':');
+  if (lastWeek === week && Number(lastCourts) >= needed) return null;
+  if (dryRun) return `would alert: ${total} going, need ${needed}, booked ${booked}`;
+  const label = sessionLabel(pd, all);
+  try {
+    await fetch(SEND_NOTIFICATION_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}`, 'apikey': SERVICE_KEY },
+      body: JSON.stringify({
+        headings: { en: `🏸 Need court ${needed} for ${label}` },
+        contents: { en: `${total} going and you book ${booked}. Open Home to ask the venue for another court.` },
+        to: { admins: true },
+        club_id: supabase.clubId,
+      }),
+    });
+  } catch (e) {
+    console.warn('waitlist-notify court alert error', String(e));
+    return null;
+  }
+  await supabase.from('settings').upsert({ key, value: `${week}:${needed}` }, { onConflict: 'key' });
+  return `alerted: ${total} going, need ${needed}, booked ${booked}`;
 }
 
 // By player id: names repeat across clubs.
@@ -124,6 +160,12 @@ async function runForClub(supabase: ClubClient, dryRun: boolean) {
       });
 
       const { accepted, waitlisted } = computeWaitlist([...members, ...guests]);
+
+      // More players than the courts the group books (Admin → Group → Venue):
+      // tell the admins once per session and court count. They send the
+      // request to the venue themselves from Home (never automatic).
+      const courtAlert = await alertExtraCourt(supabase, settings, pd, playDays, week, members.length + guests.length, dryRun);
+      if (courtAlert) results.push({ day, week, courtAlert });
       const acceptedMembers = accepted.filter(a => !a.isGuest).map(a => a.name);
       const waitlistedMembers = waitlisted.filter(a => !a.isGuest).map(a => a.name);
 

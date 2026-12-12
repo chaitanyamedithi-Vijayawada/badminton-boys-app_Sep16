@@ -155,3 +155,30 @@ describe('methodKeyOf', () => {
     expect(methodKeyOf(undefined)).toBe('other');
   });
 });
+
+describe('drop-in players', () => {
+  it('reads dropin_players and ignores junk', async () => {
+    const { readPaymentConfig, parseDropIns } = await import('../payments');
+    expect(readPaymentConfig({}).dropInIds).toEqual([]);
+    expect(readPaymentConfig({ dropin_players: '["a","b","a"," "]' }).dropInIds).toEqual(['a', 'b']);
+    expect(parseDropIns('not json')).toEqual([]);
+    expect(parseDropIns('{"a":1}')).toEqual([]);
+  });
+
+  it('skips drop-ins and their guests, others pay the same share', async () => {
+    const { readPaymentConfig, applyPaymentRules, splitEqually, skipDropIns, dropInNamesOf } = await import('../payments');
+    const cfg = readPaymentConfig({ dropin_players: '["id-b"]' });
+    const players = [{ id: 'id-a', name: 'A' }, { id: 'id-b', name: 'B' }, { id: 'id-c', name: 'C' }];
+    const all = applyPaymentRules(cfg, splitEqually(30, ['A', 'B', 'C'], [{ name: 'G', brought_by: 'B' }]));
+    const out = skipDropIns(all, dropInNamesOf(cfg, players));
+    expect(out.playerCharges).toEqual([{ name: 'A', amount: 7.5 }, { name: 'C', amount: 7.5 }]);
+    expect(out.guestCharges).toEqual([]);
+  });
+
+  it('drop-ins are never low balance', async () => {
+    const { lowBalanceRule, isLowBalance } = await import('../lowBalance');
+    const rule = lowBalanceRule({ dropin_players: '["x"]' });
+    expect(isLowBalance({ id: 'x', name: 'X', balance: -50 }, rule)).toBe(false);
+    expect(isLowBalance({ id: 'y', name: 'Y', balance: -50 }, rule)).toBe(true);
+  });
+});
