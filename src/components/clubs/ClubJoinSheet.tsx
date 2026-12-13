@@ -2,14 +2,15 @@ import { useEffect, useState } from 'react';
 import { Users, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { pendingInvite, savePendingInvite } from '../../lib/invite';
-import { joinClub, previewInvite, type InvitePreview } from '../../lib/clubsApi';
+import { joinClub, previewInvite, switchClub, type InvitePreview } from '../../lib/clubsApi';
+import { getClubId } from '../../lib/clubScope';
 import { DEMO_MODE } from '../../lib/supabase';
 
 // Shown when this device holds an invite code (from a /join/<code> link or a
 // pasted code). Signed in: pick your name in that club and join. Signed out:
 // a reminder to sign in first; the code waits on the device.
 export default function ClubJoinSheet() {
-  const { isLoggedIn, myName, dataReady } = useApp();
+  const { isLoggedIn, myName, dataReady, memberships } = useApp();
   const [code, setCode] = useState<string | null>(() => pendingInvite());
   const [club, setClub] = useState<InvitePreview | null | undefined>(undefined);
   const [name, setName] = useState(myName || '');
@@ -27,6 +28,10 @@ export default function ClubJoinSheet() {
   if (!code || DEMO_MODE || !dataReady || club === undefined) return null;
 
   const dismiss = () => { savePendingInvite(null); setCode(null); };
+  // Someone opening an invite to a group they're already in (often their own
+  // link): say so, and offer to open that group instead of a Join button.
+  const alreadyIn = isLoggedIn && !!club && !!memberships?.some(m => m.club_id === club.club_id);
+  const openGroup = () => { if (!club) return; const id = club.club_id; dismiss(); switchClub(id); };
   const join = async () => {
     setBusy(true); setError('');
     const err = await joinClub(code, name);
@@ -41,14 +46,24 @@ export default function ClubJoinSheet() {
           <div className="flex items-center gap-3">
             <span className="w-10 h-10 rounded-full bg-orange-500/20 text-orange-300 flex items-center justify-center"><Users size={20} /></span>
             <div>
-              <div className="text-xs text-slate-400">You're invited to</div>
+              <div className="text-xs text-slate-400">{alreadyIn ? "You're already in" : "You're invited to"}</div>
               <div className="text-lg font-bold text-slate-100">{club ? club.name : 'a group'}</div>
             </div>
           </div>
           <button onClick={dismiss} aria-label="Not now" className="p-2 text-slate-400"><X size={18} /></button>
         </div>
 
-        {!club ? (
+        {alreadyIn && club ? (
+          <>
+            <p className="mt-4 text-sm text-slate-300">
+              {club.club_id === getClubId() ? 'This is the group you have open now.' : 'You are already a member of this group.'} Share the link with friends you want to invite.
+            </p>
+            <button
+              onClick={club.club_id === getClubId() ? dismiss : openGroup}
+              className="mt-4 w-full rounded-xl bg-orange-500 text-white font-bold py-3"
+            >{club.club_id === getClubId() ? 'Got it' : `Open ${club.name}`}</button>
+          </>
+        ) : !club ? (
           <p className="mt-4 text-sm text-slate-300">That invite code ({code}) didn't work. Ask whoever sent it for a new link.</p>
         ) : club.is_full ? (
           <p className="mt-4 text-sm text-slate-300">This group is full on the free plan. Ask an admin to make room, then open the link again.</p>
