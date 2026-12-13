@@ -40,8 +40,8 @@ export default function ClubJoinSheet() {
   };
 
   return (
-    <div className="fixed inset-0 z-[997] flex items-end justify-center bg-black/50" role="dialog" aria-modal="true">
-      <div className="w-full max-w-[480px] rounded-t-3xl bg-slate-900 border border-white/10 p-5 pb-8">
+    <div className="fixed inset-0 z-[997] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+      <div className="w-full max-w-[420px] rounded-3xl bg-slate-900 border border-white/10 p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="w-10 h-10 rounded-full bg-orange-500/20 text-orange-300 flex items-center justify-center"><Users size={20} /></span>
