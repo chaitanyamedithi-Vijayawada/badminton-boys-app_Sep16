@@ -5,6 +5,7 @@ import BottomNav from './components/BottomNav';
 import SubTabBar from './components/SubTabBar';
 import Toast from './components/Toast';
 import DemoBanner from './components/DemoBanner';
+import OfflineBanner from './components/OfflineBanner';
 import ContentSkeleton from './components/ContentSkeleton';
 import PullToRefresh from './components/PullToRefresh';
 import SplashScreen from './components/SplashScreen';
@@ -21,13 +22,41 @@ import HomeTab from './tabs/HomeTab';
 // The login screen is only needed by players who aren't signed in yet.
 const NamePicker = lazy(() => import('./components/NamePicker'));
 const ClubJoinSheet = lazy(() => import('./components/clubs/ClubJoinSheet'));
-const PlayersTab = lazy(() => import('./tabs/PlayersTab'));
-const FeesTab = lazy(() => import('./tabs/FeesTab'));
-const AdminTab = lazy(() => import('./tabs/AdminTab'));
-const HistoryTab = lazy(() => import('./tabs/HistoryTab'));
-const MatchTab = lazy(() => import('./tabs/MatchTab'));
-const TournamentTab = lazy(() => import('./tabs/TournamentTab'));
-const ExercisesTab = lazy(() => import('./tabs/ExercisesTab'));
+const loadPlayersTab = () => import('./tabs/PlayersTab');
+const loadFeesTab = () => import('./tabs/FeesTab');
+const loadAdminTab = () => import('./tabs/AdminTab');
+const loadHistoryTab = () => import('./tabs/HistoryTab');
+const loadMatchTab = () => import('./tabs/MatchTab');
+const loadTournamentTab = () => import('./tabs/TournamentTab');
+const loadExercisesTab = () => import('./tabs/ExercisesTab');
+const PlayersTab = lazy(loadPlayersTab);
+const FeesTab = lazy(loadFeesTab);
+const AdminTab = lazy(loadAdminTab);
+const HistoryTab = lazy(loadHistoryTab);
+const MatchTab = lazy(loadMatchTab);
+const TournamentTab = lazy(loadTournamentTab);
+const ExercisesTab = lazy(loadExercisesTab);
+
+// Once Home is on screen, fetch the other tabs quietly (one at a time, when the
+// phone is idle) so the first tap on a tab doesn't wait for a download. The iOS
+// app has no service worker to do this, and on a weak signal it was the delay.
+let tabsPrefetched = false;
+function prefetchTabs(isAdmin: boolean) {
+  if (tabsPrefetched) return;
+  tabsPrefetched = true;
+  const queue = [loadFeesTab, loadPlayersTab, loadHistoryTab, loadTournamentTab, loadExercisesTab];
+  if (isAdmin) queue.push(loadAdminTab);
+  const idle = (cb: () => void) => {
+    const ric = (window as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (ric) ric(cb, { timeout: 3000 }); else setTimeout(cb, 300);
+  };
+  const next = () => {
+    const load = queue.shift();
+    if (!load) return;
+    idle(() => { load().catch(() => { /* offline: it loads on tap instead */ }).finally(next); });
+  };
+  setTimeout(next, 1500);
+}
 import { getSavedTheme, applyTheme } from './lib/constants';
 import { isRetiredTab } from './lib/navGroups';
 
@@ -35,6 +64,9 @@ function TabContent() {
   const { activeTab, dataReady, currentUser } = useApp();
   // A player who lands on Admin (an old saved tab) sees Home instead.
   const playerOnAdmin = activeTab === 'admin' && !!currentUser && currentUser.role !== 'admin';
+
+  const isAdmin = currentUser?.role === 'admin';
+  useEffect(() => { if (dataReady) prefetchTabs(isAdmin); }, [dataReady, isAdmin]);
 
   if (!dataReady) return <ContentSkeleton />;
 
@@ -133,6 +165,7 @@ function AppInner() {
             {!guest && <>
               <Header showAdmins={activeTab === 'match'} />
               <DemoBanner />
+              <OfflineBanner />
               <PullToRefresh onRefresh={refreshTab}>
                 <div className="app-content">
                   <TabContent />

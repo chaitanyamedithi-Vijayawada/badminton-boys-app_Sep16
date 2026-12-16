@@ -1,4 +1,6 @@
 import GroupSetupWizard, { useEnsureEmailSaved } from '../components/onboarding/GroupSetupWizard';
+import { useOnline } from '../hooks/useOnline';
+import { isOffline } from '../lib/offlineCache';
 import { markRsvped } from '../lib/firstRun';
 import { registerNativePush } from '../lib/nativePush';
 import { useState, useCallback, useEffect } from 'react';
@@ -65,6 +67,7 @@ function SessionCard({ day }: { day: Day }) {
     verifyAdminPin, adminWrite, currentUser, isLoggedIn, setShowNamePicker, completeSession,
     handleSendSessionEmails, rsvpTimestamps, rsvpHours, handleSetRsvpHours, setActiveTab,
   } = useApp();
+  const online = useOnline();
 
   const [guestModal, setGuestModal] = useState(false);
   const [guestName, setGuestName] = useState('');
@@ -254,6 +257,7 @@ function SessionCard({ day }: { day: Day }) {
   // only shows the on-screen toasts below.
 
   const handleRsvp = useCallback(async (status: RsvpStatus) => {
+    if (isOffline()) { showToast("You're offline. Try again when you have signal."); return; }
     if (!myName) { showToast('Please select your name first'); return; }
     if (cutoffPassed && status === 'skip') { showToast('The cancel-by time has passed'); return; }
     // The server enforces the same rules (rsvps_enforce_window); checking here
@@ -777,7 +781,9 @@ function SessionCard({ day }: { day: Day }) {
                   </button>
                   {!cutoffPassed && myStatus !== 'skip' && (
                     <button
-                      onClick={() => handleRsvp('skip')}
+                      disabled={!online}
+                    style={!online ? { opacity: 0.5 } : undefined}
+                    onClick={() => handleRsvp('skip')}
                       className="mt-2 w-full py-2 text-xs font-semibold text-slate-400 hover:text-slate-200"
                     >
                       Can't make it
@@ -802,7 +808,9 @@ function SessionCard({ day }: { day: Day }) {
                   )}
                   {!cutoffPassed ? (
                     <button
-                      onClick={() => handleRsvp('skip')}
+                      disabled={!online}
+                    style={!online ? { opacity: 0.5 } : undefined}
+                    onClick={() => handleRsvp('skip')}
                       className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-slate-500/60 text-slate-100 bg-slate-700/40 hover:bg-slate-700/70 active:scale-[0.98] transition flex items-center justify-center gap-2 shadow-sm"
                     >
                       <XCircle size={15} className="text-red-400" />
@@ -824,6 +832,8 @@ function SessionCard({ day }: { day: Day }) {
                     </div>
                   )}
                   <button
+                    disabled={!online}
+                    style={!online ? { opacity: 0.5 } : undefined}
                     onClick={() => handleRsvp('going')}
                     className="w-full py-3.5 rounded-xl btn-gradient text-white text-base font-bold shadow-lg shadow-[#7c5cff]/25 active:scale-[0.98] transition-transform"
                   >
@@ -834,7 +844,9 @@ function SessionCard({ day }: { day: Day }) {
                   </button>
                   {!cutoffPassed && myStatus !== 'skip' && (
                     <button
-                      onClick={() => handleRsvp('skip')}
+                      disabled={!online}
+                    style={!online ? { opacity: 0.5 } : undefined}
+                    onClick={() => handleRsvp('skip')}
                       className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-slate-700 text-slate-300 hover:border-slate-500 transition-colors"
                     >
                       Can't make it
