@@ -17,3 +17,9 @@
 # iOS app: Face ID passkeys + links (Apple fetches this; must be JSON).
 /.well-known/apple-app-site-association
   Content-Type: application/json
+
+# Built app files have a fingerprint in their name (index-AbC123.js), so a new
+# version always gets a new name. Phones can keep them for good: no re-check on
+# every launch. Matters most in the iOS app, which has no service worker.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

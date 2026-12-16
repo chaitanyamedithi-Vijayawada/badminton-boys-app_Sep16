@@ -1,4 +1,6 @@
 import { markRsvped } from '../lib/firstRun';
+import { useOnline } from '../hooks/useOnline';
+import { isOffline } from '../lib/offlineCache';
 import { registerNativePush } from '../lib/nativePush';
 import { useState, useCallback } from 'react';
 import { X, Clock, AlertCircle, UserPlus, Lock, Unlock, CheckCircle, XCircle } from 'lucide-react';
@@ -37,6 +39,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
     handleToggleExtraSessionLock, handleSendExtraSessionEmails,
     completeExtraSession, currentUser,
   } = useApp();
+  const online = useOnline();
 
   const [guestModal, setGuestModal] = useState(false);
   const [guestName, setGuestName] = useState('');
@@ -80,6 +83,7 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
   const perPerson = totalGoing > 0 ? totalCost / totalGoing : 0;
 
   const handleRsvp = useCallback(async (status: 'going' | 'skip') => {
+    if (isOffline()) { showToast("You're offline. Try again when you have signal."); return; }
     if (!myName) { showToast('Please select your name first'); return; }
     if (isLocked) { showToast('Voting is locked by admin 🔒'); return; }
     if (cutoffPassed && status === 'skip') { showToast('Cannot cancel after cutoff'); return; }
@@ -397,7 +401,9 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
               </div>
               {!cutoffPassed && (
                 <button
-                  onClick={() => handleRsvp('skip')}
+                  disabled={!online}
+                    style={!online ? { opacity: 0.5 } : undefined}
+                    onClick={() => handleRsvp('skip')}
                   className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-slate-500/60 text-slate-100 bg-slate-700/40 hover:bg-slate-700/70 active:scale-[0.98] transition flex items-center justify-center gap-2 shadow-sm"
                 >
                   <XCircle size={15} className="text-red-400" />
@@ -414,14 +420,18 @@ export default function ExtraSessionCard({ session }: { session: ExtraSession })
                 </div>
               )}
               <button
-                onClick={() => handleRsvp('going')}
+                disabled={!online}
+                    style={!online ? { opacity: 0.5 } : undefined}
+                    onClick={() => handleRsvp('going')}
                 className="w-full py-3.5 rounded-xl btn-gradient text-white text-base font-bold active:scale-[0.98] transition-transform"
               >
                 {myStatus === 'skip' ? "Actually, I'm coming" : "I'm coming"}
               </button>
               {!cutoffPassed && myStatus !== 'skip' && (
                 <button
-                  onClick={() => handleRsvp('skip')}
+                  disabled={!online}
+                    style={!online ? { opacity: 0.5 } : undefined}
+                    onClick={() => handleRsvp('skip')}
                   className="mt-2 w-full py-2.5 rounded-xl text-sm font-semibold border border-slate-700 text-slate-300 hover:border-slate-500 transition-colors"
                 >
                   Can't make it

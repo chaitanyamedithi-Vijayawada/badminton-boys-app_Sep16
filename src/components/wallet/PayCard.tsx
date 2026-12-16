@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Send, Check, Clock, AlertCircle, X, List } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useOnline } from '../../hooks/useOnline';
 import { supabase } from '../../lib/supabase';
 import { notifyTransferSubmitted } from '../../lib/notifications';
 import { readPaymentConfig, formatMoney, suggestedAmount, METHOD_LABELS, isDropIn } from '../../lib/payments';
@@ -15,6 +16,7 @@ export default function PayCard({ onShowHistory }: { onShowHistory?: () => void 
   const {
     myName, players, showToast, playerTransfers, loadPlayerTransfers, isLoggedIn, settings,
   } = useApp();
+  const online = useOnline();
   const [submitting, setSubmitting] = useState(false);
   const [showPayConfirm, setShowPayConfirm] = useState(false);
   const [customAmount, setCustomAmount] = useState('50');
@@ -50,6 +52,7 @@ export default function PayCard({ onShowHistory }: { onShowHistory?: () => void 
 
   const handleSubmitTransfer = async () => {
     if (!myName || submitting) return;
+    if (!online) { showToast("You're offline. Try again when you have signal."); return; }
     if (myPendingTransfer) { showToast('You already have a pending transfer'); return; }
     const parsed = parseFloat(customAmount);
     if (!parsed || parsed <= 0) { showToast('Enter a valid amount'); return; }
@@ -101,8 +104,10 @@ export default function PayCard({ onShowHistory }: { onShowHistory?: () => void 
             <button
               onClick={() => {
                 if (myPendingTransfer) { showToast('Your last payment is still waiting for the organiser'); return; }
+                if (!online) { showToast("You're offline. Try again when you have signal."); return; }
                 setPanelOpen(o => !o);
               }}
+              style={!online && !myPendingTransfer ? { opacity: 0.5 } : undefined}
               aria-expanded={panelOpen && !myPendingTransfer}
               className={`flex-1 flex items-center justify-center gap-1.5 rounded-full py-2 text-sm font-semibold transition-all ${
                 myPendingTransfer ? 'bg-white/5 text-slate-400 border border-white/10' : 'btn-gradient text-white hover:brightness-110'

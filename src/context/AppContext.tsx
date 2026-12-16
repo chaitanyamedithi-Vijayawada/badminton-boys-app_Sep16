@@ -9,7 +9,8 @@ import { supabase, DEMO_MODE } from '../lib/supabase';
 import { exitDemo } from '../lib/demo/mode';
 import type { Session } from '@supabase/supabase-js';
 import { adoptSession, authClient, currentSession, hasStoredSession, invokeFunction, resolveClub, signOut } from '../lib/auth';
-import { getClubId, preferredClubId, type Membership } from '../lib/clubScope';
+import { getClubId, preferredClubId, setClubId, type Membership } from '../lib/clubScope';
+import { saveSnapshot, loadSnapshot, clearSnapshots, isOffline, setLastSync } from '../lib/offlineCache';
 import { COLORS, makeInitials, getUpcomingSessionWeekKey, getCompletedWeekKey, parseCourtSplit } from '../lib/constants';
 import { getPacificNow, isExtraSessionEnded, applyClubSchedule, getPlayDays, getPlayDay, defaultSessionHours } from '../lib/cutoff';
 import { sessionEndAt, sessionDateForWeek, sessionDateStringForWeek, formatTimeRange, type PlayDay } from '../lib/schedule';
@@ -384,6 +385,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     adminPinRef.current = '';
     localStorage.removeItem('lb_name');
     localStorage.removeItem('lb_logged_in');
+    clearSnapshots();
+    setLastSync(null);
     void signOut();
   }, [setMyName]);
 
@@ -444,6 +447,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const { data } = await supabase.from('settings').select('key, value');
     const map: Record<string, string> = {};
     (data ?? []).forEach((s: { key: string; value: string }) => { map[s.key] = s.value; });
+    applySettingsMap(map);
+  }, []);
+
+  // Shared by loadSettings and the saved copy shown at launch.
+  const applySettingsMap = useCallback((map: Record<string, string>) => {
     // Apply the club schedule (play days + time zone) before anything reads
     // the clock or week keys with the new settings.
     applyClubSchedule(map);
@@ -1521,11 +1529,80 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // ── Bootstrap ────────────────────────────────────────────────────────────────
   const bootstrapped = useRef(false);
 
+  // The last data, saved on this device (src/lib/offlineCache.ts). Shown at
+  // launch so tabs appear at once, and read-only while offline.
+  const snapshotData = {
+    myName, memberships, playerRows: playerRowsRef.current, players, settings,
+    rsvpData, guestData, rsvpTimestamps, rsvpHours, attendanceData, completedSessions,
+    pendingPayments, confirmedPayments, playerTransfers, courtPayments, miscExpenses,
+    extraSessions, extraSessionRsvps, extraSessionGuests,
+  };
+  type SnapshotData = typeof snapshotData;
+  // Saved only after a full load from the server, never from the saved copy.
+  const freshLoad = useRef(false);
+
+  const hydrateFromSnapshot = useCallback((): boolean => {
+    if (DEMO_MODE || !hasStoredSession()) return false;
+    const club = preferredClubId();
+    const snap = loadSnapshot<SnapshotData>(club);
+    if (!snap) return false;
+    const d = snap.data;
+    // Keep writes inside the saved group until the server confirms it.
+    if (!getClubId()) setClubId(club);
+    if (d.myName) setMyName(d.myName);
+    if (d.memberships) setMemberships(d.memberships);
+    playerRowsRef.current = d.playerRows ?? [];
+    setPlayers(d.players ?? []);
+    applySettingsMap(d.settings ?? {});
+    setRsvpData(d.rsvpData ?? {});
+    setGuestData(d.guestData ?? {});
+    setRsvpTimestamps(d.rsvpTimestamps ?? {});
+    setRsvpHours(d.rsvpHours ?? {});
+    setAttendanceData(d.attendanceData ?? []);
+    setCompletedSessions(d.completedSessions ?? []);
+    setPendingPayments(d.pendingPayments ?? []);
+    setConfirmedPayments(d.confirmedPayments ?? []);
+    setPlayerTransfers(d.playerTransfers ?? []);
+    setCourtPayments(d.courtPayments ?? []);
+    setMiscExpenses(d.miscExpenses ?? []);
+    setExtraSessions(d.extraSessions ?? []);
+    setExtraSessionRsvps(d.extraSessionRsvps ?? []);
+    setExtraSessionGuests(d.extraSessionGuests ?? []);
+    setLastSync(snap.savedAt);
+    return true;
+  }, [setMyName, applySettingsMap]);
+
+  // Save a fresh copy a moment after the data settles (realtime updates too).
+  const snapshotRef = useRef(snapshotData);
+  snapshotRef.current = snapshotData;
+  useEffect(() => {
+    if (!dataReady || !freshLoad.current || DEMO_MODE || !isLoggedIn) return;
+    const t = setTimeout(() => {
+      const d = snapshotRef.current;
+      // A list that came back empty usually means a request failed; keep the
+      // last good copy rather than saving a blank one.
+      if (!d.myName || d.players.length === 0) return;
+      const now = new Date();
+      if (saveSnapshot(getClubId(), d, now)) setLastSync(now.toISOString());
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [
+    dataReady, isLoggedIn, myName, players, settings, rsvpData, guestData, rsvpHours, attendanceData,
+    completedSessions, pendingPayments, playerTransfers, courtPayments, miscExpenses,
+    extraSessions, extraSessionRsvps, extraSessionGuests,
+  ]);
+
   useEffect(() => {
     if (bootstrapped.current) return;
     bootstrapped.current = true;
 
+    // Show the saved copy straight away; fresh data replaces it below.
+    if (hydrateFromSnapshot()) setDataReady(true);
+
     const loadAll = async () => {
+      // No connection: keep showing the saved copy. Loading now would only
+      // blank the screen; it runs again when the phone is back online.
+      if (isOffline()) return;
       // Pick the club first: every query below is kept inside it.
       // Your name in this club comes from your membership, not the device.
       const ms = await resolveClub();
@@ -1554,8 +1631,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         loadExtraSessionGuests(),
       ]);
     };
-    reloadAllRef.current = loadAll;
-    void loadAll().then(() => setDataReady(true));
+    reloadAllRef.current = async () => {
+      await loadAll();
+      if (!isOffline()) freshLoad.current = true;
+    };
+    void reloadAllRef.current().then(() => setDataReady(true));
   }, [
     loadPlayers, loadSettings, loadRSVPs, loadAttendance, loadCompletedSessions,
     loadPendingPayments, loadPlayerTransfers, loadCourtPayments, loadMiscExpenses,
@@ -1580,8 +1660,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     { table: 'payments', onChange: () => loadPendingPayments() },
     { table: 'court_payments', onChange: () => loadCourtPayments() },
   ], {
-    onResume: () => { void reloadAllRef.current?.(); void loadWallets(); },
+    onResume: () => { if (isOffline()) return; void reloadAllRef.current?.(); void loadWallets(); },
   });
+
+  // Back online after a gap: load everything fresh.
+  useEffect(() => {
+    const onOnline = () => { void reloadAllRef.current?.(); void loadWallets(); };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [loadWallets]);
 
   // ── Name picker trigger ───────────────────────────────────────────────────────
   useEffect(() => {
