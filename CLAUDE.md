@@ -85,7 +85,8 @@ npm test           # vitest, all tests must pass
   it blocks RSVPs.
 - **Courts per session.** `src/lib/waitlist.ts` (copied to `_shared`) decides
   courts, waitlist and who is charged. Courts open as players join, but never
-  past `settings.courts_booked` when it is set; "Court N confirmed" on Home
+  past the courts booked for that play day (`settings.courts_booked_<day>`, 0 =
+  no limit; days not saved yet use the older single `courts_booked`); "Approve Court N" on Home
   saves `courts_confirmed_<week>_<day>` (total courts) for that session only.
   Deploy `finalize-regular-sessions` and `waitlist-notify` with any change.
 - **Extra-session charges have no `session_id`**; they're matched by note:

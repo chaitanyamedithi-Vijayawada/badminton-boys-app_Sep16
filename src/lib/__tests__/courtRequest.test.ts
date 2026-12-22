@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readVenue, extraCourtsNeeded, composeCourtRequest, mailtoHref, smsHref } from '../courtRequest';
+import { readVenue, extraCourtsNeeded, composeCourtRequest, mailtoHref, gmailHref, smsHref } from '../courtRequest';
 
 describe('court request', () => {
   it('is off until courts_booked is set', () => {
@@ -24,6 +24,10 @@ describe('court request', () => {
     expect(r.body.trim().endsWith('Sam')).toBe(true);
     expect(r.sms).toContain('one more court');
     expect(mailtoHref(venue.email, r.subject, r.body)).toMatch(/^mailto:desk@example\.com\?subject=Extra%20court/);
+    const g = new URL(gmailHref(venue.email, r.subject, r.body));
+    expect([g.host, g.searchParams.get('to'), g.searchParams.get('su'), g.searchParams.get('body')]).toEqual(['mail.google.com', venue.email, r.subject, r.body]);
+    expect(g.searchParams.has('authuser')).toBe(false);
+    expect(new URL(gmailHref(venue.email, 's', 'b', 'club+1@example.com')).searchParams.get('authuser')).toBe('club+1@example.com');
     expect(smsHref(venue.phone, 'hi there', false)).toBe('sms:+16045550100?body=hi%20there');
     expect(smsHref(venue.phone, 'hi', true)).toBe('sms:+16045550100&body=hi');
   });

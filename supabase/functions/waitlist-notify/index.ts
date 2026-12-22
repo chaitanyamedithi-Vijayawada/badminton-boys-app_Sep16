@@ -39,7 +39,7 @@ async function alertExtraCourt(
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}`, 'apikey': SERVICE_KEY },
       body: JSON.stringify({
         headings: { en: `🏸 Need court ${needed} for ${label}` },
-        contents: { en: `${total} going and you have ${booked} ${booked === 1 ? 'court' : 'courts'}. Ask the venue from Home, then confirm the court to move the waitlist up.` },
+        contents: { en: `${total} going and you have ${booked} ${booked === 1 ? 'court' : 'courts'}. Ask the venue from Home, then approve the court to move the waitlist up.` },
         to: { admins: true },
         club_id: supabase.clubId,
       }),

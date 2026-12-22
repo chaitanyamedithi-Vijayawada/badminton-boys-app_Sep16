@@ -32,7 +32,7 @@ import { playMascot, shouldRemindOnce } from '../lib/mascot';
 import { showConfirmation } from '../lib/confirm';
 import InviteCard from '../components/clubs/InviteCard';
 import { readPaymentConfig, canRsvp, formatMoney, isDropIn } from '../lib/payments';
-import { readVenue, extraCourtsNeeded, composeCourtRequest, mailtoHref, smsHref } from '../lib/courtRequest';
+import { readVenue, extraCourtsNeeded, composeCourtRequest, mailtoHref, gmailHref, smsHref } from '../lib/courtRequest';
 
 // LEVEL_LABELS is only used inside the guest modal — colocated with LEVEL_COLORS for clarity
 const LEVEL_LABELS: Record<GuestLevel, string> = { E: 'Experienced', I: 'Intermediate', B: 'Beginner' };
@@ -910,7 +910,7 @@ function SessionCard({ day }: { day: Day }) {
       {/* Admins: more players than the booked courts hold. A ready-made email
           or text asks the venue for another court; the admin presses Send. */}
       {isAdmin && !isCancelled && !alreadyCompleted && !sessionEnded && (() => {
-        const saved = readVenue(settings);
+        const saved = readVenue(settings, day);
         if (!courtCap || saved.courtsBooked <= 0) return null;
         const confirmedExtra = courtCap.max > saved.courtsBooked;
         // What the group has for this session, including confirmed extras.
@@ -918,7 +918,7 @@ function SessionCard({ day }: { day: Day }) {
         const extra = extraCourtsNeeded(venue, courtsNeeded);
         const undo = confirmedExtra && (
           <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-300/90">
-            <span>Court {courtCap.max} confirmed for this session</span>
+            <span>Court {courtCap.max} approved for this session</span>
             <button onClick={() => saveCourtsConfirmed(courtCap.max - 1)} disabled={savingCourt} className="underline text-slate-400 py-1 px-1">Undo</button>
           </div>
         );
@@ -935,12 +935,27 @@ function SessionCard({ day }: { day: Day }) {
               {waitlist.totalVoters} going: you need {extra === 1 ? `Court ${courtsNeeded}` : `${extra} more courts`}
             </div>
             <div className="text-[11px] text-amber-200/70 mt-0.5 mb-2">
-              You have {venue.courtsBooked}. Ask the venue for {extra === 1 ? 'one more' : `${extra} more`}. Extra players wait until you confirm it here.
+              You have {venue.courtsBooked}. Ask the venue for {extra === 1 ? 'one more' : `${extra} more`}. Extra players wait until you approve it here.
             </div>
             {venue.email || venue.phone ? (
-              <div className="flex gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {venue.email && <a href={mailtoHref(venue.email, req.subject, req.body)} className={`${btn} bg-amber-600/30 text-amber-100 border-amber-500/40`}>Email venue</a>}
                 {venue.phone && <a href={smsHref(venue.phone, req.sms)} className={`${btn} bg-slate-800/60 text-slate-100 border-slate-700/40`}>Text venue</a>}
+                {venue.email && <a href={gmailHref(venue.email, req.subject, req.body, venue.fromEmail)} target="_blank" rel="noopener noreferrer" className={`${btn} bg-slate-800/60 text-slate-100 border-slate-700/40`}>Open in Gmail</a>}
+                <button
+                  onClick={async () => {
+                    try { await navigator.clipboard.writeText(venue.email ? req.body : req.sms); showToast('Message copied'); }
+                    catch { showToast("Couldn't copy. Try Email or Gmail instead."); }
+                  }}
+                  className={`${btn} bg-slate-800/60 text-slate-100 border-slate-700/40`}
+                >
+                  Copy message
+                </button>
+                {venue.email && venue.fromEmail && (
+                  <div className="col-span-2 text-[11px] text-amber-200/70 break-words">
+                    To send from {venue.fromEmail}, use Open in Gmail. Email venue uses your mail app's own account.
+                  </div>
+                )}
               </div>
             ) : (
               <button onClick={() => setActiveTab('admin')} className={`${btn} w-full bg-slate-800/60 text-slate-100 border-slate-700/40`}>Add the venue's email or phone</button>
@@ -950,7 +965,7 @@ function SessionCard({ day }: { day: Day }) {
               disabled={savingCourt}
               className={`${btn} w-full mt-2 bg-emerald-600/30 text-emerald-100 border-emerald-500/40 disabled:opacity-50`}
             >
-              Venue said yes: Court {courtCap.max + 1} confirmed
+              Approve Court {courtCap.max + 1} (venue said yes)
             </button>
             {undo && <div className="mt-2">{undo}</div>}
           </div>

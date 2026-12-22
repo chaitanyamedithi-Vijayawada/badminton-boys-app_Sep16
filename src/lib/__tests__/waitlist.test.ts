@@ -57,6 +57,14 @@ describe('booked courts cap', () => {
     expect(courtCapFor({ ...confirmed, courts_booked: '3' }, week, day)).toEqual({ max: 3, min: 1 });
     expect(courtCapFor({ courts_booked: '9' }, week, day)?.max).toBe(4);
   });
+  it('a play day can have its own number; blank falls back to the usual one', () => {
+    const s = { courts_booked: '2', courts_booked_wednesday: '3', courts_booked_saturday: '' };
+    expect(courtCapFor(s, week, 'wednesday')?.max).toBe(3);
+    expect(courtCapFor(s, week, 'saturday')?.max).toBe(2);
+    expect(courtCapFor({ ...s, courts_booked_saturday: '0' }, week, 'saturday')).toBeUndefined();
+    expect(courtCapFor({ courts_booked_wednesday: '1' }, week, 'saturday')).toBeUndefined();
+    expect(courtCapFor({ courts_booked_wednesday: '1' }, week, 'wednesday')?.max).toBe(1);
+  });
   it('the server copy is identical', () => {
     const root = resolve(__dirname, '../../..');
     expect(readFileSync(resolve(root, 'supabase/functions/_shared/waitlist.ts'), 'utf8'))

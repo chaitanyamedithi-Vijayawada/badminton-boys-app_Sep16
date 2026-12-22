@@ -10,8 +10,8 @@
 //     with at least 4 players (auto-cancel / finalize rule).
 //   - Each open court accepts up to 5 attendees (4 base + 1 rotation extra).
 //     So capacity is: courts × 5, up to a max of 20 accepted attendees.
-//   - Groups that say how many courts they book (settings.courts_booked) never
-//     open more than that by themselves. An admin opens the next one for that
+//   - Groups that say how many courts they book (settings.courts_booked, or
+//     courts_booked_<day> for one play day) never open more than that by themselves. An admin opens the next one for that
 //     session once the venue has said yes (see courtCapFor).
 //   - Attendees are considered in the order they voted (earliest voted_at wins).
 //     Guests are attributed to their host's voted_at time, so they slot in
@@ -53,17 +53,29 @@ export function courtsConfirmedKey(week: string, day: string): string {
   return `courts_confirmed_${week}_${day}`;
 }
 
+// settings key for one play day's own number of booked courts.
+export function courtsBookedKey(day: string): string {
+  return `courts_booked_${day}`;
+}
+
+// Courts booked for a play day: its own number once saved (0 = no limit that
+// day), else the group's older single number. 0 = not set.
+export function courtsBookedFor(settings: Record<string, string | undefined>, day?: string): number {
+  const whole = (v: string | undefined) => {
+    const n = Math.floor(Number(v));
+    return Number.isFinite(n) && n > 0 ? Math.min(n, 20) : 0;
+  };
+  const own = day ? settings[courtsBookedKey(day)] : undefined;
+  return whole(own ? own : settings['courts_booked']);
+}
+
 // undefined = the group hasn't said how many courts it books: no cap.
 export function courtCapFor(
   settings: Record<string, string | undefined>, week: string, day: string,
 ): CourtCap | undefined {
-  const whole = (v: string | undefined) => {
-    const n = Math.floor(Number(v));
-    return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_COURTS) : 0;
-  };
-  const booked = whole(settings['courts_booked']);
+  const booked = Math.min(courtsBookedFor(settings, day), MAX_COURTS);
   if (!booked) return undefined;
-  const confirmed = whole(settings[courtsConfirmedKey(week, day)]);
+  const confirmed = Math.min(Math.floor(Number(settings[courtsConfirmedKey(week, day)])) || 0, MAX_COURTS);
   return confirmed > booked ? { max: confirmed, min: confirmed } : { max: booked, min: 1 };
 }
 
