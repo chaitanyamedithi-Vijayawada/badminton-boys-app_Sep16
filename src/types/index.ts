@@ -65,7 +65,7 @@ export interface GuestEntry {
   name: string;
   brought_by?: string;
   level?: GuestLevel;
-  added_at?: string;   // when the guest was added (guests.created_at), for waitlist ordering + display
+  added_at?: string;   // when this guest was added, for waitlist ordering + display
 }
 
 export type GuestData = Partial<Record<Day, GuestEntry[]>>;

@@ -8,3 +8,4 @@ drop function if exists public.request_status_is_final();
 drop function if exists public.rsvp_closed_reason(uuid, text, text, text, text);
 drop function if exists public.rsvp_closed_reason(text, text, text, text);
 drop function if exists public.club_clock(text);
+drop function if exists public.club_instant(timestamp, text);

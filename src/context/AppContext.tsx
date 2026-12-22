@@ -16,7 +16,7 @@ import { sessionEndAt, sessionDateForWeek, sessionDateStringForWeek, formatTimeR
 import { computeSessionCost, computePerPerson, computeFinalizeCharges, computeAdjustedCharges } from '../lib/sessionMath';
 import { readPaymentConfig, applyPaymentRules, splitEqually, skipDropIns, dropInNamesOf, isDropIn } from '../lib/payments';
 import { notifySessionComplete, sendSessionEmail, registerPlayerForNotifications } from '../lib/notifications';
-import { computeWaitlist, courtCapFor, BASE_PER_COURT, type Attendee } from '../lib/waitlist';
+import { computeWaitlistFrom, courtCapFor, guestsOfRow, BASE_PER_COURT } from '../lib/waitlist';
 import { readAlertPrefs } from '../lib/alertPrefs';
 import { loadEmailMap, loadEmailMapByName } from '../lib/emails';
 import type {
@@ -642,11 +642,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     days.forEach(d => { newGuestData[d] = []; });
     (guests ?? []).forEach((g: { week: string; day: Day; brought_by: string; friends: string; created_at: string }) => {
       if (!isCurrent(g)) return;
-      let friends: { name: string; level?: string }[] = [];
-      try { friends = JSON.parse(g.friends); } catch { /* ignore */ }
-      friends.forEach(f => {
-        newGuestData[g.day]!.push({ name: f.name, brought_by: g.brought_by, level: f.level as GuestEntry['level'], added_at: g.created_at });
-      });
+      newGuestData[g.day]!.push(...guestsOfRow(g).map(x => ({ ...x, level: x.level as GuestEntry['level'] })));
     });
     setGuestData(newGuestData);
   }, []);
@@ -777,20 +773,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const { data: dbGuests } = await supabase
       .from('guests')
-      .select('brought_by, friends')
+      .select('brought_by, friends, created_at')
       .eq('week', week).eq('day', day);
-    const guestsAll: GuestEntry[] = [];
-    (dbGuests ?? []).forEach((g: { brought_by: string; friends: string }) => {
-      let friends: { name: string; level?: string }[] = [];
-      try { friends = JSON.parse(g.friends); } catch { /* ignore */ }
-      friends.forEach(f => {
-        guestsAll.push({
-          name: f.name,
-          brought_by: g.brought_by,
-          level: f.level as GuestEntry['level'],
-        });
-      });
-    });
+    const guestsAll: GuestEntry[] = (dbGuests ?? []).flatMap((g: { brought_by: string; friends: string; created_at: string }) =>
+      guestsOfRow(g).map(x => ({ ...x, level: x.level as GuestEntry['level'] })));
 
     const courts = courtData[day] ?? [];
     const goingAll = Object.entries(rsvps).filter(([, s]) => s === 'going').map(([n]) => n);
@@ -808,14 +794,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (tsRowsForFinalize ?? []).forEach((r: { player_name: string; voted_at?: string | null }) => {
       if (r.voted_at) votedAtMap[r.player_name] = r.voted_at;
     });
-    const attendeeInput: Attendee[] = [
-      ...goingAll.map(n => ({ name: n, isGuest: false, votedAt: votedAtMap[n] || '' })),
-      ...guestsAll.map((g: GuestEntry) => ({
-        name: g.name, isGuest: true, broughtBy: g.brought_by,
-        votedAt: (g.brought_by ? (votedAtMap[g.brought_by] || '') : '') + '~guest',
-      })),
-    ];
-    const wait = computeWaitlist(attendeeInput, courtCapFor(settings, week, day));
+    const wait = computeWaitlistFrom(rsvps, guestsAll, votedAtMap, courtCapFor(settings, week, day));
     const goingPlayers = wait.accepted.filter(a => !a.isGuest).map(a => a.name);
     const guests = wait.accepted
       .filter(a => a.isGuest)

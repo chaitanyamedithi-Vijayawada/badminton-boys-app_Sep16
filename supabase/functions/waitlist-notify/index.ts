@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import { hasSavedPlayDays, readPlayDays, readTimeZone, wallClockNow, upcomingWeekKey, sessionLabel, type PlayDay } from "../_shared/schedule.ts";
-import { computeWaitlist, courtCapFor, courtsOpenFor, type Attendee } from "../_shared/waitlist.ts";
+import { computeWaitlistFrom, courtCapFor, courtsOpenFor, guestsOfRow } from "../_shared/waitlist.ts";
 
 const service = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -124,28 +124,20 @@ async function runForClub(supabase: ClubClient, dryRun: boolean) {
 
       const tsByName: Record<string, string> = {};
       const idByName: Record<string, string> = {};
-      const members: Attendee[] = (rsvpRows ?? []).map((r: { player_id: string | null; player_name: string; voted_at: string | null }) => {
+      const going: Record<string, 'going'> = {};
+      (rsvpRows ?? []).forEach((r: { player_id: string | null; player_name: string; voted_at: string | null }) => {
+        going[r.player_name] = 'going';
         tsByName[r.player_name] = r.voted_at ?? '';
         if (r.player_id) idByName[r.player_name] = r.player_id;
-        return { name: r.player_name, isGuest: false, votedAt: r.voted_at ?? '' };
       });
-      const guests: Attendee[] = [];
-      (guestRows ?? []).forEach((g: { brought_by: string; friends: string; created_at: string }) => {
-        let friends: { name: string }[] = [];
-        try { friends = JSON.parse(g.friends); } catch { /* ignore */ }
-        // Order guests by their own add-time (guests.created_at), matching the
-        // client's lib/waitlist.ts; fall back to the host's vote time if absent.
-        friends.forEach(f => guests.push({
-          name: f.name, isGuest: true, votedAt: g.created_at || (tsByName[g.brought_by] ?? ''),
-        }));
-      });
+      const guests = (guestRows ?? []).flatMap(guestsOfRow);
 
-      const { accepted, waitlisted } = computeWaitlist([...members, ...guests], courtCapFor(settings, week, day));
+      const { accepted, waitlisted } = computeWaitlistFrom(going, guests, tsByName, courtCapFor(settings, week, day));
 
       // More players than the courts the group books (Admin → Group → Venue):
       // tell the admins once per session and court count. They send the
       // request to the venue themselves from Home (never automatic).
-      const courtAlert = await alertExtraCourt(supabase, settings, pd, playDays, week, members.length + guests.length, dryRun);
+      const courtAlert = await alertExtraCourt(supabase, settings, pd, playDays, week, accepted.length + waitlisted.length, dryRun);
       if (courtAlert) results.push({ day, week, courtAlert });
       const acceptedMembers = accepted.filter(a => !a.isGuest).map(a => a.name);
       const waitlistedMembers = waitlisted.filter(a => !a.isGuest).map(a => a.name);

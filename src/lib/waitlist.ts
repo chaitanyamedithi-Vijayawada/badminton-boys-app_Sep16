@@ -14,8 +14,7 @@
 //     courts_booked_<day> for one play day) never open more than that by themselves. An admin opens the next one for that
 //     session once the venue has said yes (see courtCapFor).
 //   - Attendees are considered in the order they voted (earliest voted_at wins).
-//     Guests are attributed to their host's voted_at time, so they slot in
-//     right after their host in the ordering.
+//     Each guest counts from when that guest was added (see guestsOfRow).
 //   - Everyone beyond capacity goes on the waitlist, in the same time order.
 //
 // This is a **derived** view — the DB still stores every voter as
@@ -122,9 +121,31 @@ export function computeWaitlist(attendees: Attendee[], cap?: CourtCap): Waitlist
   };
 }
 
+export interface RowGuest { name: string; level?: string; brought_by: string; added_at?: string }
+
+// The guests in one `guests` row. A host's guests share a row, so each one
+// carries its own added_at inside `friends`; guests saved before that existed
+// use the row's created_at (when the host's first guest was added).
+export function guestsOfRow(row: { brought_by: string; friends: unknown; created_at?: string | null }): RowGuest[] {
+  let friends: unknown = row.friends;
+  if (typeof friends === 'string') {
+    try { friends = JSON.parse(friends); } catch { return []; }
+  }
+  if (!Array.isArray(friends)) return [];
+  return friends.map((f: { name: string; level?: string; added_at?: string }) => ({
+    name: f.name, level: f.level, brought_by: row.brought_by,
+    added_at: f.added_at || row.created_at || undefined,
+  }));
+}
+
+// What to save in `friends`: every guest keeps the time they were added.
+export function friendsJson(guests: { name: string; level?: string; added_at?: string }[]): string {
+  return JSON.stringify(guests.map(g => ({ name: g.name, level: g.level, added_at: g.added_at })));
+}
+
 // Build the attendee list from raw RSVPs + guests + voted-at timestamps and
-// compute the waitlist. Shared by useWaitlist (live view) and the promotion
-// detection in HomeTab, so both use identical ordering rules.
+// compute the waitlist. Shared by the live view (useWaitlist), the waitlist
+// alerts and the charging at the end of a session, so all use one order.
 export function computeWaitlistFrom(
   rsvps: Record<string, 'going' | 'skip'>,
   guests: { name: string; brought_by?: string; added_at?: string }[],
@@ -134,7 +155,7 @@ export function computeWaitlistFrom(
   const memberAttendees: Attendee[] = Object.entries(rsvps)
     .filter(([, s]) => s === 'going')
     .map(([name]) => ({ name, isGuest: false, votedAt: timestamps[name] || '' }));
-  // Order guests by their OWN add-time (guests.created_at), so a late-added
+  // Order guests by their OWN add-time, so a late-added
   // guest slots in where it was added rather than inheriting the host's early
   // vote time. Falls back to the host's vote time only if add-time is missing.
   const guestAttendees: Attendee[] = guests.map(g => ({

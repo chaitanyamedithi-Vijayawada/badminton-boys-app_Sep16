@@ -6,7 +6,7 @@ import {
   sessionDateForWeek, sessionEndAt, sessionHours as playDayHours, ymd, wallToInstantMs,
   cleanPlayDays, type PlayDay,
 } from "../_shared/schedule.ts";
-import { computeWaitlist, courtCapFor, type Attendee } from "../_shared/waitlist.ts";
+import { computeWaitlistFrom, courtCapFor, guestsOfRow, type RowGuest } from "../_shared/waitlist.ts";
 import { readPaymentConfig, applyPaymentRules, allocateCents, isDropIn } from "../_shared/payments.ts";
 
 // Server-side auto-finalizer for regular weekly sessions (Admin → Play days).
@@ -143,30 +143,17 @@ async function processDay(supabase: ClubClient, pd: PlayDay, settings: Record<st
   });
 
   const { data: guestRows } = await supabase
-    .from('guests').select('brought_by, friends').eq('week', week).eq('day', day);
-  const guestsAll: { name: string; brought_by: string }[] = [];
-  (guestRows ?? []).forEach((g: { brought_by: string; friends: string }) => {
-    try {
-      const friends: { name: string }[] = JSON.parse(g.friends || '[]');
-      friends.forEach(f => guestsAll.push({ name: f.name, brought_by: g.brought_by }));
-    } catch { /* ignore malformed */ }
-  });
+    .from('guests').select('brought_by, friends, created_at').eq('week', week).eq('day', day);
+  const guestsAll = (guestRows ?? []).flatMap(guestsOfRow);
 
-  // Attendee ordering mirrors completeSession: guests slot right after their
-  // host via the host's voted_at + '~guest' suffix.
-  const attendeeInput: Attendee[] = [
-    ...goingAll.map(n => ({ name: n, isGuest: false, votedAt: votedAtMap[n] || '' })),
-    ...guestsAll.map(g => ({
-      name: g.name, isGuest: true, broughtBy: g.brought_by,
-      votedAt: (g.brought_by ? (votedAtMap[g.brought_by] || '') : '') + '~guest',
-    })),
-  ];
-  const wait = computeWaitlist(attendeeInput, courtCapFor(settings, week, day));
+  // Same order as the app shows: players by vote time, guests by the time each was added.
+  const goingMap: Record<string, 'going'> = Object.fromEntries(goingAll.map(n => [n, 'going' as const]));
+  const wait = computeWaitlistFrom(goingMap, guestsAll, votedAtMap, courtCapFor(settings, week, day));
   const goingPlayers = wait.accepted.filter(a => !a.isGuest).map(a => a.name);
   const guests = wait.accepted
     .filter(a => a.isGuest)
     .map(a => guestsAll.find(g => g.name === a.name && g.brought_by === a.broughtBy))
-    .filter((g): g is { name: string; brought_by: string } => !!g);
+    .filter((g): g is RowGuest => !!g);
 
   const autoCourtsCount = wait.courtsOpen;
   const autoCourtsList = Array.from({ length: autoCourtsCount }, (_, i) => i + 1);

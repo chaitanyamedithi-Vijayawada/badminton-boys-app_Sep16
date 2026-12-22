@@ -26,7 +26,7 @@ import { getUpcomingSessionDate, sortPlayDaysByUpcoming, sortExtraSessionsByDate
 import { useWaitlist } from '../hooks/useWaitlist';
 import { usePlayerLedger } from '../hooks/usePlayerLedger';
 import { sessionBalanceChange } from '../lib/ledger';
-import { MAX_COURTS, BASE_PER_COURT, capacityFor, courtsOpenFor, courtsConfirmedKey } from '../lib/waitlist';
+import { MAX_COURTS, BASE_PER_COURT, capacityFor, courtsOpenFor, courtsConfirmedKey, friendsJson } from '../lib/waitlist';
 import { fetchCourtHoursLeft, fmtHoursLeft } from '../lib/courtHours';
 import { playMascot, shouldRemindOnce } from '../lib/mascot';
 import { showConfirmation } from '../lib/confirm';
@@ -50,7 +50,7 @@ interface AttendeeItem {
   isGuest: boolean;
   broughtBy?: string;
   level?: GuestLevel;
-  added_at?: string;   // guest's own add-time (guests.created_at)
+  added_at?: string;   // guest's own add-time
 }
 
 // ---------------------------------------------------------------------------
@@ -373,9 +373,10 @@ function SessionCard({ day }: { day: Day }) {
     }
 
     const name = guestName.trim() || `${host}'s guest`;
-    const newGuest = { name, level: guestLevel };
+    // Each guest queues from when they were added, not from the host's first guest.
+    const newGuest = { name, level: guestLevel, added_at: new Date().toISOString() };
     const updatedHostGuests = [
-      ...hostExistingGuests.map(g => ({ name: g.name, level: g.level })),
+      ...hostExistingGuests.map(g => ({ name: g.name, level: g.level, added_at: g.added_at })),
       newGuest,
     ];
     setGuestModal(false);
@@ -390,7 +391,7 @@ function SessionCard({ day }: { day: Day }) {
 
     const week = getUpcomingSessionWeekKey(day);
     const saveGuests = () => supabase.from('guests').upsert(
-      { week, day, brought_by: host, friends: JSON.stringify(updatedHostGuests) },
+      { week, day, brought_by: host, friends: friendsJson(updatedHostGuests) },
       { onConflict: 'week,day,brought_by' }
     ).select('brought_by');
     if (onBehalf) {
@@ -434,7 +435,7 @@ function SessionCard({ day }: { day: Day }) {
       ...prev,
       [day]: [
         ...(prev[day] ?? []).filter(g => g.brought_by !== myName),
-        ...updated.map(g => ({ name: g.name, level: g.level, brought_by: myName })),
+        ...updated.map(g => ({ name: g.name, level: g.level, added_at: g.added_at, brought_by: myName })),
       ],
     }));
 
@@ -443,7 +444,7 @@ function SessionCard({ day }: { day: Day }) {
         .eq('week', week).eq('day', day).eq('brought_by', myName);
     } else {
       await supabase.from('guests').upsert(
-        { week, day, brought_by: myName, friends: JSON.stringify(updated.map(g => ({ name: g.name, level: g.level }))) },
+        { week, day, brought_by: myName, friends: friendsJson(updated) },
         { onConflict: 'week,day,brought_by' }
       );
     }
@@ -509,7 +510,7 @@ function SessionCard({ day }: { day: Day }) {
       ? supabase.from('guests').delete()
         .eq('week', week).eq('day', day).eq('brought_by', broughtBy).select('brought_by')
       : supabase.from('guests').upsert(
-        { week, day, brought_by: broughtBy, friends: JSON.stringify(updated.map(g => ({ name: g.name, level: g.level }))) },
+        { week, day, brought_by: broughtBy, friends: friendsJson(updated) },
         { onConflict: 'week,day,brought_by' }
       ).select('brought_by'));
     await loadRSVPs();
