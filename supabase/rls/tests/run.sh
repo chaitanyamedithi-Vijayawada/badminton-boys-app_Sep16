@@ -38,6 +38,7 @@ $P -c "alter table public._cases add column if not exists e_accounts text" -c "u
 run_phase accounts e_accounts
 $P -f $T/09_accounts.sql
 $P -f $R/migrations/20261218000000_server_rsvp_and_payment_rules.sql -f $R/migrations/20261218000000_server_rsvp_and_payment_rules.sql   # re-runnable
+$P -f $R/migrations/20261222000000_canada_time_zones.sql -f $R/migrations/20261222000000_canada_time_zones.sql   # re-runnable
 run_phase server_rules e_accounts
 $P -f $T/10_rsvp_window.sql
 $P -f $R/rls/server_rules_undo.sql
