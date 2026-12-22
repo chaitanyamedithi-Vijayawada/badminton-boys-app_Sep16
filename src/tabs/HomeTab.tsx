@@ -26,7 +26,7 @@ import { getUpcomingSessionDate, sortPlayDaysByUpcoming, sortExtraSessionsByDate
 import { useWaitlist } from '../hooks/useWaitlist';
 import { usePlayerLedger } from '../hooks/usePlayerLedger';
 import { sessionBalanceChange } from '../lib/ledger';
-import { MAX_COURTS, BASE_PER_COURT, capacityFor, courtsOpenFor } from '../lib/waitlist';
+import { MAX_COURTS, BASE_PER_COURT, capacityFor, courtsOpenFor, courtsConfirmedKey } from '../lib/waitlist';
 import { fetchCourtHoursLeft, fmtHoursLeft } from '../lib/courtHours';
 import { playMascot, shouldRemindOnce } from '../lib/mascot';
 import { showConfirmation } from '../lib/confirm';
@@ -96,15 +96,20 @@ function SessionCard({ day }: { day: Day }) {
   const acceptedCount = waitlist.accepted.length;
   const autoCourtsOpen = waitlist.courtsOpen;
   const autoCapacity = waitlist.capacity;
+  // Courts the venue has given this session (undefined = group set no number).
+  const courtCap = waitlist.cap;
+  const maxOpen = courtCap?.max ?? MAX_COURTS;
+  // What the players would fill; more than are open = ask the venue.
+  const courtsNeeded = courtsOpenFor(waitlist.totalVoters);
   // Spots follow the courts open now (accepted players only), not the venue maximum.
   const courtCapacity = autoCapacity > 0 ? autoCapacity : acceptedCount;
   // Every open spot taken: a new "I'm coming" lands on the waitlist unless it
   // is the vote that opens the next court. Say so on the button.
   const sessionFull = autoCapacity > 0 && acceptedCount >= autoCapacity;
   const joinAs = waitlist.totalVoters + 1;
-  const joinWaitlisted = sessionFull && joinAs > capacityFor(courtsOpenFor(joinAs));
-  const nextCourt = courtsOpenFor(joinAs) + 1;
-  const moreToOpen = nextCourt <= MAX_COURTS ? nextCourt * BASE_PER_COURT - joinAs : 0;
+  const joinWaitlisted = sessionFull && joinAs > capacityFor(courtsOpenFor(joinAs, courtCap));
+  const nextCourt = courtsOpenFor(joinAs, courtCap) + 1;
+  const moreToOpen = nextCourt <= maxOpen ? nextCourt * BASE_PER_COURT - joinAs : 0;
   const myStatus = myName ? rsvps[myName] : undefined;
   // Derived state for the current player: are they in, waiting, or out?
   const myWaitState: 'accepted' | 'waitlisted' | 'none' = myName
@@ -298,7 +303,7 @@ function SessionCard({ day }: { day: Day }) {
       const currentGoingBefore = Object.values(targetDayRsvps ?? {}).filter(v => v === 'going').length;
       const wasAlreadyGoing = (targetDayRsvps ?? {})[myName] === 'going';
       const projectedTotal = currentGoingBefore + currentGuestCount + (wasAlreadyGoing ? 0 : 1);
-      const projectedCapacity = capacityFor(courtsOpenFor(projectedTotal));
+      const projectedCapacity = capacityFor(courtsOpenFor(projectedTotal, courtCap));
       const when = `${sessionName}, ${dateStr} · ${timeStr}`;
       const cancelLine = cutoffPassed ? 'The cancel deadline has passed.' : `Cancel by ${cutoffDeadline} if plans change.`;
       if (projectedTotal > projectedCapacity) {
@@ -322,7 +327,7 @@ function SessionCard({ day }: { day: Day }) {
     const guestsCount = (guestData[day] ?? []).length;
     notifyRsvp(myName, day, status, nextGoingPlayers + guestsCount);
 
-  }, [myName, day, cutoffPassed, cutoffDeadline, sessionName, dateStr, timeStr, showToast, loadRSVPs, targetDayRsvps, guestData, blockedFromGoing, gateMsg, isAdmin, votingLocked]);
+  }, [myName, day, cutoffPassed, cutoffDeadline, sessionName, dateStr, timeStr, showToast, loadRSVPs, targetDayRsvps, guestData, blockedFromGoing, gateMsg, isAdmin, votingLocked, courtCap]);
 
   // -------------------------------------------------------------------------
   // Guest management
@@ -459,6 +464,26 @@ function SessionCard({ day }: { day: Day }) {
     await loadRSVPs();
     showToast(`${playerName} removed ✓`);
   }, [day, showToast, loadRSVPs, adminWrite]);
+
+  // The venue said yes to an extra court (or the admin undoes that). Saved for
+  // this session only; the waitlist moves up by itself, and waitlist-notify
+  // tells the players within a few minutes.
+  const [savingCourt, setSavingCourt] = useState(false);
+  const saveCourtsConfirmed = async (courts: number) => {
+    if (savingCourt) return;
+    setSavingCourt(true);
+    const opening = courts > (courtCap?.max ?? 0);
+    try {
+      const ok = await adminWrite(() => supabase.from('settings').upsert(
+        { key: courtsConfirmedKey(week, day), value: String(courts) }, { onConflict: 'key' },
+      ).select('key'));
+      if (!ok) return;
+      await loadSettings();
+      showToast(opening ? `Court ${courts} is open. The waitlist moved up.` : `Court ${courts + 1} removed for this session`);
+    } finally {
+      setSavingCourt(false);
+    }
+  };
 
   const handleAdminAddPlayer = useCallback(async (playerName: string) => {
     const week = getUpcomingSessionWeekKey(day);
@@ -830,7 +855,7 @@ function SessionCard({ day }: { day: Day }) {
                     {joinWaitlisted
                       ? `Join waitlist${moreToOpen > 0 ? ` · ${moreToOpen} more opens Court ${nextCourt}` : ''}`
                       : `${myStatus === 'skip' ? "Actually, I'm coming" : "I'm coming"}${
-                          sessionFull && courtsOpenFor(joinAs) > autoCourtsOpen ? ` · opens Court ${courtsOpenFor(joinAs)}` : ''}`}
+                          sessionFull && courtsOpenFor(joinAs, courtCap) > autoCourtsOpen ? ` · opens Court ${courtsOpenFor(joinAs, courtCap)}` : ''}`}
                   </button>
                   {!cutoffPassed && myStatus !== 'skip' && (
                     <button
@@ -885,11 +910,21 @@ function SessionCard({ day }: { day: Day }) {
       {/* Admins: more players than the booked courts hold. A ready-made email
           or text asks the venue for another court; the admin presses Send. */}
       {isAdmin && !isCancelled && !alreadyCompleted && !sessionEnded && (() => {
-        const venue = readVenue(settings);
-        const extra = extraCourtsNeeded(venue, autoCourtsOpen);
-        if (extra <= 0) return null;
+        const saved = readVenue(settings);
+        if (!courtCap || saved.courtsBooked <= 0) return null;
+        const confirmedExtra = courtCap.max > saved.courtsBooked;
+        // What the group has for this session, including confirmed extras.
+        const venue = { ...saved, courtsBooked: courtCap.max };
+        const extra = extraCourtsNeeded(venue, courtsNeeded);
+        const undo = confirmedExtra && (
+          <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-300/90">
+            <span>Court {courtCap.max} confirmed for this session</span>
+            <button onClick={() => saveCourtsConfirmed(courtCap.max - 1)} disabled={savingCourt} className="underline text-slate-400 py-1 px-1">Undo</button>
+          </div>
+        );
+        if (extra <= 0) return undo ? <div className="mb-3">{undo}</div> : null;
         const req = composeCourtRequest({
-          venue, courtsNeeded: autoCourtsOpen, players: waitlist.totalVoters,
+          venue, courtsNeeded, players: waitlist.totalVoters,
           dateLabel: date.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }),
           timeLabel: timeStr, from: myName || undefined,
         });
@@ -897,10 +932,10 @@ function SessionCard({ day }: { day: Day }) {
         return (
           <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-950/30 p-3">
             <div className="text-sm font-semibold text-amber-200">
-              {waitlist.totalVoters} going: you need {extra === 1 ? `Court ${autoCourtsOpen}` : `${extra} more courts`}
+              {waitlist.totalVoters} going: you need {extra === 1 ? `Court ${courtsNeeded}` : `${extra} more courts`}
             </div>
             <div className="text-[11px] text-amber-200/70 mt-0.5 mb-2">
-              You book {venue.courtsBooked}. Ask the venue for {extra === 1 ? 'one more' : `${extra} more`}; check the message, then press Send.
+              You have {venue.courtsBooked}. Ask the venue for {extra === 1 ? 'one more' : `${extra} more`}. Extra players wait until you confirm it here.
             </div>
             {venue.email || venue.phone ? (
               <div className="flex gap-2">
@@ -910,6 +945,14 @@ function SessionCard({ day }: { day: Day }) {
             ) : (
               <button onClick={() => setActiveTab('admin')} className={`${btn} w-full bg-slate-800/60 text-slate-100 border-slate-700/40`}>Add the venue's email or phone</button>
             )}
+            <button
+              onClick={() => saveCourtsConfirmed(courtCap.max + 1)}
+              disabled={savingCourt}
+              className={`${btn} w-full mt-2 bg-emerald-600/30 text-emerald-100 border-emerald-500/40 disabled:opacity-50`}
+            >
+              Venue said yes: Court {courtCap.max + 1} confirmed
+            </button>
+            {undo && <div className="mt-2">{undo}</div>}
           </div>
         );
       })()}
@@ -1174,16 +1217,18 @@ function SessionCard({ day }: { day: Day }) {
 
           {/* Waitlist section — attendees beyond the current court capacity.
               They keep their spot in line; if someone accepted drops or a new
-              court opens (voter #8/12/16), the top of the waitlist promotes
+              court opens (voter #8/12/16, or the venue confirms), the top of the waitlist promotes
               up automatically. */}
           {waitlistedAttendees.length > 0 && (
             <div className="mt-1 mb-3">
               <div className="text-xs font-medium text-amber-400/80 mb-2 flex items-center justify-between">
                 <span>Waitlist ({waitlistedAttendees.length})</span>
                 <span className="text-[10px] text-slate-500">
-                  {autoCourtsOpen < MAX_COURTS
+                  {courtCap && courtsNeeded > courtCap.max
+                    ? `Waiting for the venue to confirm court ${courtCap.max + 1}`
+                    : autoCourtsOpen < maxOpen
                     ? `${(autoCourtsOpen + 1) * 4 - waitlist.totalVoters} more to open court ${autoCourtsOpen + 1}`
-                    : `Max ${MAX_COURTS} courts reached`}
+                    : maxOpen < MAX_COURTS ? 'Booked courts are full' : `Max ${MAX_COURTS} courts reached`}
                 </span>
               </div>
               <div className="flex flex-col gap-1.5">

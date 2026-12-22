@@ -10,6 +10,9 @@
 //     with at least 4 players (auto-cancel / finalize rule).
 //   - Each open court accepts up to 5 attendees (4 base + 1 rotation extra).
 //     So capacity is: courts × 5, up to a max of 20 accepted attendees.
+//   - Groups that say how many courts they book (settings.courts_booked) never
+//     open more than that by themselves. An admin opens the next one for that
+//     session once the venue has said yes (see courtCapFor).
 //   - Attendees are considered in the order they voted (earliest voted_at wins).
 //     Guests are attributed to their host's voted_at time, so they slot in
 //     right after their host in the ordering.
@@ -18,6 +21,9 @@
 // This is a **derived** view — the DB still stores every voter as
 // status='going'. The waitlist is computed on the client from the ordering,
 // so no schema changes are required.
+//
+// Copied word for word to supabase/functions/_shared/waitlist.ts (a test checks
+// they match): what the app shows and what gets charged must agree.
 
 export const MAX_COURTS = 4;
 export const BASE_PER_COURT = 4;   // 4 base players per court
@@ -30,9 +36,35 @@ export function capacityFor(courts: number): number {
 
 // How many courts open at a given total-voter count.
 // Court 1 always, then one court per every 4 voters, capped at MAX_COURTS.
-export function courtsOpenFor(totalVoters: number): number {
-  const courts = Math.floor(totalVoters / BASE_PER_COURT);
-  return Math.min(Math.max(1, courts), MAX_COURTS);
+// With a cap, never more than the venue has given the group.
+export function courtsOpenFor(totalVoters: number, cap?: CourtCap): number {
+  const courts = Math.min(Math.max(1, Math.floor(totalVoters / BASE_PER_COURT)), MAX_COURTS);
+  return cap ? Math.min(Math.max(courts, cap.min), cap.max) : courts;
+}
+
+// The courts a group really has for one session.
+export interface CourtCap {
+  max: number;   // booked + confirmed extra courts; more never open by themselves
+  min: number;   // a confirmed extra court stays open even if someone drops out
+}
+
+// settings key holding the total courts the venue confirmed for one session.
+export function courtsConfirmedKey(week: string, day: string): string {
+  return `courts_confirmed_${week}_${day}`;
+}
+
+// undefined = the group hasn't said how many courts it books: no cap.
+export function courtCapFor(
+  settings: Record<string, string | undefined>, week: string, day: string,
+): CourtCap | undefined {
+  const whole = (v: string | undefined) => {
+    const n = Math.floor(Number(v));
+    return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_COURTS) : 0;
+  };
+  const booked = whole(settings['courts_booked']);
+  if (!booked) return undefined;
+  const confirmed = whole(settings[courtsConfirmedKey(week, day)]);
+  return confirmed > booked ? { max: confirmed, min: confirmed } : { max: booked, min: 1 };
 }
 
 export interface Attendee {
@@ -51,7 +83,7 @@ export interface WaitlistResult {
 
 // Compute accepted vs waitlisted for a session's attendee list.
 // The caller assembles the Attendee[] from RSVPs (going only) + guests.
-export function computeWaitlist(attendees: Attendee[]): WaitlistResult {
+export function computeWaitlist(attendees: Attendee[], cap?: CourtCap): WaitlistResult {
   // Order attendees by voted_at ascending. Missing timestamps sort to the end
   // (they voted before timestamps existed — treat as "unknown late").
   const ordered = [...attendees].sort((a, b) => {
@@ -63,7 +95,7 @@ export function computeWaitlist(attendees: Attendee[]): WaitlistResult {
   });
 
   const total = ordered.length;
-  const courtsOpen = courtsOpenFor(total);
+  const courtsOpen = courtsOpenFor(total, cap);
   const capacity = capacityFor(courtsOpen);
 
   // Clamp capacity — if we have more voters than 4 courts × 5 = 20, extras
@@ -85,6 +117,7 @@ export function computeWaitlistFrom(
   rsvps: Record<string, 'going' | 'skip'>,
   guests: { name: string; brought_by?: string; added_at?: string }[],
   timestamps: Record<string, string>,
+  cap?: CourtCap,
 ): WaitlistResult {
   const memberAttendees: Attendee[] = Object.entries(rsvps)
     .filter(([, s]) => s === 'going')
@@ -98,7 +131,7 @@ export function computeWaitlistFrom(
     broughtBy: g.brought_by,
     votedAt: g.added_at || (g.brought_by ? (timestamps[g.brought_by] || '') : ''),
   }));
-  return computeWaitlist([...memberAttendees, ...guestAttendees]);
+  return computeWaitlist([...memberAttendees, ...guestAttendees], cap);
 }
 
 // Member names that moved from waitlisted (before) to accepted (after) — i.e.

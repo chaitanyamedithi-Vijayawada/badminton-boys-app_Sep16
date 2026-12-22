@@ -33,7 +33,7 @@ export default function VenueSettings() {
     const { error } = await supabase.from('settings').upsert(rows, { onConflict: 'key' });
     if (error) { showToast(`Could not save: ${error.message}`); return; }
     await loadSettings();
-    showToast(n > 0 ? 'Venue saved' : 'Venue saved. Extra court alerts are off');
+    showToast(n > 0 ? 'Venue saved' : 'Venue saved. Courts open on their own as players join');
   };
 
   const field = (k: keyof typeof form, label: string, ph: string, type = 'text', mode?: 'numeric' | 'email' | 'tel') => (
@@ -51,7 +51,7 @@ export default function VenueSettings() {
     <div className="neon-card card-cyan mb-4">
       <div className="text-sm font-semibold text-slate-200 mb-1">Venue and extra courts</div>
       <p className="text-[11px] text-slate-500 mb-3">
-        When more players say Going than your booked courts hold, admins get an alert with a ready-made email or text asking the venue for another court. You check it and press Send; nothing goes to the venue on its own. Leave courts booked empty to turn this off.
+        The app opens only the courts you book. Extra players wait, and admins get an alert with a ready-made email or text to the venue; you press Send. When the venue says yes, tap Court confirmed on Home and the waitlist moves up. Leave courts booked empty to let courts open on their own.
       </p>
       {field('courts_booked', 'Courts you book each session', 'e.g. 2', 'number', 'numeric')}
       {field('venue_name', 'Venue or contact name (optional)', 'e.g. Front desk')}

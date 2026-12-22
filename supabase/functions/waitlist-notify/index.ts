@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { refuseUnlessTrusted } from "../_shared/security.ts";
 import { clubClient, clubIdsFor, type ClubClient } from "../_shared/clubs.ts";
 import { hasSavedPlayDays, readPlayDays, readTimeZone, wallClockNow, upcomingWeekKey, sessionLabel, type PlayDay } from "../_shared/schedule.ts";
+import { computeWaitlist, courtCapFor, courtsOpenFor, type Attendee } from "../_shared/waitlist.ts";
 
 const service = createClient(
   Deno.env.get('SUPABASE_URL')!,
@@ -14,28 +15,8 @@ const SEND_NOTIFICATION_URL = `${Deno.env.get('SUPABASE_URL')}/functions/v1/send
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
 
-// Waitlist math - mirrors src/lib/waitlist.ts exactly.
-const MAX_COURTS = 4;
-const BASE_PER_COURT = 4;
-const EXTRA_PER_COURT = 1;
-function capacityFor(courts: number): number { return courts * (BASE_PER_COURT + EXTRA_PER_COURT); }
-function courtsOpenFor(total: number): number {
-  return Math.min(Math.max(1, Math.floor(total / BASE_PER_COURT)), MAX_COURTS);
-}
-interface Attendee { name: string; isGuest: boolean; votedAt: string; }
-function computeWaitlist(attendees: Attendee[]): { accepted: Attendee[]; waitlisted: Attendee[] } {
-  const ordered = [...attendees].sort((a, b) => {
-    const ta = a.votedAt || '￿';
-    const tb = b.votedAt || '￿';
-    return ta < tb ? -1 : ta > tb ? 1 : 0;
-  });
-  const total = ordered.length;
-  const capacity = capacityFor(courtsOpenFor(total));
-  const acceptedCount = Math.min(total, capacity);
-  return { accepted: ordered.slice(0, acceptedCount), waitlisted: ordered.slice(acceptedCount) };
-}
-
-// courts_booked (0/missing = off) vs the courts the players need. The admins'
+// Courts the group has for this session (booked, plus any the venue confirmed;
+// no number saved = off) vs the courts the players need. The admins'
 // push carries no venue details; Home shows the ready-made email/text.
 // Remembered per session id in settings.court_alert_<day> = "<week>:<courts>",
 // so each new court count alerts once and the key never piles up.
@@ -43,8 +24,8 @@ async function alertExtraCourt(
   supabase: ClubClient, settings: Record<string, string>, pd: PlayDay, all: PlayDay[],
   week: string, total: number, dryRun: boolean,
 ): Promise<string | null> {
-  const booked = Math.floor(Number(settings['courts_booked']));
-  if (!Number.isFinite(booked) || booked <= 0) return null;
+  const booked = courtCapFor(settings, week, pd.id)?.max;
+  if (!booked) return null;
   const needed = courtsOpenFor(total);
   if (needed <= booked) return null;
   const key = `court_alert_${pd.id}`;
@@ -58,7 +39,7 @@ async function alertExtraCourt(
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SERVICE_KEY}`, 'apikey': SERVICE_KEY },
       body: JSON.stringify({
         headings: { en: `🏸 Need court ${needed} for ${label}` },
-        contents: { en: `${total} going and you book ${booked}. Open Home to ask the venue for another court.` },
+        contents: { en: `${total} going and you have ${booked} ${booked === 1 ? 'court' : 'courts'}. Ask the venue from Home, then confirm the court to move the waitlist up.` },
         to: { admins: true },
         club_id: supabase.clubId,
       }),
@@ -159,7 +140,7 @@ async function runForClub(supabase: ClubClient, dryRun: boolean) {
         }));
       });
 
-      const { accepted, waitlisted } = computeWaitlist([...members, ...guests]);
+      const { accepted, waitlisted } = computeWaitlist([...members, ...guests], courtCapFor(settings, week, day));
 
       // More players than the courts the group books (Admin → Group → Venue):
       // tell the admins once per session and court count. They send the

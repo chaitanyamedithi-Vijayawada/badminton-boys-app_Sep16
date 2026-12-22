@@ -83,6 +83,11 @@ npm test           # vitest, all tests must pass
   reminder emails): `settings.low_balance_threshold` (default $10), archived
   players, fund holder and treasurer left out. `min_vote_balance` is separate:
   it blocks RSVPs.
+- **Courts per session.** `src/lib/waitlist.ts` (copied to `_shared`) decides
+  courts, waitlist and who is charged. Courts open as players join, but never
+  past `settings.courts_booked` when it is set; "Court N confirmed" on Home
+  saves `courts_confirmed_<week>_<day>` (total courts) for that session only.
+  Deploy `finalize-regular-sessions` and `waitlist-notify` with any change.
 - **Extra-session charges have no `session_id`**; they're matched by note:
   `Extra Session — <title> · <date>`.
 - **Confirm/reject of payments and transfers** must only act on rows still

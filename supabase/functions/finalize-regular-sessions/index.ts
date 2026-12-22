@@ -6,6 +6,7 @@ import {
   sessionDateForWeek, sessionEndAt, sessionHours as playDayHours, ymd, wallToInstantMs,
   cleanPlayDays, type PlayDay,
 } from "../_shared/schedule.ts";
+import { computeWaitlist, courtCapFor, type Attendee } from "../_shared/waitlist.ts";
 import { readPaymentConfig, applyPaymentRules, allocateCents, isDropIn } from "../_shared/payments.ts";
 
 // Server-side auto-finalizer for regular weekly sessions (Admin → Play days).
@@ -102,24 +103,6 @@ function computeFinalizeCharges(input: {
   return { totalPlayerHours, ratePerHour, playerCharges, guestCharges };
 }
 
-// ── Waitlist (verbatim from src/lib/waitlist.ts) ──────────────────────────────
-const MAX_COURTS = 4, BASE_PER_COURT = 4, EXTRA_PER_COURT = 1;
-const capacityFor = (c: number) => c * (BASE_PER_COURT + EXTRA_PER_COURT);
-const courtsOpenFor = (total: number) => Math.min(Math.max(1, Math.floor(total / BASE_PER_COURT)), MAX_COURTS);
-interface Attendee { name: string; isGuest: boolean; broughtBy?: string; votedAt: string; }
-function computeWaitlist(attendees: Attendee[]) {
-  const ordered = [...attendees].sort((a, b) => {
-    const ta = a.votedAt || '￿';
-    const tb = b.votedAt || '￿';
-    return ta < tb ? -1 : ta > tb ? 1 : 0;
-  });
-  const total = ordered.length;
-  const courtsOpen = courtsOpenFor(total);
-  const capacity = capacityFor(courtsOpen);
-  const acceptedCount = Math.min(total, capacity);
-  return { courtsOpen, capacity, accepted: ordered.slice(0, acceptedCount), waitlisted: ordered.slice(acceptedCount) };
-}
-
 interface DayResult { day: Day; [k: string]: unknown; }
 
 async function processDay(supabase: ClubClient, pd: PlayDay, settings: Record<string, string>, opts: { dryRun?: boolean; forceWeek?: string }): Promise<DayResult> {
@@ -178,7 +161,7 @@ async function processDay(supabase: ClubClient, pd: PlayDay, settings: Record<st
       votedAt: (g.brought_by ? (votedAtMap[g.brought_by] || '') : '') + '~guest',
     })),
   ];
-  const wait = computeWaitlist(attendeeInput);
+  const wait = computeWaitlist(attendeeInput, courtCapFor(settings, week, day));
   const goingPlayers = wait.accepted.filter(a => !a.isGuest).map(a => a.name);
   const guests = wait.accepted
     .filter(a => a.isGuest)
