@@ -88,6 +88,8 @@ npm test           # vitest, all tests must pass
   past the courts booked for that play day (`settings.courts_booked_<day>`, 0 =
   no limit; days not saved yet use the older single `courts_booked`); "Approve Court N" on Home
   saves `courts_confirmed_<week>_<day>` (total courts) for that session only.
+  Guests queue by their own `added_at` inside `guests.friends` (a host's guests
+  share one row); older ones use the row's `created_at`.
   Deploy `finalize-regular-sessions` and `waitlist-notify` with any change.
 - **Extra-session charges have no `session_id`**; they're matched by note:
   `Extra Session — <title> · <date>`.

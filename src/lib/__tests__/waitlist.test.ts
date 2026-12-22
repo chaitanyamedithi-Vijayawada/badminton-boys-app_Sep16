@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { courtsOpenFor, capacityFor, computeWaitlist, courtCapFor, courtsConfirmedKey, newlyPromoted } from '../waitlist';
+import { courtsOpenFor, capacityFor, computeWaitlist, courtCapFor, courtsConfirmedKey, newlyPromoted, computeWaitlistFrom, guestsOfRow, friendsJson } from '../waitlist';
 
 describe('courts open', () => {
   it('court 1 is open from the start', () => {
@@ -69,5 +69,25 @@ describe('booked courts cap', () => {
     const root = resolve(__dirname, '../../..');
     expect(readFileSync(resolve(root, 'supabase/functions/_shared/waitlist.ts'), 'utf8'))
       .toBe(readFileSync(resolve(root, 'src/lib/waitlist.ts'), 'utf8'));
+  });
+});
+
+describe('guest order', () => {
+  const votes: Record<string, string> = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`p${i}`, `2026-12-20T0${i}:00:00.000Z`]));
+  const going = Object.fromEntries(Object.keys(votes).map(n => [n, 'going' as const]));
+  const cap = { min: 1, max: 2 };
+
+  it('a second guest queues from when they were added, not from the first guest', () => {
+    const row = {
+      brought_by: 'p0', created_at: '2026-12-20T05:30:00+00:00',
+      friends: friendsJson([{ name: 'First' }, { name: 'Second', added_at: '2026-12-21T00:00:00.000Z' }]),
+    };
+    const w = computeWaitlistFrom(going, guestsOfRow(row), votes, cap);
+    expect(w.waitlisted.map(a => a.name)).toEqual(['p9', 'Second']);
+  });
+  it('older rows with no time per guest still use the row time; bad rows are empty', () => {
+    expect(guestsOfRow({ brought_by: 'a', friends: '[{"name":"X"}]', created_at: 't' })).toEqual([{ name: 'X', level: undefined, brought_by: 'a', added_at: 't' }]);
+    expect(guestsOfRow({ brought_by: 'a', friends: '{oops' })).toEqual([]);
+    expect(guestsOfRow({ brought_by: 'a', friends: null })).toEqual([]);
   });
 });
