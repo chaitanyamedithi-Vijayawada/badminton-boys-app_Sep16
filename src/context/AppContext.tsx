@@ -16,7 +16,7 @@ import { sessionEndAt, sessionDateForWeek, sessionDateStringForWeek, formatTimeR
 import { computeSessionCost, computePerPerson, computeFinalizeCharges, computeAdjustedCharges } from '../lib/sessionMath';
 import { readPaymentConfig, applyPaymentRules, splitEqually, skipDropIns, dropInNamesOf, isDropIn } from '../lib/payments';
 import { notifySessionComplete, sendSessionEmail, registerPlayerForNotifications } from '../lib/notifications';
-import { computeWaitlist, BASE_PER_COURT, type Attendee } from '../lib/waitlist';
+import { computeWaitlist, courtCapFor, BASE_PER_COURT, type Attendee } from '../lib/waitlist';
 import { readAlertPrefs } from '../lib/alertPrefs';
 import { loadEmailMap, loadEmailMapByName } from '../lib/emails';
 import type {
@@ -815,7 +815,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         votedAt: (g.brought_by ? (votedAtMap[g.brought_by] || '') : '') + '~guest',
       })),
     ];
-    const wait = computeWaitlist(attendeeInput);
+    const wait = computeWaitlist(attendeeInput, courtCapFor(settings, week, day));
     const goingPlayers = wait.accepted.filter(a => !a.isGuest).map(a => a.name);
     const guests = wait.accepted
       .filter(a => a.isGuest)

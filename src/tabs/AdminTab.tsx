@@ -1387,7 +1387,9 @@ export default function AdminTab() {
           <Fold title="Play days" summary={playDays.map(pd => getSessionLabel(pd.id)).join(', ')}>
             <PlayDaysConfig />
           </Fold>
-          <Fold title="Venue and extra courts" summary={readVenue(settings).courtsBooked ? `${readVenue(settings).courtsBooked} courts booked` : 'Off'}>
+          <Fold title="Venue and extra courts" summary={playDays.some(pd => readVenue(settings, pd.id).courtsBooked)
+            ? `Courts booked: ${playDays.map(pd => `${getSessionLabel(pd.id)} ${readVenue(settings, pd.id).courtsBooked || 'no limit'}`).join(', ')}`
+            : 'Off'}>
             <VenueSettings />
           </Fold>
           <Fold title={`Admin PIN and ${biometricLabel()}`} summary="Change the admin PIN">
