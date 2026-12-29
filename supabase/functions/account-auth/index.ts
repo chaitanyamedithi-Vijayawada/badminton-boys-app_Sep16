@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { admin as supabase, checkPin, createAccountUser, hashPin, sessionForUser } from "../_shared/security.ts";
+import { admin as supabase, checkPin, clearFailures, createAccountUser, hashPin, lockedFor, recordFailure, sessionForUser } from "../_shared/security.ts";
 import { inBackground, looksLikeEmail, sendAccountEmail } from "../_shared/mail.ts";
 
 // Sign in by email code: one account per person, across every club they're in.
@@ -17,6 +17,34 @@ import { inBackground, looksLikeEmail, sendAccountEmail } from "../_shared/mail.
 // Codes: hashed, 15 minutes, 5 tries, 3 per hour per address (account_codes).
 
 const CODE = { minutes: 15, maxSends: 3, windowMinutes: 60 };
+
+// App Store / Play review login. Store reviewers can't read a code we email,
+// so one review address (secret REVIEW_LOGIN_EMAIL) signs in with a fixed
+// code (secret REVIEW_LOGIN_CODE, 6 digits). Both unset = turned off. The
+// address only reaches the group in REVIEW_LOGIN_CLUB: sign-in is refused if
+// that email is on a player in any other group. 5 wrong codes lock it for an hour.
+const REVIEW_EMAIL = (Deno.env.get("REVIEW_LOGIN_EMAIL") ?? "").trim().toLowerCase();
+const REVIEW_CODE = (Deno.env.get("REVIEW_LOGIN_CODE") ?? "").trim();
+const REVIEW_CLUB = (Deno.env.get("REVIEW_LOGIN_CLUB") ?? "").trim();
+const reviewLoginOn = REVIEW_EMAIL !== "" && REVIEW_CLUB !== "" && /^\d{6}$/.test(REVIEW_CODE);
+const REVIEW_BUCKET = "account-review-login";
+const REVIEW_LIMIT = { maxFails: 5, lockMinutes: 60, windowMinutes: 60 };
+
+async function reviewSignIn(email: string, code: string): Promise<Response> {
+  if (await lockedFor(REVIEW_BUCKET) > 0) return json({ ok: false, error: "bad_code" });
+  if (!(await checkPin(code, await hashPin(REVIEW_CODE))).ok) {
+    await recordFailure(REVIEW_BUCKET, REVIEW_LIMIT);
+    return json({ ok: false, error: "bad_code" });
+  }
+  const { data: rows } = await supabase.from("players").select("club_id, email").ilike("email", email);
+  const mine = (rows ?? []).filter((r: { email: string | null }) => (r.email ?? "").trim().toLowerCase() === email);
+  if (mine.length === 0 || mine.some((r: { club_id: string }) => r.club_id !== REVIEW_CLUB)) {
+    console.error("review login refused: review email is on a player outside the review group");
+    return json({ ok: false, error: "bad_code" });
+  }
+  await clearFailures(REVIEW_BUCKET);
+  return await signIn(email);
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -40,6 +68,8 @@ function cleanEmail(raw: unknown): string | null {
 }
 
 async function start(email: string): Promise<Response> {
+  // Review address: nothing to send, and its fixed code must not be replaced.
+  if (reviewLoginOn && email === REVIEW_EMAIL) return json({ ok: true });
   const code = randomCode();
   const codeHash = await hashPin(code);
   const now = Date.now();
@@ -127,11 +157,15 @@ async function linkPlayers(userId: string, playerIds: string[]) {
 
 async function confirm(email: string, code: string): Promise<Response> {
   if (!/^\d{6}$/.test(code)) return json({ ok: false, error: "bad_code" });
+  if (reviewLoginOn && email === REVIEW_EMAIL) return await reviewSignIn(email, code);
   const { data: hash, error } = await supabase.rpc("take_account_code_attempt", { p_email: email });
   if (error) { console.error("take_account_code_attempt failed:", error.message); return json({ ok: false, error: "server_error" }, 500); }
   if (!hash || !(await checkPin(code, hash as string)).ok) return json({ ok: false, error: "bad_code" });
   await supabase.from("account_codes").update({ code_hash: null, expires_at: null }).eq("email", email);
+  return await signIn(email);
+}
 
+async function signIn(email: string): Promise<Response> {
   const userId = await accountFor(email);
   const { count } = await supabase.from("player_auth").select("player_id", { count: "exact", head: true }).eq("user_id", userId);
   return json({ ok: true, session: await sessionForUser(userId), clubs: count ?? 0 });
