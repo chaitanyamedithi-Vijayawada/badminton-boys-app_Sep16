@@ -18,6 +18,14 @@ import { inBackground, looksLikeEmail, sendAccountEmail } from "../_shared/mail.
 
 const CODE = { minutes: 15, maxSends: 3, windowMinutes: 60 };
 
+// App Store / Play review login. Store reviewers can't read a code we email,
+// so one review address (secret REVIEW_LOGIN_EMAIL) signs in with a fixed
+// code (secret REVIEW_LOGIN_CODE, 6 digits). Both unset = turned off. The
+// address only reaches the fictional "App Review" group's reviewer player.
+const REVIEW_EMAIL = (Deno.env.get("REVIEW_LOGIN_EMAIL") ?? "").trim().toLowerCase();
+const REVIEW_CODE = (Deno.env.get("REVIEW_LOGIN_CODE") ?? "").trim();
+const reviewLoginOn = REVIEW_EMAIL !== "" && /^\d{6}$/.test(REVIEW_CODE);
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -40,6 +48,8 @@ function cleanEmail(raw: unknown): string | null {
 }
 
 async function start(email: string): Promise<Response> {
+  // Review address: nothing to send, and its fixed code must not be replaced.
+  if (reviewLoginOn && email === REVIEW_EMAIL) return json({ ok: true });
   const code = randomCode();
   const codeHash = await hashPin(code);
   const now = Date.now();
@@ -127,11 +137,18 @@ async function linkPlayers(userId: string, playerIds: string[]) {
 
 async function confirm(email: string, code: string): Promise<Response> {
   if (!/^\d{6}$/.test(code)) return json({ ok: false, error: "bad_code" });
+  if (reviewLoginOn && email === REVIEW_EMAIL) {
+    if (!(await checkPin(code, await hashPin(REVIEW_CODE))).ok) return json({ ok: false, error: "bad_code" });
+    return await signIn(email);
+  }
   const { data: hash, error } = await supabase.rpc("take_account_code_attempt", { p_email: email });
   if (error) { console.error("take_account_code_attempt failed:", error.message); return json({ ok: false, error: "server_error" }, 500); }
   if (!hash || !(await checkPin(code, hash as string)).ok) return json({ ok: false, error: "bad_code" });
   await supabase.from("account_codes").update({ code_hash: null, expires_at: null }).eq("email", email);
+  return await signIn(email);
+}
 
+async function signIn(email: string): Promise<Response> {
   const userId = await accountFor(email);
   const { count } = await supabase.from("player_auth").select("player_id", { count: "exact", head: true }).eq("user_id", userId);
   return json({ ok: true, session: await sessionForUser(userId), clubs: count ?? 0 });
